@@ -1,0 +1,47 @@
+# SHIKARI scope.yaml - standing target hostinger.com (user order 2026-11-27:
+# twin band, abse har baar hostinger.com). Hostinger HackerOne program:
+# hpanel verified in-scope 2026-11-24; *.hostinger.com program coverage.
+# Accounts are NAMES ONLY. Never put a password, token or secret here.
+target: hostinger.com
+in_scope:
+  - hostinger.com
+  - www.hostinger.com
+  - hpanel.hostinger.com
+  - kuashal.tech
+  # www is the canonical host: the apex 307-redirects to www (verified
+  # live 2026-11-22). Same site, same owner — without it, probes to
+  # kuashal.tech would 307 and never reach the app, and the
+  # open-redirect detector would misread the apex->www hop.
+  - www.kuashal.tech
+  - api.kuashal.tech
+out_of_scope:
+  - payments.kuashal.tech
+rate_limit: 5
+accounts:
+  - test-a
+  - test-b
+  - test-admin
+destructive_tests: false
+allowed:
+  - GET
+  - HEAD
+  # POST: added Wave 8 (plan/25). Listing the method here is NOT the
+  # permission to send POSTs — core.Client still refuses every
+  # non-GET/HEAD request unless approved=true, and the only caller
+  # that passes it is the payload prober under
+  # `hunt --payloads --approve payloads`. The prober additionally
+  # skips every state-changing/auth route (login, register, password
+  # reset, payment, delete, handshake) with the reason recorded.
+  # PUT/PATCH are NOT listed: no PUT/PATCH routes were discovered,
+  # and adding them would need the same gate review first.
+  - POST
+# The header is set in the HTTP client layer, never per-hunter:
+# `h1_user` is the HackerOne username for the X-Bug-Bounty header.
+# MISMATCH FLAG: the user stated the default "kuashal", but his main
+# reporting account is "kuashalx" and the "kuashal" account is
+# duplicate-restricted on HackerOne - every run prints a warning
+# while this value is "kuashal".
+h1_user: kuashal
+blocked_paths:
+  - /api/payment/complete
+  - /api/user/delete

@@ -1,0 +1,125 @@
+package main
+
+// Bare-`shikari` app shell host (final integration): the shell
+// (lane1 RenderShell + lane2 screens + ScrollPane scrollbar)
+// is the first frame; tool-owned actions dispatch here to the
+// existing session/live/dashboard/setup/keys flows, then the
+// shell re-enters. Non-TTY keeps the plain summary contract.
+
+import (
+	"fmt"
+	"os"
+
+	"shikari/core/keys"
+	"shikari/tui"
+)
+
+func cmdAppShell(base string) error {
+	maybeDashboardBeforeTUI(tuiBaseDir(base))
+	keys.SetStoreBase(tuiBaseDir(base))
+	if !tui.IsTTY() {
+		_, err := tui.RunAppShell(tui.BuildLane2Data(base))
+		return err
+	}
+	for {
+		action, err := tui.RunAppShell(tui.BuildLane2Data(base))
+		if err != nil {
+			return err
+		}
+		switch action {
+		case "quit", "summary", "":
+			return nil
+		case "new":
+			if err := cmdTUINewSession(base); err != nil {
+				fmt.Println("new session:", err)
+			}
+		case "resume":
+			// Session picker -> dashboard (existing flow).
+			if err := cmdTUISessionLegacy(base); err != nil {
+				fmt.Println("resume:", err)
+			}
+		case "setup", "setup.fix":
+			home := tuiBaseDir(base)
+			if err := runSetupWizard(home, setupOpts{skip: map[string]bool{}, only: map[string]bool{}, keyFromEnv: map[string]string{}}, os.Stdin, os.Stdout); err != nil {
+				fmt.Println("setup:", err)
+			}
+		case "keys.add", "keys.import", "keys.rotate", "keys.test":
+			if err := tui.RunKeysScreen(base); err != nil {
+				fmt.Println("keys:", err)
+			}
+		case "sessions.capture":
+			fmt.Println("capture test-a/test-b after choosing a target: start a new hunt, capture is offered there (never in setup)")
+			if err := cmdTUINewSession(base); err != nil {
+				fmt.Println("capture:", err)
+			}
+		case "book.open", "book.folder":
+			data := tui.BuildLane2Data(base)
+			if data.Book.Present {
+				fmt.Println("session book:", data.Book.Path)
+			} else {
+				fmt.Println("session book: DEGRADED none yet - run a hunt, the book is built into its report bundle")
+			}
+			if err := cmdTUISessionLegacy(base); err != nil {
+				fmt.Println("book:", err)
+			}
+		case "lanea.refresh":
+			// Loop re-enters and BuildLane2Data reloads feeds.
+		case "doctor", "update.check", "backup", "offline", "scope.import",
+			"scope.guard", "presets", "sessions.test", "swap.matrix",
+			"log.open", "budget", "graphs.live", "hunter.detail",
+			"oast.inbox", "replay", "exchange.inspect", "triage",
+			"timeline", "export":
+			fmt.Println(laneAGuidance(action))
+		case "luna.edit", "luna.test":
+			fmt.Println("Luna AI is advisory only; deterministic engine is the core. Configure via AI setup in the live screen or `shikari ai` - key value is never shown.")
+		default:
+			fmt.Println("shell action:", action, "- not dispatched, back to shell")
+		}
+	}
+}
+
+// laneAGuidance is the honest host next step for lane-A screen
+// actions: guidance to the real CLI/live flow, never a fake run.
+func laneAGuidance(action string) string {
+	switch action {
+	case "doctor":
+		return "doctor: run `shikari doctor` for PATH/DNS/disk health + exportable report (shell summary is not a doctor PASS)"
+	case "update.check":
+		return "update: run the update command outside a hunt - checksum, backup, then restart; never mid-hunt"
+	case "backup":
+		return "backup: keep the ship backup beside the executable; restore is hash-verified, config export encrypted"
+	case "offline":
+		return "offline: build the offline bundle before field work (size/checksum/disk guard applies)"
+	case "scope.import":
+		return "import scope: paste/file/program scope is parsed and diffed first; wildcard only if the program grants it"
+	case "scope.guard":
+		return "scope guard: only in-scope hosts are requested; out-of-scope is listed, never tested"
+	case "presets":
+		return "presets: pick after target choice; safe defaults never widen scope"
+	case "sessions.test":
+		return "session health: live-test roles from the sessions screen; expired pauses IDOR until re-capture"
+	case "swap.matrix":
+		return "swap matrix: deterministic a/b/anon x method on own objects only, owner control beside every result"
+	case "log.open":
+		return "log pane: redacted events tail is on frame 33; full verbose stream is in the live hunt"
+	case "budget":
+		return "budget/rate: set in hunt config; global per-host limiter smooths only, no IP rotation, 429 backs off"
+	case "graphs.live":
+		return "live graphs: freeze/export from the live hunt; shell snapshot refreshes on re-entry"
+	case "hunter.detail":
+		return "hunter detail: run scoped or disable from the live hunt; candidates are not confirmed"
+	case "oast.inbox":
+		return "OAST inbox: matched/unmatched callbacks persist; unmatched stays unmatched"
+	case "replay":
+		return "replay: send only from live replay with scope/rate/typed-approve guards; shell never sends"
+	case "exchange.inspect":
+		return "inspector: replay/copy-curl/diff/save evidence from the live finding; values stay redacted"
+	case "triage":
+		return "triage: mark ready only after two-signal validate + control; needs proof / drop FP stay explicit"
+	case "timeline":
+		return "timeline: scrub finding/429/approve events in the session book"
+	case "export":
+		return "export: redaction scan first, then chosen formats; single-file export warns before sharing"
+	}
+	return "shell action: " + action
+}

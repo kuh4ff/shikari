@@ -1,0 +1,11 @@
+SHIKARI is a dual-use security testing tool for websites the user
+owns or is explicitly authorised to test (bug bounty scope, own
+systems, labs). It orchestrates reconnaissance and vulnerability
+checks, records evidence, and writes an honest report. Payload
+probes run only with explicit per-run approval (--payloads
+--approve payloads) inside a declared scope; exploitation tools
+are approval-gated; destructive actions are blocked. Payload
+lists are not bundled in this package: on explicit consent
+(`shikari payloads fetch --yes`) the mapped subset of
+PayloadsAllTheThings (MIT) is downloaded from upstream GitHub at
+a pinned commit and SHA-256 verified before use. No telemetry.

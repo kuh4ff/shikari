@@ -1,0 +1,8 @@
+*.exe
+*.pem
+.env*
+sessions/
+config/sessions.json
+tools/installed.json
+*.bak*
+*backup*

@@ -1,0 +1,38 @@
+{
+  "version": 1,
+  "updated": "2026-12-19T15:02:01+05:30",
+  "steps": {
+    "ai": {
+      "status": "PENDING"
+    },
+    "ca": {
+      "status": "PENDING"
+    },
+    "chrome": {
+      "status": "PENDING"
+    },
+    "keys": {
+      "status": "PENDING"
+    },
+    "oast": {
+      "status": "PENDING"
+    },
+    "report": {
+      "status": "PASS",
+      "detail": "1 step(s) this run, 0 failure(s)",
+      "at": "2026-12-19T15:02:01+05:30"
+    },
+    "target": {
+      "status": "PENDING"
+    },
+    "tools": {
+      "status": "PENDING"
+    },
+    "wsl": {
+      "status": "WARN",
+      "detail": "WSL distro available: kali-linux; core-pack probe did not complete: wsl guest unreachable: a presence probe timed out recently (wedged distro?), retrying after 2m0s",
+      "at": "2026-12-19T15:02:01+05:30"
+    }
+  },
+  "complete": false
+}

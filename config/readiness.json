@@ -1,0 +1,124 @@
+{
+  "version": 1,
+  "updated": "2026-12-20T05:14:25+05:30",
+  "ready": true,
+  "rows": [
+    {
+      "id": "setup",
+      "title": "Setup wizard",
+      "tier": "core",
+      "status": "WARN",
+      "detail": "setup incomplete (a step is PENDING/FAIL)",
+      "unlocks": "guided one-time configuration",
+      "consequence": "missing capabilities stay off",
+      "fix": "shikari setup",
+      "checked_at": "2026-12-20T05:14:25+05:30"
+    },
+    {
+      "id": "scope",
+      "title": "Scope \u0026 authorization",
+      "tier": "core",
+      "status": "PASS",
+      "detail": "target hostinger.com, 6 in-scope host(s), rate 5/s",
+      "unlocks": "every scan, scope-guarded",
+      "consequence": "-",
+      "checked_at": "2026-12-20T05:14:25+05:30"
+    },
+    {
+      "id": "ca",
+      "title": "Intercept CA",
+      "tier": "recommended",
+      "status": "UNKNOWN",
+      "detail": "CA generated; OS trust not probed on fast path",
+      "unlocks": "browser HTTPS interception (proxy MITM)",
+      "consequence": "browser capture of HTTPS stays off; HTTP + raw tunnel still work",
+      "fix": "shikari ca status  (trust install is your click: shikari ca install)",
+      "checked_at": "2026-12-20T05:14:25+05:30"
+    },
+    {
+      "id": "chrome",
+      "title": "Chrome browser",
+      "tier": "recommended",
+      "status": "PASS",
+      "detail": "Chrome at C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe version 158.0.8127.108; local browse test not run",
+      "unlocks": "browse/JS recon (R6)",
+      "consequence": "JS recon cannot run; static crawling still works",
+      "fix": "re-run with --probe (or interactive `shikari setup`) for the live browse test",
+      "checked_at": "2026-12-20T05:14:25+05:30"
+    },
+    {
+      "id": "oast",
+      "title": "OAST collaborator",
+      "tier": "recommended",
+      "status": "WARN",
+      "detail": "not configured",
+      "unlocks": "blind SSRF/XXE/XSS confirmation",
+      "consequence": "blind findings stay needs-review; SSRF ceiling stays Medium",
+      "fix": "shikari setup --only oast --oast-managed --non-interactive",
+      "checked_at": "2026-12-20T05:14:25+05:30"
+    },
+    {
+      "id": "keys",
+      "title": "API keys",
+      "tier": "optional",
+      "status": "WARN",
+      "detail": "0 of 15 identities stored (values never shown)",
+      "unlocks": "key-gated recon sources",
+      "consequence": "key-gated hunters skip with a reason; everything else runs",
+      "fix": "shikari keys add \u003cidentity\u003e  (free identities first, skippable)",
+      "checked_at": "2026-12-20T05:14:25+05:30"
+    },
+    {
+      "id": "tools",
+      "title": "Core tools",
+      "tier": "core",
+      "status": "PASS",
+      "detail": "core 6/6 present; missing: ",
+      "unlocks": "recon + hunt lanes that shell out to catalog tools",
+      "consequence": "lanes needing a missing tool skip honestly; native hunters still run",
+      "fix": "approve this item to download from the official catalog (checksum-verified)",
+      "checked_at": "2026-12-20T05:14:25+05:30"
+    },
+    {
+      "id": "wsl",
+      "title": "WSL (linux-only tools)",
+      "tier": "optional",
+      "status": "PASS",
+      "detail": "WSL distro available: kali-linux (linux tool pack not probed - `shikari doctor --probe` checks the core pack)",
+      "unlocks": "linux-only catalog tools on Windows",
+      "consequence": "linux-only tools cannot run on this machine",
+      "checked_at": "2026-12-20T05:14:25+05:30"
+    },
+    {
+      "id": "ai",
+      "title": "AI provider",
+      "tier": "optional",
+      "status": "UNKNOWN",
+      "detail": "provider configured; liveness not probed on fast path",
+      "unlocks": "advisory planning/correlation (never severity authority)",
+      "consequence": "deterministic rule engine runs; nothing else changes",
+      "fix": "shikari ai presets  (local Ollama/LM Studio or remote; skippable)",
+      "checked_at": "2026-12-20T05:14:25+05:30"
+    },
+    {
+      "id": "disk",
+      "title": "Disk headroom",
+      "tier": "core",
+      "status": "PASS",
+      "detail": "3.13 GB free on home volume",
+      "unlocks": "tool downloads, run artifacts, report bundles",
+      "consequence": "downloads/hunts can fail mid-run",
+      "checked_at": "2026-12-20T05:14:25+05:30"
+    },
+    {
+      "id": "path",
+      "title": "PATH",
+      "tier": "recommended",
+      "status": "PASS",
+      "detail": "bare `shikari` resolves from PATH",
+      "unlocks": "run shikari from any directory",
+      "consequence": "-",
+      "checked_at": "2026-12-20T05:14:25+05:30"
+    }
+  ]
+}

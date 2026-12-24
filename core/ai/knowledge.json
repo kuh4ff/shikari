@@ -1,0 +1,92 @@
+[
+  {
+    "id": "K01",
+    "text": "H01 BOLA: cross-account replay needs two sessions (user A and user B) and a random-id control; a candidate only when B receives A's exact body and the controls pass.",
+    "hash": "02f3913d6405369a141f6af18f16f13742610c33ef476d35a79fc35aee8c034b"
+  },
+  {
+    "id": "K02",
+    "text": "H02 Bundle Miner: a JS-only endpoint is a candidate only when it returns 200 as guest; crawl-only endpoints are not findings.",
+    "hash": "f894f573ad250de802d90c61df0031b8bb8bad0cc9846f5d9dbbfc4663e551c1"
+  },
+  {
+    "id": "K03",
+    "text": "H05 FlowBreaker: an illegal transition is a candidate only when the transition is not in config/flows.json's allowed set.",
+    "hash": "d6091f426b8a0a4249675e86326aab88335b17ebe9b8d4972b3a4ad86deece9c"
+  },
+  {
+    "id": "K04",
+    "text": "H06 GraphQL: introspection is a candidate only with --approve graphql and a 200 response containing __schema.",
+    "hash": "777ca8a47d19d8b616fb08f727d9d330962b5033c1a620784610e9618c891b89"
+  },
+  {
+    "id": "K05",
+    "text": "H08 Race Lab: a race window is a candidate only when a last-byte-sync batch shows differing statuses or bodies; confirm on a Twin.",
+    "hash": "a92ecdcfdfbf30d4db96b10b80d99fc661d0ab5f1fb798f83b2007e566db195e"
+  },
+  {
+    "id": "K06",
+    "text": "K06 SQL injection: Detection: error-based and boolean-based probes with single-quote and tautology payloads on query parameters, plus time-delay confirmation with SLEEP or pg_sleep. Validation: a candidate only when the same payload changes the response deterministically across two sessions and the error or delay reproduces on the Twin; a single 500 is not proof. Ceiling: High, never Critical without data exfiltration or write. False positives: generic 500 pages, WAF blocks that look like errors, ORM-masked inputs that echo the payload back without executing it.",
+    "hash": "ebc02ae4f5bf2e517a78337d5da3df0deeda5dc3ad2ff795b0029532bcc28f80"
+  },
+  {
+    "id": "K07",
+    "text": "K07 NoSQL injection: Detection: JSON operator payloads such as $ne, $gt, $regex and $where on Mongo-style endpoints, and $or tautologies on login forms. Validation: a candidate only when an operator changes authentication or the query result deterministically and reproduces on the Twin. Ceiling: High. False positives: endpoints that ignore unknown JSON keys, schema validators that reject operators with 400, login forms that treat $ne as a literal string.",
+    "hash": "2829267ef960af087d29223807484c87007a33321c92d8abc33559c04d1aa848"
+  },
+  {
+    "id": "K08",
+    "text": "K08 XPath and LDAP injection: Detection: quote and wildcard probes on XML search parameters, and LDAP filter metacharacters asterisk, parentheses and backslash on login and directory search forms. Validation: a candidate only when the probe changes the result set or the authentication outcome deterministically and reproduces on the Twin. Ceiling: High. False positives: XML parsers that escape input, LDAP servers that reject malformed filters with a generic error, search boxes that treat an asterisk as a literal.",
+    "hash": "0f8ecb5956f8930f5f1995547db068c939fe6a27060fd61b5c25b7010ba39024"
+  },
+  {
+    "id": "K09",
+    "text": "K09 JWT and session authentication: Detection: alg none, weak HMAC secret, missing signature verification, kid directory traversal, a token accepted after logout or expiry, session fixation. Validation: a candidate only when a forged or replayed token is accepted by the live endpoint while the control token is rejected. Ceiling: High, Critical only with full account takeover of another user. False positives: tokens that decode but fail signature verification, short-lived refresh flows that look like acceptance, public keys that are actually verified.",
+    "hash": "86f7b977626d318d0e6e3f610cac2e5676f26ccab80e33c27584a23213e37578"
+  },
+  {
+    "id": "K10",
+    "text": "K10 OAuth SAML and account takeover: Detection: redirect_uri validation bypass, missing state parameter, authorization code replay, SAML signature stripping, password reset token enumeration, email change without re-authentication. Validation: a candidate only when a second account's session is obtained or a reset token for another user is redeemed. Ceiling: Critical only with demonstrated takeover of another account. False positives: redirect_uri allowlists that look open but reject at token exchange, state parameters carried in cookies, reset tokens bound to the requesting session.",
+    "hash": "84619467ef3a15572906ff06b84f0d5088d51f07c80f38084c6a2150fc14dbec"
+  },
+  {
+    "id": "K11",
+    "text": "K11 Server-side request forgery SSRF: Detection: URL parameters fetched server-side, internal metadata endpoints 169.254.169.254, localhost, DNS rebinding, redirect chains to internal hosts. Validation: a candidate only when the server response proves an internal fetch, such as metadata content or an internal-only status, reproduced on the Twin. Ceiling: High, Critical only with cloud credential disclosure. False positives: Cloudflare forged-Host rejections that look like SSRF blocks, client-side fetches that never leave the browser, URL parameters that are only echoed back, DNS lookups with no HTTP fetch.",
+    "hash": "b978cc09ec3ef123799b96dfeb85bf877bcd06b7bdaa678f27e931fa32b9ebb1"
+  },
+  {
+    "id": "K12",
+    "text": "K12 Insecure deserialization: Detection: serialized object parameters in Java PHP Python Ruby, magic bytes and class names in request bodies, gadget chains named in error messages. Validation: a candidate only when a crafted object changes server behaviour, such as a sleep or a file read, reproduced on the Twin. Ceiling: High, Critical only with remote code execution. False positives: base64 blobs that are only HMAC-signed tokens, serializers that whitelist classes, error messages that name classes without instantiating them.",
+    "hash": "c2fe5e7b98e761cd1a32d875532ee78a06464ff3f4872eab737b22ef311e2dd0"
+  },
+  {
+    "id": "K13",
+    "text": "K13 Web cache deception and cache poisoning: Detection: unkeyed headers such as X-Forwarded-Host or Origin changing cached responses, path confusion with static extensions, cache keys that ignore query strings. Validation: a candidate only when a second fresh request returns the poisoned response and a control request without the header does not; Age 0 means just-fetched, not cached, so it proves nothing. Ceiling: Medium, High only with stored XSS or account data served to other users. False positives: Age 0 responses mistaken for cache hits, per-request random tokens such as sentry-trace and baggage that differ on every response, www pages that echo the raw query string, CDN edge behaviour that never reaches the origin cache.",
+    "hash": "197dd35c0dfac4551019c28c50e139569c15365c59024157ac4d8e8c657bb384"
+  },
+  {
+    "id": "K14",
+    "text": "K14 Unrestricted file upload: Detection: extension and content-type bypass, double extensions, SVG with script, polyglot files, upload path traversal. Validation: a candidate only when the uploaded file is served back and executed or rendered as script, or stored in a web-accessible path. Ceiling: High, Critical only with remote code execution. False positives: uploads stored outside the web root, MIME sniffing blocked by nosniff, SVG uploads served with Content-Disposition attachment.",
+    "hash": "7ac90fb586d9237b52a3fef3f6d0fb5de9a4c0ca0b0a29b24431064ea709abf0"
+  },
+  {
+    "id": "K15",
+    "text": "K15 Cryptography and secrets: Detection: API keys and tokens leaked in JS bundles and public responses, hard-coded secrets, insecure randomness with Math.random for tokens, weak hashing, ECB mode, hard-coded IV. Validation: a candidate only when a leaked key authenticates live or a token is predictable across two generations. Ceiling: High, Critical only with a live working credential. False positives: example keys in documentation, revoked or placeholder keys, public keys that are meant to be public, random-looking values that are actually HMAC-signed.",
+    "hash": "d9378c68f1a4de1562b334e669d92c8be794fb7a99a1a6c2b1f629db4467b70c"
+  },
+  {
+    "id": "K16",
+    "text": "K16 Business logic flaws: Detection: price and quantity manipulation, negative amounts, coupon stacking, workflow step skipping, race-prone state transitions, discount and refund abuse. Validation: a candidate only when the manipulated value is accepted end-to-end and changes money or state for a real order, reproduced on the Twin. Ceiling: Medium, High only with proven financial loss. False positives: client-side price changes rejected server-side, draft orders that never charge, coupons validated at checkout.",
+    "hash": "aa1085f9379358708a61ff3fad5ba4d8f56677b1e18be7999084f2eb5e7fc3b0"
+  },
+  {
+    "id": "K17",
+    "text": "K17 WebSocket security: Detection: missing origin check, missing authentication on upgrade, cross-channel messages, unauthenticated subscription to other users' channels, message replay. Validation: a candidate only when a message from one session reaches another user's channel or an unauthenticated socket receives private data. Ceiling: Medium, High only with cross-user data disclosure. False positives: sockets that require a session cookie on upgrade, broadcast channels that are public by design, ping frames mistaken for data.",
+    "hash": "aa0707a77f9f8ac6407144b2da8e9b59b6945366838782d5069822544b7c2fea"
+  },
+  {
+    "id": "K18",
+    "text": "K18 False positive traps hit live by this tool: Sentry per-request random tokens sentry-trace and baggage differ on every response and are not attacker-controlled; Turbopack runtime internals such as __proto__ and Object.assign in JS chunks are framework code, not prototype pollution; Age 0 means just-fetched, not cached; Cloudflare rejects forged Host headers, which looks like a block but proves nothing; www pages echo raw query strings, which is reflection, not a vulnerability. Detection: always run a control request and compare byte-for-byte. Validation: a candidate only when the difference survives a control request and reproduces on the Twin. Ceiling: Informational. False positives: treating any response difference as a finding.",
+    "hash": "ca15a56c7de8e709976555886e786c7693ef946b96b76c6d01e34e9c6bf72333"
+  }
+]

@@ -1,0 +1,60 @@
+# config/proxies.yaml — Resilience Phase A (DESIGN.md §2.2).
+#
+# Proxy transport for SHIKARI. This file is OPTIONAL: when it is
+# absent, or when the list below is empty, every request goes
+# direct — exactly as today (same rate, same headers).
+#
+# Boundaries (non-negotiable, DESIGN.md §2.5):
+#   - A proxy never bypasses the scope guard: every request —
+#     proxied or direct — passes HostAllowed / PathBlocked /
+#     MethodAllowed first (core/http.go doLimit).
+#   - A proxy never raises the rate cap: the scope.yaml limit
+#     (1..5/sec) applies to every request, whichever proxy it
+#     uses. Rotation means "a different IP at the same 5/sec",
+#     never "more than 5/sec".
+#   - Credentials are NEVER written here in plaintext: use an
+#     env var reference (${VAR_NAME}) or the cred-lane store.
+#     A reference that does not resolve skips that proxy.
+#   - No free/public proxy list is ever auto-used (unreliable
+#     and the exit node sees your traffic). Bring your own
+#     proxies (paid provider or your own VPS).
+enabled: true
+
+# Rotation: a new proxy every N requests (default 20).
+# 0 = a new proxy on every request (slow; only when needed).
+rotate_every: 20
+
+# Health check: a proxy is tested before it joins the pool
+# (and every 5 min after). A failure puts it in cooldown
+# (below) and the next proxy is tried.
+health_check_url: "https://www.hostinger.com/robots.txt"
+health_check_timeout_sec: 10
+cooldown_sec: 600
+
+# Per-target-type rotation overrides (Resilience Phase C C1,
+# DESIGN.md §1.5 — optional). No override means the class uses
+# the global values above (rotate_every 20, cooldown x1).
+# Only the 9 Plan v2 class names are allowed (e-commerce,
+# saas-app, search, social, content-blog, api-only, static,
+# auth-gated, unknown); only rotate_every and
+# cooldown_multiplier (1-4) are allowed per class.
+# Example (commented out — uncomment to use):
+# rotation_by_class:
+#   api-only:
+#     rotate_every: 10       # APIs rate-limit aggressively — rotate sooner
+#     cooldown_multiplier: 2 # dead API proxy stays out 2x as long
+#   content-blog:
+#     rotate_every: 50       # blogs rarely rate-limit — rotate less often
+
+# Proxy list — one or more. Format: scheme://[user:pass@]host:port
+# (user:pass inline is discouraged — use auth: below instead).
+# Empty by default: add your own proxies here.
+proxies:
+  # - "http://proxy1.example.com:8080"
+  # - "http://proxy2.example.com:8080"
+
+# Auth (only when a proxy needs it): env var reference per host.
+# The value is "user:pass" — resolved at startup from the env
+# var, kept in memory only, never logged.
+auth:
+  # proxy1.example.com: "${PROXY1_AUTH}"

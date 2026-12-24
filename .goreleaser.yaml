@@ -1,0 +1,148 @@
+# GoReleaser configuration for SHIKARI - PREPARED ONLY, not yet run.
+#
+# Release flow this enables (owner's clicks): push a semver tag
+# (for example v0.117.0) to the public repo -> CI runs GoReleaser ->
+# 6 OS/arch archives + checksums.txt + SBOMs land on the GitHub release ->
+# install scripts and package manifests verify against checksums.txt.
+#
+# Version stamping matches the in-binary scheme (Worker L): main.version /
+# main.buildCommit / main.buildDate via -X ldflags, bare semver number,
+# FileVersion minor tracks the build number (v0.117.0 -> 0.117.0.0).
+# An unstamped build still honestly reports a development identity.
+#
+# Before first use:
+#   1. Replace OWNER below (and in README/install scripts/manifests).
+#   2. Confirm the module builds with CGO_ENABLED=0 on all 6 targets.
+#      SHIKARI core is pure Go; CGO tools (jaeles/jsluice/jsleak class) are
+#      catalog downloads on the user's machine, never part of this binary.
+#      If any target needs CGO, drop that target rather than shipping a
+#      dynamically-linked surprise.
+#   3. Windows version resource: resource.syso is generated from
+#      versioninfo.json with goversioninfo and committed per release
+#      (already at 0.117.0.0). Regenerate it when the version changes;
+#      GoReleaser's windows build picks the .syso up from the package dir.
+#      Verify FileVersion on the produced .exe before publishing.
+#   4. Snapshot-test locally first: goreleaser release --snapshot --clean
+#      (builds everything, publishes nothing), then verify one archive by
+#      hand: checksum, `shikari version`, `shikari --help`.
+#   5. Code signing is NOT configured here. Windows OV-certificate signing
+#      and/or cosign signing of checksums.txt are owner decisions
+#      (certificate purchase + identity verification); the commented
+#      `signs:` stub at the bottom is where cosign would go. Unsigned
+#      releases will meet SmartScreen click-throughs until reputation
+#      builds - see README's SmartScreen note. Never tell users to
+#      disable Defender/SmartScreen.
+version: 2
+
+project_name: shikari
+
+before:
+  hooks:
+    - go mod tidy
+
+builds:
+  - id: shikari
+    main: .
+    binary: shikari
+    env:
+      - CGO_ENABLED=0
+    goos:
+      - windows
+      - linux
+      - darwin
+    goarch:
+      - amd64
+      - arm64
+    flags:
+      - -trimpath
+    ldflags:
+      - -s -w
+      - -X main.version={{ .Version }}
+      - -X main.buildCommit={{ .Commit }}
+      - -X main.buildDate={{ .Date }}
+
+archives:
+  - id: shikari
+    ids: [shikari]
+    # shikari_0.117.0_windows_amd64.zip / shikari_0.117.0_linux_amd64.tar.gz
+    # (install.ps1 / install.sh / manifests all expect exactly this shape)
+    name_template: >-
+      {{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}
+    format_overrides:
+      - goos: windows
+        formats: [zip]
+    formats: [tar.gz]
+    files:
+      - README.md
+      - CHANGELOG.md
+      - SECURITY.md
+      # - LICENSE   # RELEASE-PLACEHOLDER: uncomment once the owner adds one.
+      # Deliberately NOT bundled: third-party catalog tools. They are
+      # downloaded from upstream at `tools install` time under their own
+      # licenses (several are copyleft, e.g. sqlmap GPL-2.0-or-later).
+      # Do not add a tools/ payload here.
+
+checksum:
+  name_template: checksums.txt
+  algorithm: sha256
+
+sboms:
+  - id: archive
+    artifacts: archive
+    # Requires syft on the release runner. One SPDX SBOM per archive,
+    # uploaded beside it so users can audit the (small) dependency set.
+
+changelog:
+  sort: asc
+  use: github
+  # CHANGELOG.md in the repo stays the human, honest record; the generated
+  # release notes are a starting draft, not a replacement. Review before
+  # publishing - never auto-publish unreviewed notes.
+
+release:
+  github:
+    owner: OWNER # RELEASE-PLACEHOLDER
+    name: shikari
+  draft: true # Always land as a draft; the owner reviews and publishes.
+  prerelease: auto
+  name_template: "SHIKARI v{{ .Version }}"
+
+# Homebrew tap + Scoop bucket publishing (enable only after the owner
+# creates those repositories and a token; templates are prepared in
+# manifests/ meanwhile). Uncommenting without the repos/tokens will fail
+# the release, which is why these stay off.
+#
+# brews:
+#   - name: shikari
+#     repository:
+#       owner: OWNER
+#       name: homebrew-tap
+#     homepage: https://github.com/OWNER/shikari
+#     description: OWASP testing for websites you own or are authorised to test
+#     license: LICENSE-PLACEHOLDER
+#     test: |
+#       assert_match "shikari #{version}", shell_output("#{bin}/shikari version")
+#
+# scoops:
+#   - name: shikari
+#     repository:
+#       owner: OWNER
+#       name: scoop-bucket
+#     homepage: https://github.com/OWNER/shikari
+#     description: OWASP testing for websites you own or are authorised to test
+#     license: LICENSE-PLACEHOLDER
+#
+# Cosign keyless signing of checksums.txt (enable with the signing decision;
+# signing the checksum file covers every archive it lists):
+#
+# signs:
+#   - cmd: cosign
+#     signature: "${artifact}.sig"
+#     certificate: "${artifact}.pem"
+#     args:
+#       - sign-blob
+#       - "--output-signature=${signature}"
+#       - "--output-certificate=${certificate}"
+#       - "${artifact}"
+#       - "--yes"
+#     artifacts: checksum

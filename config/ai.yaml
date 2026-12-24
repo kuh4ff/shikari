@@ -1,0 +1,17 @@
+# SHIKARI ai.yaml — AI is OFF by default. Core runs 100% without AI.
+# See plan/06-AI-LAYER.md and plan/27-REAL-AI.md. AI never sends
+# requests, never sets severity, and its output is advisory only.
+enabled: false
+# Model backend. "xingchi" = Xingchi Responses API, model
+# gpt-6.1-sol (the user's existing default route).
+# "agentrouter" = AgentRouter gateway, model deepseek-v4-flash
+# (glm-5.3 fallback). Selected by SHIKARI_AI_PROVIDER
+# (xingchi|agentrouter, default xingchi). The API key is
+# NEVER written here — it comes from the environment only:
+#   SHIKARI_AI_API_KEY=<key>   (never commit, never paste in chat)
+# Optional overrides: SHIKARI_AI_MODEL, SHIKARI_AI_BASE_URL.
+# Without the key, --plan falls back to the deterministic rule
+# engine and says so.
+provider: xingchi
+model: "gpt-6.1-sol"
+token_budget_per_hunt: 0
