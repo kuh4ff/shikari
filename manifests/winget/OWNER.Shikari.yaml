@@ -1,0 +1,6 @@
+# RELEASE-PLACEHOLDER: replace OWNER (publisher id), version and URLs.
+PackageIdentifier: OWNER.Shikari
+PackageVersion: 0.117.0
+DefaultLocale: en-US
+ManifestType: version
+ManifestVersion: 1.6.0

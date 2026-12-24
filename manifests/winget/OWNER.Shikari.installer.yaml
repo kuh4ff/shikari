@@ -1,0 +1,23 @@
+# RELEASE-PLACEHOLDER: replace OWNER, version, URLs and both SHA-256 hashes
+# with the real release values (hashes come from checksums.txt).
+PackageIdentifier: OWNER.Shikari
+PackageVersion: 0.117.0
+InstallerType: zip
+NestedInstallerType: portable
+NestedInstallerFiles:
+  - RelativeFilePath: shikari.exe
+    PortableCommandAlias: shikari
+Scope: user
+InstallModes:
+  - silent
+  - silentWithProgress
+UpgradeBehavior: install
+Installers:
+  - Architecture: x64
+    InstallerUrl: https://github.com/OWNER/shikari/releases/download/v0.117.0/shikari_0.117.0_windows_amd64.zip
+    InstallerSha256: 0000000000000000000000000000000000000000000000000000000000000000
+  - Architecture: arm64
+    InstallerUrl: https://github.com/OWNER/shikari/releases/download/v0.117.0/shikari_0.117.0_windows_arm64.zip
+    InstallerSha256: 0000000000000000000000000000000000000000000000000000000000000000
+ManifestType: installer
+ManifestVersion: 1.6.0

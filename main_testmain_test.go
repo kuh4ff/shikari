@@ -1,0 +1,45 @@
+package main
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// TestMain isolates the root package from the operator's real recon
+// tool installation. Root tests drive full hunts/validates against
+// loopback twins; with the real bundled bin/ and PATH tools present,
+// every hunt also ran afrog (720s/root), nuclei (5m) and dalfox
+// (240s/URL) for real, and the package aggregate exceeded the 60m
+// suite timeout (panic: test timed out after 1h0m0s, 2026-12-15)
+// even though each tool is individually bounded. Hermetic by
+// default, like the other packages: empty bundled/tools dirs and a
+// PATH without the operator tools roots, so external runners skip
+// honestly with their missing-tool reason. Tests that plant fakes
+// override these with t.Setenv; a test that needs a real tool must
+// say so explicitly and restore the env itself.
+func TestMain(m *testing.M) {
+	empty, err := os.MkdirTemp("", "shikari-root-test-tools-")
+	if err == nil {
+		defer os.RemoveAll(empty)
+		if os.Getenv("SHIKARI_TOOLS_BUNDLED_DIR") == "" {
+			_ = os.Setenv("SHIKARI_TOOLS_BUNDLED_DIR", empty)
+		}
+		if os.Getenv("SHIKARI_TOOLS_DIR") == "" {
+			_ = os.Setenv("SHIKARI_TOOLS_DIR", empty)
+		}
+	}
+	if path := os.Getenv("PATH"); path != "" {
+		kept := make([]string, 0, 32)
+		for _, entry := range filepath.SplitList(path) {
+			lower := strings.ToLower(filepath.Clean(entry))
+			if strings.HasPrefix(lower, `d:\tools\`) || lower == `d:\tools` {
+				continue
+			}
+			kept = append(kept, entry)
+		}
+		_ = os.Setenv("PATH", strings.Join(kept, string(os.PathListSeparator)))
+	}
+	os.Exit(m.Run())
+}
