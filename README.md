@@ -74,13 +74,43 @@ generic scanners do not give you.
 
 ## Install
 
-### npm (Linux, Windows, macOS)
+### GitHub Release — Linux & macOS (one command)
 
 ```bash
-npm i -g shikari-cli
+curl -fsSL https://github.com/kuh4ff/shikari/releases/download/v0.162.7/install.sh | sh
 shikari version
 shikari
 ```
+
+The installer detects your OS/architecture (Linux amd64/arm64, macOS
+arm64), downloads the matching release archive, verifies its SHA-256
+against `checksums.txt` **before** extracting, and installs per-user to
+`~/.local/bin/shikari` — no `sudo`.
+
+### GitHub Release — Windows (PowerShell)
+
+```powershell
+irm https://github.com/kuh4ff/shikari/releases/download/v0.162.7/install.ps1 | iex
+shikari version
+shikari
+```
+
+Windows amd64 archive, SHA-256 verified before install, per-user — no
+administrator rights. The 47 linux-only catalog tools need WSL on
+Windows; SHIKARI names them per tool instead of pretending they ran.
+
+### Manual download
+
+Every platform archive plus `checksums.txt` is on the
+[releases page](https://github.com/kuh4ff/shikari/releases):
+`linux_amd64`, `linux_arm64`, `darwin_arm64`, `windows_amd64`.
+
+### npm
+
+```bash
+npm i -g shikari-cli
+```
+
 
 First run asks before downloading any external tools and verifies every
 download by SHA-256. Payload lists are **not bundled**: on explicit consent
