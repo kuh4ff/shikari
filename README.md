@@ -53,6 +53,25 @@ workflow: **recon → hunt → validate → report**, with proof at every step.
 - 🤖 **AI optional, off by default.** The deterministic engine runs 100%
   without AI; an AI layer can advise, never override scope or approvals.
 
+## A CLI bug hunting tool for every stage of the hunt
+
+Whether you searched for a **bug hunting tool**, a **CLI vulnerability
+scanner**, a **web penetration testing tool**, a **recon automation tool**
+or an **OWASP testing toolkit**, SHIKARI covers the same ground hunters
+actually work: subdomain enumeration and attack-surface discovery, endpoint
+and parameter discovery, JavaScript bundle mining, payload-based probing
+with explicit approval, IDOR and broken-access-control testing, XSS and
+SSRF checks, SQL injection and SSTI detection, GraphQL and REST API
+security testing, JWT and authentication testing, race-condition testing,
+and triager-ready evidence reports.
+
+It is built for **bug bounty hunters**, **penetration testers**,
+**AppSec engineers** and **security researchers** who want one open-source
+security tool in the terminal instead of twenty disconnected scripts —
+with scope guardrails, approval gates and honest coverage accounting that
+generic scanners do not give you.
+
+
 ## Install
 
 ### npm (Linux, Windows, macOS)
@@ -214,6 +233,8 @@ Run `shikari <command> --help` for full flags.
 **Do I need API keys or AI?** No. Both are optional; missing pieces degrade honestly with named reasons.
 **Can I use it for bug bounty?** Yes — that is what it is built for, inside program scope and rules.
 **Does it send my data anywhere?** No telemetry. Only your authorised testing traffic and downloads you request.
+**Where do payloads come from?** Payload lists are not bundled. On your explicit consent they are fetched from upstream PayloadsAllTheThings (MIT), pinned and hash-verified — see Install.
+**Is it a replacement for Burp Suite?** No — it complements manual testing: SHIKARI automates recon, hunting and evidence; your manual per-endpoint testing stays yours.
 
 ## License
 
