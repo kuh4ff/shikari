@@ -6,7 +6,7 @@
 
 **One terminal. 121 built-in hunters. A 152-tool catalog. Evidence-first reports a triager can replay.**
 
-[![npm version](https://img.shields.io/npm/v/shikari-cli?style=for-the-badge&logo=npm&label=npm%20i%20-g%20shikari-cli&color=cb3837)](https://www.npmjs.com/package/shikari-cli)
+[![Release](https://img.shields.io/github/v/release/kuh4ff/shikari?style=for-the-badge&logo=github&label=GitHub%20Release&color=22c55e)](https://github.com/kuh4ff/shikari/releases/latest)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue?style=for-the-badge)](LICENSE)
 [![Platforms](https://img.shields.io/badge/Linux%20%7C%20Windows%20%7C%20macOS-supported-22c55e?style=for-the-badge)](#install)
 [![Hunters](https://img.shields.io/badge/built--in%20hunters-121-818cf8?style=for-the-badge)](#what-it-hunts)
@@ -14,9 +14,11 @@
 [![Telemetry](https://img.shields.io/badge/telemetry-none-0ea5e9?style=for-the-badge)](#safety-and-approval-model)
 
 ```bash
-npm i -g shikari-cli
+curl -fsSL https://github.com/kuh4ff/shikari/releases/latest/download/install.sh | sh
 shikari
 ```
+
+Windows (PowerShell): `irm https://github.com/kuh4ff/shikari/releases/latest/download/install.ps1 | iex`
 
 *For systems you own or are explicitly authorised to test — bug bounty scope, your own apps, labs.*
 
@@ -77,7 +79,7 @@ generic scanners do not give you.
 ### GitHub Release — Linux & macOS (one command)
 
 ```bash
-curl -fsSL https://github.com/kuh4ff/shikari/releases/download/v0.162.7/install.sh | sh
+curl -fsSL https://github.com/kuh4ff/shikari/releases/latest/download/install.sh | sh
 shikari version
 shikari
 ```
@@ -90,7 +92,7 @@ against `checksums.txt` **before** extracting, and installs per-user to
 ### GitHub Release — Windows (PowerShell)
 
 ```powershell
-irm https://github.com/kuh4ff/shikari/releases/download/v0.162.7/install.ps1 | iex
+irm https://github.com/kuh4ff/shikari/releases/latest/download/install.ps1 | iex
 shikari version
 shikari
 ```
@@ -105,11 +107,6 @@ Every platform archive plus `checksums.txt` is on the
 [releases page](https://github.com/kuh4ff/shikari/releases):
 `linux_amd64`, `linux_arm64`, `darwin_arm64`, `windows_amd64`.
 
-### npm
-
-```bash
-npm i -g shikari-cli
-```
 
 
 First run asks before downloading any external tools and verifies every
