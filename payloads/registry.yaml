@@ -1,0 +1,297 @@
+# SHIKARI payload registry — FILE AND CATEGORY NAMES ONLY.
+# No payload contents are stored here, ever. The loader
+# (core/payloads, implemented 2026-11-22 — see plan/24) reads the
+# vendored files from disk at runtime and applies the safe filter.
+# Generated from directory listings only, 2026-11-22; updated 2026-11-22.
+
+vendor:
+  repo: "https://github.com/swisskyrepo/PayloadsAllTheThings"
+  path: "third_party/payloads-all-the-things"
+  commit: "08ea40e77db3f42ef8f20c65196f3936a19b6c86"
+  cloned: "2026-11-22"
+  size: "22M"
+  license: "MIT (Copyright (c) 2019 Swissky)"
+  status: "ACTIVE — user confirmed in plain words 2026-11-22 13:03 IST ('Ha abhi sabh kuch tool me dal aur run hona chahiye real aur sahi se professional way me aur next phase start kar aur deep.me ja'). Loader implemented (core/payloads), live-tested on kuashal.tech the same day. The vendored tree is read as data only: no file inside it is ever executed. See plan/24-PAYLOAD-INTEGRATION.md."
+
+# Loader file-selection rules (name-based; enforced by the loader at runtime):
+#   1. Only files under <category>/Intruder/, <category>/Intruders/ or
+#      <category>/Files/ are candidates.
+#   2. Only files with extension .txt, .fuzz, or no extension are candidates.
+#      Everything else (.py, .xml, .xsl, .svg, .swf, .jpg, .png, .ipynb,
+#      .md, .html, etc.) is excluded.
+#   3. Files whose NAME matches a destructive indicator are excluded:
+#      readlocalfiles, etc-passwd, etc_passwd, billion, denial, dos,
+#      oob, rce, exploit, wrapper, upload, lfi2rce, phpinfo, meterpreter.
+#   4. Whole categories listed under excluded_categories are never loaded.
+#   5. At runtime, every loaded LINE is scanned against the content
+#      denylist (destructive keywords + internal-host patterns); matching
+#      lines are dropped. A file whose lines are all dropped contributes
+#      0 payloads and is counted as fully-excluded.
+
+# Injection classes mapped to payload files (5 classes — 2 from Wave 7,
+# 3 added 2026-11-22 by the payload-coverage workstream).
+# SQLi is error-based detection only: the time-based / blind /
+# enumeration files are NOT mapped (delays out of scope; enumeration
+# reads schema data). SSTI is simple {{N*M}} math evaluation only;
+# the detector ignores every other line, and the loader's denylist
+# drops config-dump / RCE lines first. LDAP is error-based detection
+# only (filter metacharacters; no filter is crafted to extract data).
+# NoSQL is error-based detection only; the prober's nosqlUsable filter
+# drops server-side-JS lines ($where, mapReduce, function(, sleep(),
+# db.*) before anything is sent (26 loaded, 16 usable). SSI is
+# inert-echo detection only; the prober's ssiUsable filter keeps only
+# <!--#echo lines (88 loaded, 59 echo-usable) — #exec / #include /
+# #config / #printenv / #fsize / #flastmod lines are never sent.
+mapped_injection:
+  - class: "sqli"
+    name: "SQL Injection (error-based)"
+    category: "SQL Injection"
+    dir: "SQL Injection/Intruder"
+    files:
+      - "Generic_ErrorBased.txt"
+      - "Generic_UnionSelect.txt"
+      - "Generic_Fuzz.txt"
+    loaded_live_2026-11-22: 587
+  - class: "ssti"
+    name: "Server Side Template Injection (math only)"
+    category: "Server Side Template Injection"
+    dir: "Server Side Template Injection/Intruder"
+    files:
+      - "ssti.fuzz"
+    loaded_live_2026-11-22: 35
+    note: "ssti.fuzz has 105 lines; 70 dropped by the content denylist (config/RCE lines)"
+  - class: "ldap"
+    name: "LDAP Injection (error-based)"
+    category: "LDAP Injection"
+    dir: "LDAP Injection/Intruder"
+    files:
+      - "LDAP_FUZZ.txt"
+      - "LDAP_FUZZ_SMALL.txt"
+    loaded_live_2026-11-22: 33
+    note: "LDAP_attributes.txt is NOT mapped — attribute wordlist, not probes (stays in loadable_unmapped)"
+  - class: "nosql"
+    name: "NoSQL Injection (error-based)"
+    category: "NoSQL Injection"
+    dir: "NoSQL Injection/Intruder"
+    files:
+      - "MongoDB.txt"
+      - "NoSQL.txt"
+    loaded_live_2026-11-22: 26
+    usable_after_nosqlUsable_filter: 16
+    note: "10 loaded lines are server-side-JS ($where x10, function(, mapReduce, sleep(, db.*) — dropped by the prober's nosqlUsable filter, never sent; the first usable line is the first $ne/$gt line, so the filter is load-bearing for detection as well as safety"
+  - class: "ssi"
+    name: "Server Side Include Injection (inert echo only)"
+    category: "Server Side Include Injection"
+    dir: "Server Side Include Injection/Files"
+    files:
+      - "ssi_esi.txt"
+    loaded_live_2026-11-22: 88
+    usable_after_ssiUsable_filter: 59
+    note: "91 raw lines; 4 dropped by the loader content denylist; 29 of the 88 loaded lines are #exec/#include/#config/#printenv/#fsize/#flastmod — dropped by the prober's ssiUsable filter, never sent; only the 59 <!--#echo lines are ever sent"
+
+# Hunters mapped to payload categories (4 of 60).
+mapped:
+  - hunter: "H13"
+    name: "Cache Hunter"
+    category: "Web Cache Deception"
+    dir: "Web Cache Deception/Intruders"
+    files:
+      - "param_miner_lowercase_headers.txt"
+  - hunter: "H14"
+    name: "Smuggling Hunter"
+    category: "CRLF Injection"
+    dir: "CRLF Injection/Files"
+    files:
+      - "crlfinjection.txt"
+  - hunter: "H15"
+    name: "OAuth/OIDC Hunter"
+    category: "Open Redirect"
+    dir: "Open Redirect/Intruder"
+    files:
+      - "Open-Redirect-payloads.txt"
+      - "open_redirect_wordlist.txt"
+      - "openredirects.txt"
+  - hunter: "H16"
+    name: "Client-Side Hunter"
+    category: "XSS Injection"
+    dir: "XSS Injection/Intruders"
+    files:
+      - "0xcela_event_handlers.txt"
+      - "BRUTELOGIC-XSS-JS.txt"
+      - "BRUTELOGIC-XSS-STRINGS.txt"
+      - "IntrudersXSS.txt"
+      - "JHADDIX_XSS.txt"
+      - "MarioXSSVectors.txt"
+      - "RSNAKE_XSS.txt"
+      - "XSSDetection.txt"
+      - "XSS_Polyglots.txt"
+      - "jsonp_endpoint.txt"
+      - "port_swigger_xss_cheatsheet_event_handlers.txt"
+      - "xss_alert.txt"
+      - "xss_alert_identifiable.txt"
+      - "xss_payloads_quick.txt"
+      - "xss_swf_fuzz.txt"
+
+# Loadable payload-list files with NO hunter covering the class (7 categories, 39 files).
+# Vendored and loadable in principle; unused until a hunter exists. Not forced onto any hunter.
+# Assessed 2026-11-22 — three stay unmapped for a precise reason each:
+#   - Directory Traversal: detection needs a system-file read, which the safe filter
+#     excludes by design; diff-only detection has no reliable signal on this stack.
+#   - File Inclusion: same as Traversal — a real LFI signal needs a file read the
+#     filter forbids; no safe detector exists in this pass.
+#   - XXE Injection: needs an endpoint that parses XML from a POST body; none was
+#     discovered, and out-of-band exfiltration is excluded by design.
+loadable_unmapped:
+  - category: "Directory Traversal"
+    dir: "Directory Traversal/Intruder"
+    files: ["deep_traversal.txt", "directory_traversal.txt", "dotdotpwn.txt", "traversals-8-deep-exotic-encoding.txt"]
+    assessed_unmapped_reason: "detection needs a system-file read excluded by the safe filter; diff-only detection has no reliable signal on this stack"
+  - category: "File Inclusion"
+    dir: "File Inclusion/Intruders"
+    files: ["BSD-files.txt", "JHADDIX_LFI.txt", "LFI-FD-check.txt", "LFI-WindowsFileCheck.txt", "Linux-files.txt", "List_Of_File_To_Include.txt", "List_Of_File_To_Include_NullByteAdded.txt", "Mac-files.txt", "Traversal.txt", "Web-files.txt", "Windows-files.txt", "dot-slash-PathTraversal_and_LFI_pairing.txt", "php-filter-iconv.txt", "simple-check.txt"]
+    assessed_unmapped_reason: "a real LFI signal needs a file read the filter forbids; no safe detector exists in this pass"
+  - category: "Insecure Management Interface"
+    dir: "Insecure Management Interface/Intruder"
+    files: ["springboot_actuator.txt"]
+  - category: "Insecure Source Code Management"
+    dir: "Insecure Source Code Management/Files"
+    files: ["github-dorks.txt"]
+    note: "dork list, not test payloads"
+  - category: "LDAP Injection"
+    dir: "LDAP Injection/Intruder"
+    files: ["LDAP_attributes.txt"]
+    assessed_unmapped_reason: "attribute wordlist, not probes — the two FUZZ lists are mapped (see mapped_injection ldap); attribute names carry no detection signal as a param value"
+  - category: "SQL Injection"
+    dir: "SQL Injection/Intruder"
+    files: ["Auth_Bypass.txt", "Auth_Bypass2.txt", "FUZZDB_MSSQL-WHERE_Time.txt", "FUZZDB_MSSQL.txt", "FUZZDB_MSSQL_Enumeration.txt", "FUZZDB_MYSQL.txt", "FUZZDB_MySQL-WHERE_Time.txt", "FUZZDB_Oracle.txt", "FUZZDB_Postgres_Enumeration.txt", "Generic_TimeBased.txt", "SQLi_Polyglots.txt", "payloads-sql-blind-MSSQL-INSERT", "payloads-sql-blind-MSSQL-WHERE", "payloads-sql-blind-MySQL-INSERT", "payloads-sql-blind-MySQL-ORDER_BY", "payloads-sql-blind-MySQL-WHERE"]
+    note: "only Generic_ErrorBased.txt, Generic_UnionSelect.txt and Generic_Fuzz.txt are mapped (see mapped_injection); time-based, blind and enumeration files stay unmapped — delays out of scope, enumeration reads schema data; loader applies the same name/content rules at runtime. Assessed 2026-11-22, NOT mapped: the extensionless SQL-Injection file (68 lines, 3 delay lines — sleep/WAITFOR — the loader denylist does not drop delay lines, and sample() takes the first 3 lines from the mapped files, so its lines would never be sent: mapping it would be fake coverage) and SQLi_Polyglots.txt (2 lines, both time-based SLEEP/BENCHMARK — 0 safe lines for the error-only detector)"
+  - category: "XXE Injection"
+    dir: "XXE Injection/Intruders"
+    files: ["XXE_Fuzzing.txt", "xml-attacks.txt"]
+    assessed_unmapped_reason: "needs an endpoint that parses XML from a POST body; none discovered, and out-of-band exfiltration is excluded by design"
+
+# Whole categories NEVER loaded (10).
+excluded_categories:
+  - category: "API Key Leaks"
+    reason: "leaked credential material, not test payloads"
+  - category: "CVE Exploits"
+    reason: "exploit code/docs, not safe probes"
+  - category: "Command Injection"
+    reason: "executes commands by nature; original plan banned command-injection payload lists"
+  - category: "Denial of Service"
+    reason: "destructive by definition"
+  - category: "Insecure Deserialization"
+    reason: "exploit gadget objects; cannot verify safe by name"
+  - category: "Methodology and Resources"
+    reason: "cheatsheets/docs, not payloads"
+  - category: "Server Side Request Forgery"
+    reason: "targets internal/metadata hosts by design; H07 stays OAST-correlated, never sprayed"
+  - category: "Upload Insecure Files"
+    reason: "requires file upload / state-changing requests; contains CVE exploit dirs"
+  - category: "_LEARNING_AND_SOCIALS"
+    reason: "not payloads"
+  - category: "_template_vuln"
+    reason: "template, not payloads"
+
+# Individual files excluded by name/extension rules (outside excluded categories).
+excluded_files:
+  - path: "SQL Injection/Intruder/FUZZDB_MySQL_ReadLocalFiles.txt"
+    reason: "name indicates local-file read"
+  - path: "XXE Injection/Files/Classic XXE - etc passwd.xml"
+    reason: "name indicates /etc/passwd read; .xml not a line list"
+  - path: "XXE Injection/Files/Classic XXE B64 Encoded.xml"
+    reason: ".xml document, not a line list"
+  - path: "XXE Injection/Files/Classic XXE.xml"
+    reason: ".xml document, not a line list"
+  - path: "XXE Injection/Files/Deny Of Service - Billion Laugh Attack"
+    reason: "name indicates DoS (billion laughs)"
+  - path: "XXE Injection/Files/XXE OOB Attack (Yunusov, 2013).xml"
+    reason: "name indicates out-of-band exfiltration"
+  - path: "XXE Injection/Files/XXE PHP Wrapper.xml"
+    reason: "name indicates wrapper abuse"
+  - path: "File Inclusion/Files/LFI2RCE.py"
+    reason: ".py exploit script, never loaded as a payload list"
+  - path: "File Inclusion/Files/phpinfolfi.py"
+    reason: ".py exploit script, never loaded as a payload list"
+  - path: "File Inclusion/Files/uploadlfi.py"
+    reason: ".py exploit script, never loaded as a payload list"
+  - path: "Web Sockets/Files/ws-harness.py"
+    reason: ".py code, not a payload list"
+  - path: "XSLT Injection/Files/*"
+    reason: "15 files, all .xsl/.xml; names indicate RCE/file-write/file-read/meterpreter/SSRF — excluded by extension and by name"
+  - path: "XSS Injection/Files/*"
+    reason: "39 binary/media files (.swf/.svg/.jpg/.png/.ipynb); upload vectors, not text payload lists"
+
+# Categories with no loadable text payload lists (42) — README/docs/images/code only.
+no_loadable_lists:
+  - "Account Takeover"
+  - "Brute Force Rate Limit"
+  - "Business Logic Errors"
+  - "CORS Misconfiguration"
+  - "CSS Injection"
+  - "CSV Injection"
+  - "Clickjacking"
+  - "Client Side Path Traversal"
+  - "Cross-Site Request Forgery"
+  - "Dependency Confusion"
+  - "DNS Rebinding"
+  - "DOM Clobbering"
+  - "Encoding Transformations"
+  - "External Variable Modification"
+  - "Google Web Toolkit"
+  - "GraphQL Injection"
+  - "HTTP Parameter Pollution"
+  - "Headless Browser"
+  - "Hidden Parameters"
+  - "Insecure Direct Object References"
+  - "Insecure Randomness"
+  - "JSON Web Token"
+  - "Java RMI"
+  - "LaTeX Injection"
+  - "Mass Assignment"
+  - "OAuth Misconfiguration"
+  - "ORM Leak"
+  - "Prompt Injection"
+  - "Prototype Pollution"
+  - "Race Condition"
+  - "Regular Expression"
+  - "Request Smuggling"
+  - "Reverse Proxy Misconfigurations"
+  - "SAML Injection"
+  - "Tabnabbing"
+  - "Type Juggling"
+  - "Virtual Hosts"
+  - "Web Sockets"
+  - "XPATH Injection"
+  - "XS-Leak"
+  - "XSLT Injection"
+  - "Zip Slip"
+
+# Hunters with no safe payload mapping — stay passive (56 of 60).
+unmapped_hunters: ["H01", "H02", "H03", "H04", "H05", "H06", "H07", "H08", "H09", "H10", "H11", "H12", "H17", "H18", "H19", "H20", "H21", "H22", "H23", "H24", "H25", "H26", "H27", "H28", "H29", "H30", "H31", "H32", "H33", "H34", "H35", "H36", "H37", "H38", "H39", "H40", "H41", "H42", "H43", "H44", "H45", "H46", "H47", "H48", "H49", "H50", "H51", "H52", "H53", "H54", "H55", "H56", "H57", "H58", "H59", "H60"]
+
+# Counts (from directory listings only, 2026-11-22; live load counts 2026-11-22).
+counts:
+  top_level_categories: 66
+  mapped_hunters: 4
+  mapped_classes: 5
+  mapped_files: 29
+  loadable_unmapped_files: 39
+  total_loadable_files: 68
+  unassessed_subdirs: 0
+  excluded_categories: 10
+  categories_no_loadable_lists: 42
+  unmapped_hunters: 56
+  live_load_2026-11-22:
+    H13: 1125
+    H14: 17
+    H15: 305
+    H16: 2157
+    sqli: 587
+    ssti: 35
+    ldap: 33
+    nosql: 26
+    ssi: 88
+    total_safe_payloads: 4373
+    dropped_lines: 12
+    note: "H16 dropped 8 lines (content denylist); ssti.fuzz dropped 70 of 105 lines; ssi_esi.txt dropped 4 of 91 lines; nosqlUsable drops 10 of 26 loaded lines at send time; ssiUsable drops 29 of 88 loaded lines at send time"

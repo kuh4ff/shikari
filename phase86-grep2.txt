@@ -1,0 +1,126 @@
+﻿=== nuclei run sites ===
+=== main.go around 2354 ===
+// reconfirmNuclei re-runs the nuclei template named in the
+// candidate's Proof ("template: <id>") against the root recorded
+// there ("root: <scheme://host>") and confirms only if the same
+// template matches again.
+func reconfirmNuclei(cd core.Candidate) (bool, string) {
+	id := ""
+	if i := strings.Index(cd.Proof, "template: "); i >= 0 {
+		rest := cd.Proof[i+len("template: "):]
+		if j := strings.Index(rest, " |"); j >= 0 {
+			rest = rest[:j]
+		}
+		id = strings.TrimSpace(rest)
+	}
+	if id == "" {
+		return false, "no template id in proof"
+	}
+	root := ""
+	if i := strings.Index(cd.Proof, "root: "); i >= 0 {
+		rest := cd.Proof[i+len("root: "):]
+		if j := strings.Index(rest, " |"); j >= 0 {
+			rest = rest[:j]
+		}
+		root = strings.TrimSpace(rest)
+	}
+	if root == "" {
+		return false, "no root url in proof"
+	}
+	tdir := external.ResolveTemplatesDir()
+	if tdir == "" {
+		return false, "nuclei templates dir not found"
+	}
+	file, err := external.FindTemplate(tdir, id)
+	if err != nil {
+		return false, err.Error()
+	}
+	path, _, ok := tools.Resolve("nuclei")
+	if !ok {
+		return false, "nuclei not installed - cannot re-confirm"
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	argv := []string{path, "-t", file, "-u", root, "-jsonl", "-silent", "-nc",
+		"-disable-update-check", "-no-interactsh", "-timeout", "10"}
+	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
+	out, err := cmd.Output()
+	if err != nil {
+		if ctx.Err() != nil {
+			return false, "nuclei re-confirm timed out"
+		}
+		return false, fmt.Sprintf("nuclei re-confirm failed: %v", err)
+	}
+	for _, line := range strings.Split(string(out), "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+		var hit struct {
+			TemplateID string `json:"template-id"`
+		}
+		if json.Unmarshal([]byte(line), &hit) == nil && hit.TemplateID == id {
+			return true, ""
+		}
+	}
+	return false, "template did not match again"
+}
+
+func cmdValidate(args []string) error {
+	s, err := loadScope(args)
+	if err != nil {
+		return err
+	}
+	data, err := os.ReadFile("candidates.json")
+	if err != nil {
+		return fmt.Errorf("run `shikari hunt` first: %w", err)
+	}
+	var cands []core.Candidate
+	if err := json.Unmarshal(data, &cands); err != nil {
+		return err
+	}
+	// Plan/82 #4: validate checkpoints â€” the live screen's
+	// validate phase (running, then done with counts) comes from
+	// these. Best-effort: a checkpoint failure never fails a
+	// validate that already writes its JSON.
+	ckpt, ckptErr := checkpoint.Open(".")
+	if ckptErr != nil {
+		fmt.Println("validate: checkpoint log unavailable:", core.Redact(ckptErr.Error()))
+		ckpt = nil
+	}
+	emitCkpt := func(status, detail string) {
+		if ckpt == nil {
+=== Candidate struct ===
+D:\tools\shikari-src\core\candidate.go:8
+=== WriteRaw ===
+D:\tools\shikari-src\discovery\types.go:168: func WriteRaw(dir, name string, data []byte) error {
+=== progress API ===
+func New(opts ...Option) Model {
+func (m Model) Init() tea.Cmd {
+func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
+func (m Model) Percent() float64 {
+func (m Model) View() string {
+func (m Model) ViewAs(percent float64) string {
+func (m Model) Width() int {
+func (m Model) barView(b *strings.Builder, percent float64, textWidth int) {
+func (m Model) percentageView(percent float64) string {
+=== stopwatch API ===
+func New(opts ...Option) Model {
+func (m Model) ID() int {
+func (m Model) Init() tea.Cmd {
+func (m Model) Start() tea.Cmd {
+func (m Model) Stop() tea.Cmd {
+func (m Model) Toggle() tea.Cmd {
+func (m Model) Reset() tea.Cmd {
+func (m Model) Running() bool {
+func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
+func (m Model) Elapsed() time.Duration {
+func (m Model) View() string {
+=== viewport API ===
+func New(opts ...Option) (m Model) {
+func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
+func (m Model) updateAsModel(msg tea.Msg) Model {
+func (m Model) View() string {
+=== spinner MiniDot ===
+Dot = Spinner{
+MiniDot = Spinner{

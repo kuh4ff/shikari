@@ -1,0 +1,271 @@
+﻿=== main.go 2220-2300 ===
+		return "scope-blocked: method not allowed by scope.yaml â€” no request was sent"
+	case strings.Contains(msg, "approval gate:"):
+		return "scope-blocked: approval gate refused the re-GET â€” no request was sent"
+	default:
+		return "re-probe failed: " + msg
+	}
+}
+
+// reconfirmSSRF re-probes an SSRF candidate with a FRESH marker
+// (plan/84 Batch B). The candidate URL carries the "[PAYLOAD]"
+// placeholder in place of the marker value; it is replaced with a
+// fresh marker and sent once. With a collaborator, confirmation is
+// the callback for the FRESH token on the collaborator â€” the
+// hunt-phase token is never reused. Without one, confirmation is
+// the fetched-content signature ("Example Domain") reproducing. A
+// redirect is never confirmation (it is an open redirect).
+func reconfirmSSRF(c *core.Client, scope *core.Scope, cd core.Candidate) (bool, string) {
+	oastURL := scope.OASTURL
+	if oastURL != "" {
+		if err := oast.Valid(oastURL, scope.Target); err != nil {
+			return false, fmt.Sprintf("oast_url rejected (%v) â€” cannot re-confirm", err)
+		}
+	}
+	marker := "https://example.com/shikari7x7"
+	token := ""
+	if oastURL != "" {
+		token = oast.Token()
+		marker = oast.MarkerURL(oastURL, token)
+	}
+	probeURL := strings.Replace(cd.URL, "[PAYLOAD]", url.QueryEscape(marker), 1)
+	if probeURL == cd.URL {
+		probeURL = strings.Replace(cd.URL, "%5BPAYLOAD%5D", url.QueryEscape(marker), 1)
+	}
+	if probeURL == cd.URL {
+		return false, "candidate URL has no [PAYLOAD] placeholder â€” cannot re-probe"
+	}
+	res, err := c.Get(probeURL)
+	if err != nil {
+		return false, fmt.Sprintf("re-probe failed: %v", err)
+	}
+	if res == nil {
+		return false, "re-probe returned no result"
+	}
+	if token != "" {
+		hit, cerr := oast.Check(oastURL, token)
+		if cerr != nil {
+			return false, fmt.Sprintf("oast check failed (%v) â€” callback unchecked, never confirmed", cerr)
+		}
+		if !hit {
+			return false, "no OAST callback for the fresh token â€” sink did not fetch the marker"
+		}
+		return true, ""
+	}
+	if strings.Contains(res.Body, "Example Domain") {
+		return true, ""
+	}
+	return false, "server did not return the marker host's fetched content on re-probe"
+}
+
+// runExternalTools runs the installed external scanners as a hunt
+// phase (plan/84 Batch C) and returns their candidates plus skip
+// reasons. The X-Bug-Bounty header identifies the run to the
+// target; "" when the scope carries no username.
+func runExternalTools(inv discovery.Inventory, payloadMode bool, s *core.Scope) ([]core.Candidate, []string) {
+	header := ""
+	if s != nil && strings.TrimSpace(s.H1User) != "" {
+		header = "X-Bug-Bounty: HackerOne-" + strings.TrimSpace(s.H1User)
+	}
+	var cands []core.Candidate
+	var skips []string
+	nc, nskip, err := external.RunNuclei(inv, header)
+	if err != nil {
+		skips = append(skips, "nuclei: "+err.Error())
+	} else if nskip != "" {
+		skips = append(skips, "nuclei: "+nskip)
+	} else {
+		cands = append(cands, nc...)
+		fmt.Printf("tools: nuclei %d finding(s)\n", len(nc))
+	}
+	dc, dskip, err := external.RunDalfox(inv, payloadMode, header)
+	if err != nil {
+		skips = append(skips, "dalfox: "+err.Error())
+	} else if dskip != "" {
+		skips = append(skips, "dalfox: "+dskip)
+	} else {
+=== external_test.go ===
+package external
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"net/http/httptest"
+
+	"shikari/discovery"
+	"shikari/tools"
+	"shikari/twin"
+)
+
+func TestResolveTemplatesDir(t *testing.T) {
+	dir := ResolveTemplatesDir()
+	if dir == "" {
+		t.Fatal("templates dir did not resolve in the repo")
+	}
+	if _, err := FindTemplate(dir, "shikari-git-head"); err != nil {
+		t.Fatalf("bundled template not found: %v", err)
+	}
+}
+
+func twinInventory(t *testing.T) (*httptest.Server, discovery.Inventory) {
+	t.Helper()
+	srv := httptest.NewServer(twin.New(0).Handler())
+	t.Cleanup(srv.Close)
+	inv := discovery.Inventory{Target: srv.URL, Endpoints: []discovery.Endpoint{
+		{Method: "GET", Path: "/api/search", URL: srv.URL + "/api/search?q=test", Params: []string{"q"}, Kind: "api"},
+		{Method: "GET", Path: "/api/public", URL: srv.URL + "/api/public", Kind: "api"},
+	}}
+	return srv, inv
+}
+
+func TestRunNucleiTwin(t *testing.T) {
+	if _, _, ok := tools.Resolve("nuclei"); !ok {
+		t.Skip("nuclei not installed")
+	}
+	_, inv := twinInventory(t)
+	cands, skip, err := RunNuclei(inv, "")
+	if err != nil {
+		t.Fatalf("RunNuclei: %v", err)
+	}
+	if skip != "" {
+		t.Fatalf("RunNuclei skipped: %s", skip)
+	}
+	for _, c := range cands {
+		if c.Module == "tools_nuclei" && strings.Contains(c.URL, "/.git/HEAD") &&
+			strings.Contains(c.Proof, "template: shikari-git-head") {
+			return
+		}
+	}
+	t.Fatalf("want a tools_nuclei candidate on /.git/HEAD, got %d candidate(s)", len(cands))
+}
+
+func TestRunDalfoxTwin(t *testing.T) {
+	if _, _, ok := tools.Resolve("dalfox"); !ok {
+		t.Skip("dalfox not installed")
+	}
+	// /page-style is the twin's reflection point (the style param
+	// is echoed verbatim inside a <style> block â€” BC05 seed);
+	// /api/search is deliberately clean and must yield nothing.
+	srv, _ := twinInventory(t)
+	inv := discovery.Inventory{Target: srv.URL, Endpoints: []discovery.Endpoint{
+		{Method: "GET", Path: "/page-style", URL: srv.URL + "/page-style?style=test", Params: []string{"style"}, Kind: "api"},
+		{Method: "GET", Path: "/api/search", URL: srv.URL + "/api/search?q=test", Params: []string{"q"}, Kind: "api"},
+	}}
+	cands, skip, err := RunDalfox(inv, true, "")
+	if err != nil {
+		t.Fatalf("RunDalfox: %v", err)
+	}
+	if skip != "" {
+		t.Fatalf("RunDalfox skipped: %s", skip)
+	}
+	for _, c := range cands {
+		if c.Module == "tools_dalfox" && strings.Contains(c.URL, "/page-style") {
+			return
+		}
+	}
+	t.Fatalf("want a tools_dalfox candidate on /page-style, got %d candidate(s)", len(cands))
+}
+
+func TestRunDalfoxNeedsPayloads(t *testing.T) {
+	inv := discovery.Inventory{Endpoints: []discovery.Endpoint{
+		{Method: "GET", Path: "/api/search", URL: "http://127.0.0.1:1/api/search?q=test", Params: []string{"q"}, Kind: "api"},
+	}}
+	_, skip, err := RunDalfox(inv, false, "")
+	if err != nil {
+		t.Fatalf("RunDalfox: %v", err)
+	}
+	if skip == "" {
+		t.Fatal("want a skip reason when payloads are off")
+	}
+}
+
+func TestRunNucleiNoURLs(t *testing.T) {
+	_, skip, err := RunNuclei(discovery.Inventory{}, "")
+	if err != nil {
+		t.Fatalf("RunNuclei: %v", err)
+	}
+	if skip == "" {
+		t.Fatal("want a skip reason for an empty inventory")
+	}
+}
+
+func TestRunDalfoxNoParams(t *testing.T) {
+	inv := discovery.Inventory{Endpoints: []discovery.Endpoint{
+		{Method: "GET", Path: "/api/public", URL: "http://127.0.0.1:1/api/public", Kind: "api"},
+	}}
+	_, skip, err := RunDalfox(inv, true, "")
+	if err != nil {
+		t.Fatalf("RunDalfox: %v", err)
+	}
+	if skip == "" {
+		t.Fatal("want a skip reason when no param URL exists")
+	}
+}
+
+// TestResolveTemplatesDirIgnoresStrayCheckout (plan/84): a
+// tools/nuclei-templates dir WITHOUT a go.mod next to it is a stray
+// full checkout (e.g. D:\tools\nuclei-templates, 14,745 files), not
+// the bundled set. The resolver must not return it â€” otherwise nuclei
+// loads all 14k templates and hits the 5m ctx (TestHuntResume took
+// 600s for a 1-template scan). A bundled dir WITH a go.mod next to it
+// (the SHIKARI repo) must still resolve.
+func TestResolveTemplatesDirIgnoresStrayCheckout(t *testing.T) {
+	orig, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Create BOTH temp dirs first: their RemoveAll cleanups register
+	// before the chdir-restore below, so the restore runs FIRST
+	// (Cleanup is LIFO) â€” otherwise Windows refuses to delete a dir
+	// that is still the process cwd and the test fails on cleanup.
+	stray := t.TempDir()
+	repo := t.TempDir()
+	t.Cleanup(func() { _ = os.Chdir(orig) })
+
+	strayTpl := filepath.Join(stray, "tools", "nuclei-templates")
+	if err := os.MkdirAll(strayTpl, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(strayTpl, "x.yaml"), []byte("id: x\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	sub := filepath.Join(stray, "sub")
+	if err := os.MkdirAll(sub, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chdir(sub); err != nil {
+		t.Fatal(err)
+	}
+	// No go.mod anywhere up the chain (the stray dir has none, and the
+	// temp root has none) â€” the resolver must not return the stray dir.
+	// (It may return "" here; on a machine with a stray checkout at a
+	// higher ancestor it must still not return that stray dir.)
+	if got := ResolveTemplatesDir(); got == strayTpl {
+		t.Fatalf("ResolveTemplatesDir() = %q, want it to ignore a stray checkout without go.mod", got)
+	}
+
+	// With a go.mod next to the templates dir, it IS the bundled set.
+	repoTpl := filepath.Join(repo, "tools", "nuclei-templates")
+	if err := os.MkdirAll(repoTpl, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(repoTpl, "x.yaml"), []byte("id: x\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(repo, "go.mod"), []byte("module shikari\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	repoSub := filepath.Join(repo, "sub")
+	if err := os.MkdirAll(repoSub, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chdir(repoSub); err != nil {
+		t.Fatal(err)
+	}
+	if got := ResolveTemplatesDir(); got != repoTpl {
+		t.Fatalf("ResolveTemplatesDir() = %q, want %q (bundled dir with go.mod)", got, repoTpl)
+	}
+}

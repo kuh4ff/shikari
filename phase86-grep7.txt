@@ -1,0 +1,25 @@
+﻿=== RunNuclei/RunDalfox callers ===
+D:\tools\shikari-src\main.go:2290: nc, nskip, err := external.RunNuclei(inv, header)
+D:\tools\shikari-src\main.go:2299: dc, dskip, err := external.RunDalfox(inv, payloadMode, header)
+=== external test files ===
+external.go 15327
+external_test.go 6011
+=== main.go hunt dir var near nuclei call ===
+nc, nskip, err := external.RunNuclei(inv, header)
+	header := ""
+	if s != nil && strings.TrimSpace(s.H1User) != "" {
+		header = "X-Bug-Bounty: HackerOne-" + strings.TrimSpace(s.H1User)
+	}
+	var cands []core.Candidate
+	var skips []string
+	if err != nil {
+		skips = append(skips, "nuclei: "+err.Error())
+dc, dskip, err := external.RunDalfox(inv, payloadMode, header)
+	} else if nskip != "" {
+		skips = append(skips, "nuclei: "+nskip)
+	} else {
+		cands = append(cands, nc...)
+		fmt.Printf("tools: nuclei %d finding(s)\n", len(nc))
+	}
+	if err != nil {
+		skips = append(skips, "dalfox: "+err.Error())

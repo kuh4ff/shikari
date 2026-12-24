@@ -1,0 +1,227 @@
+{
+  "bomFormat": "CycloneDX",
+  "components": [
+    {
+      "type": "library",
+      "name": "https://kuashal.tech/_next/static/chunks/62e07677720e7cbc.js",
+      "version": "unknown",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "6672ed7e722ef2ad78654152c1e25a74f47f077d7cea478750b4178644a2d2eb"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "https://kuashal.tech/_next/static/chunks/f93d4cf71175bede.js",
+      "version": "unknown",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "4e23dab411c5644dcb60be779b2e0c42ec1e3ba17de02101f76046c1be4c58ed"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "https://kuashal.tech/_next/static/chunks/9b3d33d465410600.js",
+      "version": "unknown",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "4ad5b261af02d5b6b1616b81185d9f0013856c40ec43415d7ad772e071622fbe"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "https://kuashal.tech/_next/static/chunks/2b604b56a24377da.js",
+      "version": "unknown",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "627d6810ce945a08ac4fcb950a96a25dda9f336e9e9fab2748c36ccca95eb760"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "https://kuashal.tech/_next/static/chunks/045c8af2a00836a2.js",
+      "version": "unknown",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "61347af25e8ffa0cf71ea76cb8b45810e10c48ff6e8fb9bd92fc0a745d1ece7e"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "https://kuashal.tech/_next/static/chunks/turbopack-874b8a38ce07db7c.js",
+      "version": "unknown",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "d91ccb6a8e5ec435d9214b9f4f48ceb7275b429266f3699da9f84460e9b5c053"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "https://kuashal.tech/_next/static/chunks/7f6494dc23e51867.js",
+      "version": "unknown",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "195fcb1b686b56b378cd747d9dfeb7872913bb65bed26e09d34b8455a786232d"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "https://kuashal.tech/_next/static/chunks/9c46b6c4b5331235.js",
+      "version": "unknown",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "8be769bb7225e40316c7feda29506063434d661252afe75e692e8e81c2edd23b"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "https://kuashal.tech/_next/static/chunks/00678241d5d5e675.js",
+      "version": "unknown",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "41e8c7cee09319afb8729832fed774f839c39aa73c71baa96710cc8e9945becd"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "https://kuashal.tech/_next/static/chunks/784b762761b4dd34.js",
+      "version": "unknown",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "3446e52e460a87fb0c78a0bc0ff9ce7881a5b6a52de7ec6083e74f5f8ad4b7bb"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "https://kuashal.tech/_next/static/chunks/2b7b766ce49c4ea5.js",
+      "version": "unknown",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "cb2444e0ccae5757f5df63666cdb4a1b7528cd9a6b7ceaed80d7bcca42c633eb"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "https://kuashal.tech/_next/static/chunks/dd4dd01088920e08.js",
+      "version": "unknown",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "a297b61001cee30d3e14e831b1375eef7b30c548f4fdc9425ca1e9133a6211d5"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "https://kuashal.tech/_next/static/chunks/ec5ba5291790a938.js",
+      "version": "unknown",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "6b84666aa9332c1fb187613119a2193bee28e98fdae8ba6aeb04a1f6e9da9d2c"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "https://kuashal.tech/_next/static/chunks/affe4314a11c1fdb.js",
+      "version": "unknown",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "8820a50a6a8794743a43cbc4c2c979b7cb1890282273901971643eb010b6db80"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "https://kuashal.tech/_next/static/chunks/951ca22950f91a36.js",
+      "version": "unknown",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "9d9312a0f634bd6fe77fd584e43f06fc24116cee210318bf0ca5c0eaec0eb691"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "https://kuashal.tech/_next/static/chunks/1e35b50eadb2a31b.js",
+      "version": "unknown",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "d6ad6dbb45c74112a94361a3dab2d1410bc3a524e5b6806eba7c6c030e975d94"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "https://kuashal.tech/_next/static/chunks/eaf041ccdeab5324.js",
+      "version": "unknown",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "76588dcb50dead810505dfb16e63d2caa14f9eecf10e7a946d1a9584caa4c5c3"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "https://kuashal.tech/_next/static/chunks/a6dad97d9634a72d.js",
+      "version": "unknown",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "0973c1d64c88adc8e3c950410cb58b288f72118d5965b78049438deb8f2f9683"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "https://kuashal.tech/_next/static/chunks/111bf296c58cac79.js",
+      "version": "unknown",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "db41e47818d2375665391786932546c1250308c868dfd6812c408d93febc05ac"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "https://kuashal.tech/_next/static/chunks/7c341e174d6cd0f4.js",
+      "version": "unknown",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "f533837751df1543ff7b1ce45a2b2be95875c41cc4054690256af2c83e1eb1d4"
+        }
+      ]
+    }
+  ],
+  "specVersion": "1.5",
+  "version": 1
+}

@@ -1,0 +1,94 @@
+﻿=== stopwatch TickMsg ===
+// TickMsg is a message that is sent on every timer tick.
+type TickMsg struct {
+// stopwatches, so it's safe to flow all TickMsgs through all stopwatches
+type StartStopMsg struct {
+type ResetMsg struct {
+case TickMsg:
+return TickMsg{ID: id, tag: tag}
+=== stopwatch Start/Elapsed ===
+func (m Model) Start() tea.Cmd {
+func (m Model) Stop() tea.Cmd {
+func (m Model) Elapsed() time.Duration {
+func (m Model) View() string {
+=== external.go ResolveTemplatesDir ===
+// templatesEnv is the override for the bundled nuclei templates dir.
+const templatesEnv = "SHIKARI_TEMPLATES_DIR"
+
+// nucleiTimeout bounds one nuclei run; dalfoxTimeout bounds one URL.
+const (
+	nucleiTimeout = 5 * time.Minute
+	dalfoxTimeout = 60 * time.Second
+	nucleiPerReq  = "10" // seconds per request inside nuclei
+	dalfoxPerReq  = "10" // seconds per request inside dalfox
+	maxDalfoxURLs = 5
+)
+
+// ResolveTemplatesDir finds the bundled nuclei templates dir
+// (tools/nuclei-templates). Order: $SHIKARI_TEMPLATES_DIR, then
+// tools/nuclei-templates found by walking up from the working
+// directory (the repo layout, and a test running from
+// modules/external), then next to the running binary (the shipped
+// dist layout). "" when no dir holds a template.
+func ResolveTemplatesDir() string {
+	if d := strings.TrimSpace(os.Getenv(templatesEnv)); d != "" && hasTemplates(d) {
+		return d
+	}
+	if wd, err := os.Getwd(); err == nil {
+		dir := wd
+		for {
+			// Only a Go module root counts: the bundled templates live
+			// under the SHIKARI repo (<repo>/tools/nuclei-templates).
+			// Without the go.mod gate the walk-up finds a stray full
+			// checkout (e.g. D:\tools\nuclei-templates, 14,745 files)
+			// when run from a temp dir, and nuclei then loads all of
+			// them â€” TestHuntResume hit the 5m ctx twice (600s) for a
+			// 1-template scan (plan/84). The shipped dist is covered
+			// by the exe-dir candidates below, not by this walk-up.
+			if cand := filepath.Join(dir, "tools", "nuclei-templates"); hasTemplates(cand) {
+				if _, err := os.Stat(filepath.Join(dir, "go.mod")); err == nil {
+					return cand
+				}
+			}
+			parent := filepath.Dir(dir)
+			if parent == dir {
+				break
+			}
+			dir = parent
+		}
+	}
+	if exe, err := os.Executable(); err == nil {
+		for _, cand := range []string{
+			filepath.Join(filepath.Dir(exe), "tools", "nuclei-templates"),
+			filepath.Join(filepath.Dir(exe), "..", "tools", "nuclei-templates"),
+		} {
+			if hasTemplates(cand) {
+				return cand
+			}
+		}
+	}
+	return ""
+}
+
+func hasTemplates(dir string) bool {
+	ents, err := os.ReadDir(dir)
+	if err != nil {
+		return false
+	}
+	for _, e := range ents {
+		if !e.IsDir() && (strings.HasSuffix(e.Name(), ".yaml") || strings.HasSuffix(e.Name(), ".yml")) {
+			return true
+		}
+	}
+	return false
+}
+
+// FindTemplate returns the template file in dir whose `id:` line
+// equals id. A line scan, no YAML dependency (stdlib only).
+func FindTemplate(dir, id string) (string, error) {
+	ents, err := os.ReadDir(dir)
+	if err != nil {
+		return "", fmt.Errorf("cannot read templates dir %s: %w", dir, err)
+	}
+	for _, e := range ents {
+		if e.IsDir() || (!strings.HasSuffix(e.Name(), ".yaml") && !strings.HasSuffix(e.Name(), ".yml")) {

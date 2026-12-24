@@ -1,0 +1,164 @@
+package tools
+
+// Lane F (19 Dec 2026 NO-SKIP wave): consume
+// discovery/missing-tools.json (Lane A aggregate) as ONE setup
+// install action. Before: missing tools skipped per-hunt with
+// a reason and nothing ever installed them. Now setup/doctor
+// plan the whole distinct list once, the user approves once,
+// windows tools install via Install, linux-only tools install
+// inside the WSL distro via InstallWSLPack list pack, and
+// catalog-only/manual tools get a named state instead of a
+// skip. Stdlib only (tools package rule).
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"os"
+	"sort"
+	"strings"
+)
+
+// MissingEntry mirrors discovery.MissingTool (duplicated shape:
+// tools must not import discovery).
+type MissingEntry struct {
+	Tool   string `json:"tool"`
+	Reason string `json:"reason"`
+	Note   string `json:"note"`
+}
+
+// ReadMissingTools loads a missing-tools.json aggregate.
+// Missing file = empty list, not an error.
+func ReadMissingTools(path string) ([]MissingEntry, error) {
+	data, err := os.ReadFile(path)
+	if os.IsNotExist(err) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var entries []MissingEntry
+	if err := json.Unmarshal(data, &entries); err != nil {
+		return nil, fmt.Errorf("missing-tools %s does not parse: %w", path, err)
+	}
+	return entries, nil
+}
+
+// MissingPlan is the distinct, deduped install plan for one
+// missing-tools list. Counts are distinct tools.
+type MissingPlan struct {
+	Windows []string          `json:"windows"` // install/repair on this OS
+	WSL     []string          `json:"wsl"`     // install inside the distro
+	Manual  map[string]string `json:"manual"`  // catalog-only/manual: named state
+	Unknown map[string]string `json:"unknown"` // not in catalog: named state
+}
+
+// ManualNeverAutoTools is the hardware/manual class that must
+// never be auto-installed-and-run: radio/device tools and
+// exploitation frameworks. Kept small and explicit; the
+// contracts table (contracts_wave9.go) carries the full
+// manual-never-auto notes per tool.
+var ManualNeverAutoTools = map[string]string{
+	"msfconsole": "metasploit framework: manual approve-gated exploitation tier, never auto-run",
+	"metasploit": "manual approve-gated exploitation tier, never auto-run",
+	"adb":        "own/lab Android device only",
+}
+
+// PlanMissingInstall classifies each distinct missing tool.
+// A tool already resolvable is dropped from the plan (stale
+// aggregate from an older session must not reinstall).
+func PlanMissingInstall(cat *Catalog, missing []MissingEntry) MissingPlan {
+	plan := MissingPlan{Manual: map[string]string{}, Unknown: map[string]string{}}
+	byName := map[string]*Tool{}
+	for i := range cat.Tools {
+		byName[cat.Tools[i].Name] = &cat.Tools[i]
+		byName[cat.Tools[i].Binary] = &cat.Tools[i]
+	}
+	seen := map[string]bool{}
+	for _, m := range missing {
+		name := strings.TrimSpace(m.Tool)
+		if name == "" || seen[name] {
+			continue
+		}
+		seen[name] = true
+		if why, manual := ManualNeverAutoTools[name]; manual {
+			plan.Manual[name] = why
+			continue
+		}
+		t, ok := byName[name]
+		if !ok {
+			plan.Unknown[name] = "not in the installable catalog (strategy-profile-only or renamed): named state, not a skip"
+			continue
+		}
+		if _, _, resolved := Resolve(t.Binary); resolved && t.SupportsCurrentOS() {
+			continue // stale aggregate: already present
+		}
+		if t.SupportsCurrentOS() {
+			plan.Windows = append(plan.Windows, t.Name)
+		} else {
+			plan.WSL = append(plan.WSL, t.Name)
+		}
+	}
+	sort.Strings(plan.Windows)
+	sort.Strings(plan.WSL)
+	return plan
+}
+
+// MissingInstallResult is the distinct-count outcome.
+type MissingInstallResult struct {
+	Installed []string          `json:"installed"`
+	Failed    map[string]string `json:"failed"`
+	Manual    map[string]string `json:"manual"`
+	Unknown   map[string]string `json:"unknown"`
+}
+
+// InstallMissing executes a plan after the ONE setup approval.
+// Installers are injectable for tests; nil = real Install /
+// InstallWSLPack. WSL tools go as one list pack so apt runs
+// once inside the distro, not per tool.
+func InstallMissing(ctx context.Context, plan MissingPlan,
+	installOne func(name string) error,
+	installWSL func(ctx context.Context, names []string) (map[string]string, error),
+) MissingInstallResult {
+	res := MissingInstallResult{Failed: map[string]string{}, Manual: plan.Manual, Unknown: plan.Unknown}
+	if installOne == nil {
+		installOne = func(name string) error {
+			_, err := Install(name)
+			return err
+		}
+	}
+	if installWSL == nil {
+		installWSL = func(ctx context.Context, names []string) (map[string]string, error) {
+			r, err := InstallWSLPack(ctx, WSLPackOptions{Pack: "list:" + strings.Join(names, ",")})
+			if err != nil {
+				return nil, err
+			}
+			return r.Blocked, nil
+		}
+	}
+	for _, name := range plan.Windows {
+		if err := installOne(name); err != nil {
+			res.Failed[name] = err.Error()
+		} else {
+			res.Installed = append(res.Installed, name)
+		}
+	}
+	if len(plan.WSL) > 0 {
+		blocked, err := installWSL(ctx, plan.WSL)
+		if err != nil {
+			for _, name := range plan.WSL {
+				res.Failed[name] = "wsl pack: " + err.Error()
+			}
+		} else {
+			for _, name := range plan.WSL {
+				if why, bad := blocked[name]; bad {
+					res.Failed[name] = why
+				} else {
+					res.Installed = append(res.Installed, name)
+				}
+			}
+		}
+	}
+	sort.Strings(res.Installed)
+	return res
+}

@@ -1,0 +1,6309 @@
+{
+ "version": 1,
+ "generated": "2026-11-23",
+ "plan": "plan/67-BRAINS.md",
+ "placeholders": {
+  "{target}": "target domain, e.g. kuashal.tech",
+  "{base_url}": "target base URL, e.g. https://kuashal.tech",
+  "{url}": "one full URL",
+  "{host}": "one hostname",
+  "{input_file}": "artifact file produced by an earlier step",
+  "{output_file}": "artifact file this invocation writes",
+  "{wordlist}": "wordlist file (bounded, in-scope lists only)",
+  "{token}": "API token, passed via env/config \u2014 never baked into the JSON",
+  "{template}": "nuclei template path or ID (validate phase only)",
+  "{query}": "lookup query (CVE/CWE/vendor)",
+  "{domain}": "bare in-scope domain/hostname, no scheme or path (tools like lbd that reject URLs)",
+  "{keyword}": "brute keyword derived from target (first DNS label, batch05 cloud-enum)",
+  "{output_base}": "output file base path; tool appends .json/.xml (theharvester -f)"
+ },
+ "stdin_kinds": {
+  "": "no stdin",
+  "target": "one target domain on stdin",
+  "hosts": "host list on stdin",
+  "urls": "URL list on stdin",
+  "ips": "IP list on stdin",
+  "wordlist": "wordlist lines on stdin",
+  "json": "JSON document(s) on stdin"
+ },
+ "scope_guard": "Every invocation runs under the scope guard: only the target host (and live hosts discovered from it) may be fetched or probed. No invocation in this file contacts any other host, and no invocation is destructive or auto-exploiting.",
+ "total_web_pipeline": 110,
+ "total_non_web_excluded": 42,
+ "tools": [
+  {
+   "name": "subfinder",
+   "binary": "subfinder",
+   "category": "subdomains",
+   "class": "web-pipeline",
+   "inputs": "target domain",
+   "outputs": "subdomains.txt",
+   "downstream": [
+    "httpx",
+    "dnsx",
+    "puredns"
+   ],
+   "bug_classes": [
+    "subdomain-takeover",
+    "exposed-admin",
+    "exposed-api"
+   ],
+   "purpose": "Passive subdomain enumeration from public sources; first producer in the pipeline.",
+   "invocations": [
+    {
+     "phase": "discover",
+     "variant": "default",
+     "argv": [
+      "-d",
+      "{target}",
+      "-silent",
+      "-json",
+      "-rl",
+      "5",
+      "-timeout",
+      "15",
+      "-max-time",
+      "3",
+      "-duc"
+     ],
+     "stdin": "",
+     "flags_verified": true,
+     "verification": "flags present in --help output captured batch06 from laptop bin/ (-h, help.txt/lab)"
+    }
+   ],
+   "parse": {
+    "format": "jsonl",
+    "artifact": "subdomains.txt",
+    "fields": [
+     "host"
+    ],
+    "parser": "discovery.ParseSubfinderJSONL"
+   },
+   "empty": {
+    "action": "fallback",
+    "fallback": "amass",
+    "reason": "subfinder returned 0 subdomains (wave9 union: next source runs regardless; fallback only on missing tool)"
+   },
+   "notes": "Passive sources only; -json keeps the parse strict (one object per line)."
+  },
+  {
+   "name": "amass",
+   "binary": "amass",
+   "category": "subdomains",
+   "class": "web-pipeline",
+   "inputs": "target domain",
+   "outputs": "subdomains.txt",
+   "downstream": [
+    "httpx",
+    "dnsx",
+    "puredns"
+   ],
+   "bug_classes": [
+    "subdomain-takeover",
+    "exposed-admin",
+    "exposed-api"
+   ],
+   "purpose": "Deep subdomain enumeration, Amass v5: enum (passive default, background engine + asset DB) then subs readback. Union member, never fallback-only.",
+   "invocations": [
+    {
+     "phase": "discover",
+     "variant": "default",
+     "argv": [
+      "enum",
+      "-d",
+      "{target}"
+     ],
+     "stdin": "",
+     "flags_verified": false,
+     "verification": "v5 shape from research lane A S6 (enum prints no names, no -o/-json; passive default, -active approve-gated). unverified verify-fixture: capture amass -h / enum -h / subs -h / -version on laptop before VERIFIED-LIVE"
+    },
+    {
+     "phase": "discover",
+     "variant": "subs",
+     "argv": [
+      "subs",
+      "-d",
+      "{target}",
+      "-names"
+     ],
+     "stdin": "",
+     "flags_verified": false,
+     "verification": "v5 readback per lane A S6; -ip adds addresses. unverified. Stale-DB names possible: scope-filter at ingest, count drops"
+    }
+   ],
+   "parse": {
+    "format": "lines",
+    "artifact": "subdomains.txt",
+    "fields": [
+     "host"
+    ],
+    "parser": "discovery.ParseAmassSubsNames"
+   },
+   "empty": {
+    "action": "fallback",
+    "fallback": "assetfinder",
+    "reason": "amass returned 0 subdomains (wave9 union: next source runs regardless; fallback only on missing tool)"
+   },
+   "notes": "v5 engine on 127.0.0.1:4000 + SQLite asset DB; do not parse enum stdout; do not kill a possibly-shared engine; isolate per-run DB/config if v5 flag exists (verify-fixture)."
+  },
+  {
+   "name": "assetfinder",
+   "binary": "assetfinder",
+   "category": "subdomains",
+   "class": "web-pipeline",
+   "inputs": "target domain",
+   "outputs": "subdomains.txt",
+   "downstream": [
+    "httpx",
+    "dnsx"
+   ],
+   "bug_classes": [
+    "subdomain-takeover"
+   ],
+   "purpose": "Lightweight subdomain finder; second fallback in the DAG.",
+   "invocations": [
+    {
+     "phase": "discover",
+     "variant": "default",
+     "argv": [
+      "--subs-only",
+      "{target}"
+     ],
+     "stdin": "",
+     "flags_verified": true,
+     "verification": "flags present in --help output captured from bin/assetfinder"
+    }
+   ],
+   "parse": {
+    "format": "lines",
+    "artifact": "subdomains.txt",
+    "fields": [
+     "host"
+    ],
+    "parser": ""
+   },
+   "empty": {
+    "action": "fallback",
+    "fallback": "findomain",
+    "reason": "assetfinder returned 0 subdomains (wave9 union: findomain runs next regardless; fallback only on missing tool)"
+   },
+   "notes": "Single-flag tool; no silent/json mode exists. Chain: subfinder -> amass -> assetfinder -> findomain -> seed (batch02 wired findomain in; it was unreachable)."
+  },
+  {
+   "name": "chaos",
+   "binary": "chaos",
+   "category": "subdomains",
+   "class": "web-pipeline",
+   "inputs": "target domain (+ProjectDiscovery API key)",
+   "outputs": "subdomains.txt",
+   "downstream": [
+    "httpx",
+    "dnsx"
+   ],
+   "bug_classes": [
+    "subdomain-takeover"
+   ],
+   "purpose": "Chaos dataset subdomains; needs an API key, so only runs when configured.",
+   "invocations": [
+    {
+     "phase": "discover",
+     "variant": "default",
+     "argv": [
+      "-d",
+      "{target}",
+      "-silent",
+      "-json",
+      "-duc"
+     ],
+     "stdin": "",
+     "flags_verified": true,
+     "verification": "flags present in --help output captured batch06 from laptop bin/ (-h, help.txt/lab)"
+    }
+   ],
+   "parse": {
+    "format": "chaos-json",
+    "artifact": "subdomains.txt",
+    "fields": [
+     "host"
+    ],
+    "parser": ""
+   },
+   "empty": {
+    "action": "fallback",
+    "fallback": "subfinder",
+    "reason": "chaos returned 0 subdomains (or no API key configured)"
+   },
+   "notes": "Needs a ProjectDiscovery API key; skipped when unconfigured, never faked."
+  },
+  {
+   "name": "uncover",
+   "binary": "uncover",
+   "category": "recon",
+   "class": "web-pipeline",
+   "inputs": "target domain (+API keys)",
+   "outputs": "live-hosts.txt",
+   "downstream": [
+    "httpx",
+    "naabu"
+   ],
+   "bug_classes": [
+    "exposed-service",
+    "subdomain-takeover"
+   ],
+   "purpose": "Search-engine asset discovery; engines selected from configured keys (default shodan-only burned wrong quota); keys env-only",
+   "invocations": [
+    {
+     "phase": "discover",
+     "variant": "default",
+     "argv": [
+      "-q",
+      "ssl.cert.subject.cn:{target}",
+      "-silent",
+      "-json",
+      "-rl",
+      "5"
+     ],
+     "stdin": "",
+     "flags_verified": true,
+     "verification": "flags present in --help output captured from bin/uncover"
+    }
+   ],
+   "parse": {
+    "format": "jsonl",
+    "artifact": "live-hosts.txt",
+    "fields": [
+     "host"
+    ],
+    "parser": ""
+   },
+   "empty": {
+    "action": "fallback",
+    "fallback": "subfinder",
+    "reason": "uncover returned 0 hosts"
+   },
+   "notes": "Search-engine intel (Shodan/Censys/...); needs API keys; query is a cert-CN search for the target.",
+   "variants": [
+    {
+     "name": "default",
+     "argv": [
+      "-q",
+      "{query}",
+      "-silent",
+      "-json",
+      "-duc",
+      "-rl",
+      "5",
+      "-timeout",
+      "15",
+      "-retry",
+      "1",
+      "-l",
+      "100",
+      "-e",
+      "{engines}"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "asnmap",
+   "binary": "asnmap",
+   "category": "recon",
+   "class": "web-pipeline",
+   "inputs": "target domain / ASN",
+   "outputs": "asnmap.json (ranges, hints only)",
+   "downstream": [
+    "mapcidr",
+    "httpx",
+    "naabu"
+   ],
+   "bug_classes": [
+    "exposed-service",
+    "subdomain-takeover"
+   ],
+   "purpose": "ASN/IP-range mapper (PDCP-key gated); ranges are scope-definition hints, never auto-probed.",
+   "invocations": [
+    {
+     "phase": "discover",
+     "variant": "default",
+     "argv": [
+      "-d",
+      "{target}",
+      "-silent",
+      "-json",
+      "-duc",
+      "-t",
+      "2"
+     ],
+     "stdin": "",
+     "flags_verified": true,
+     "verification": "PDCP-key gated, env channel; -duc/-t 2 batch07, flags in asnmap -h captured 16 Dec; flags verified in --help captured 16 Dec"
+    }
+   ],
+   "parse": {
+    "format": "jsonl",
+    "artifact": "asnmap.json (ranges, hints only)",
+    "fields": [
+     "asn",
+     "ip_range"
+    ],
+    "parser": ""
+   },
+   "empty": {
+    "action": "skip",
+    "fallback": "",
+    "reason": "asnmap 0 ranges or no PDCP key: named skip, ranges never auto-probed (batch07)"
+   },
+   "notes": "ASN/IP-range mapper; feeds mapcidr/httpx/naabu, not a subdomain list by itself."
+  },
+  {
+   "name": "alterx",
+   "binary": "alterx",
+   "category": "subdomains",
+   "class": "web-pipeline",
+   "inputs": "subdomains.txt",
+   "outputs": "subdomains-mutated.txt",
+   "downstream": [
+    "dnsx",
+    "puredns",
+    "httpx"
+   ],
+   "bug_classes": [
+    "subdomain-takeover"
+   ],
+   "purpose": "Permutes known subdomains via stdin (batch06: -l broken in v0.1.0, stdin only; seed cap 200, limit 20000).",
+   "invocations": [
+    {
+     "phase": "discover",
+     "variant": "default",
+     "argv": [
+      "-silent",
+      "-en",
+      "-duc",
+      "-limit",
+      "20000"
+     ],
+     "stdin": "hosts",
+     "flags_verified": true,
+     "verification": "flags present in --help output captured batch06 from laptop bin/ (-h, help.txt/lab)"
+    }
+   ],
+   "parse": {
+    "format": "lines",
+    "artifact": "subdomains-mutated.txt",
+    "fields": [
+     "host"
+    ],
+    "parser": ""
+   },
+   "empty": {
+    "action": "skip",
+    "fallback": "",
+    "reason": "permutation of an empty subdomain list is empty; needs subdomains.txt"
+   },
+   "notes": "Permutes known subdomains; input is subdomains.txt, never the bare target."
+  },
+  {
+   "name": "gotator",
+   "binary": "gotator",
+   "category": "subdomains",
+   "class": "web-pipeline",
+   "inputs": "subdomains.txt",
+   "outputs": "subdomains-mutated.txt",
+   "downstream": [
+    "dnsx",
+    "puredns",
+    "httpx"
+   ],
+   "bug_classes": [
+    "subdomain-takeover"
+   ],
+   "purpose": "Offline permutation generator from seed file (batch06: -sub is a file, no stdin; seed cap 200, parse cap 20000).",
+   "invocations": [
+    {
+     "phase": "discover",
+     "variant": "default",
+     "argv": [
+      "-sub",
+      "{input_file}",
+      "-depth",
+      "1",
+      "-silent",
+      "-mindup",
+      "-prefixes",
+      "-adv",
+      "-t",
+      "4"
+     ],
+     "stdin": "",
+     "flags_verified": true,
+     "verification": "flags present in --help output captured batch06 from laptop bin/ (-h, help.txt/lab)"
+    }
+   ],
+   "parse": {
+    "format": "lines",
+    "artifact": "subdomains-mutated.txt",
+    "fields": [
+     "host"
+    ],
+    "parser": ""
+   },
+   "empty": {
+    "action": "skip",
+    "fallback": "",
+    "reason": "permutation of an empty subdomain list is empty; needs subdomains.txt"
+   },
+   "notes": "Reads subdomains on stdin (-sub is the seed domain); depth 1 keeps the blast radius small."
+  },
+  {
+   "name": "puredns",
+   "binary": "puredns",
+   "category": "dns",
+   "class": "web-pipeline",
+   "inputs": "subdomains.txt",
+   "outputs": "dns-records.json (resolved)",
+   "downstream": [
+    "httpx",
+    "subjack",
+    "subzy"
+   ],
+   "bug_classes": [
+    "subdomain-takeover"
+   ],
+   "purpose": "DNS resolver via massdns (batch06: rate-limited 200/20 qps; BLOCKED when massdns/resolvers missing, never silent zero).",
+   "invocations": [
+    {
+     "phase": "discover",
+     "variant": "default",
+     "argv": [
+      "resolve",
+      "{input_file}",
+      "-q",
+      "-r",
+      "{input_file}",
+      "--bin",
+      "massdns",
+      "--rate-limit",
+      "200",
+      "--rate-limit-trusted",
+      "20",
+      "-t",
+      "10"
+     ],
+     "stdin": "",
+     "flags_verified": true,
+     "verification": "flags present in --help output captured batch06 from laptop bin/ (-h, help.txt/lab)"
+    }
+   ],
+   "parse": {
+    "format": "lines",
+    "artifact": "dns-records.json (resolved)",
+    "fields": [
+     "host"
+    ],
+    "parser": ""
+   },
+   "empty": {
+    "action": "fallback",
+    "fallback": "shuffledns",
+    "reason": "puredns resolved 0 names"
+   },
+   "notes": "Needs massdns + a resolver list; resolves subdomains.txt to live names."
+  },
+  {
+   "name": "shuffledns",
+   "binary": "shuffledns",
+   "category": "dns",
+   "class": "web-pipeline",
+   "inputs": "subdomains.txt (+wordlist)",
+   "outputs": "dns-records.json (resolved)",
+   "downstream": [
+    "httpx",
+    "subjack"
+   ],
+   "bug_classes": [
+    "subdomain-takeover"
+   ],
+   "purpose": "Mass DNS brute-force/resolution with wildcard filtering.",
+   "invocations": [
+    {
+     "phase": "discover",
+     "variant": "default",
+     "argv": [
+      "-d",
+      "{target}",
+      "-w",
+      "{wordlist}",
+      "-r",
+      "{input_file}",
+      "-mode",
+      "bruteforce",
+      "-silent",
+      "-json",
+      "-duc",
+      "-t",
+      "20",
+      "-retries",
+      "1",
+      "-wt",
+      "10",
+      "-sw"
+     ],
+     "stdin": "",
+     "flags_verified": true,
+     "verification": "-t 100 (default 10000 concurrent) -retries 1 -wt 10 -sw batch07; BLOCKED massdns missing live FTL; flags verified in --help captured 16 Dec"
+    }
+   ],
+   "parse": {
+    "format": "jsonl",
+    "artifact": "dns-records.json (resolved)",
+    "fields": [
+     "host"
+    ],
+    "parser": ""
+   },
+   "empty": {
+    "action": "fallback",
+    "fallback": "massdns",
+    "reason": "shuffledns resolved 0 names"
+   },
+   "notes": "batch07: BLOCKED massdns+resolvers missing on laptop; -t 100 not vendor 10000; -r is resolver file not rate."
+  },
+  {
+   "name": "github-subdomains",
+   "binary": "github-subdomains",
+   "category": "subdomains",
+   "class": "web-pipeline",
+   "inputs": "target domain (+GitHub token)",
+   "outputs": "subdomains.txt",
+   "downstream": [
+    "httpx",
+    "dnsx"
+   ],
+   "bug_classes": [
+    "subdomain-takeover",
+    "secret-exposure"
+   ],
+   "purpose": "Subdomains mined from public GitHub code/search.",
+   "invocations": [
+    {
+     "phase": "discover",
+     "variant": "default",
+     "argv": [
+      "-d",
+      "{target}",
+      "-q",
+      "-k",
+      "-o",
+      "{output_file}"
+     ],
+     "stdin": "",
+     "flags_verified": true,
+     "verification": "flags present in --help output captured batch06 from laptop bin/ (-h, help.txt/lab)"
+    }
+   ],
+   "parse": {
+    "format": "lines",
+    "artifact": "subdomains.txt",
+    "fields": [
+     "host"
+    ],
+    "parser": ""
+   },
+   "empty": {
+    "action": "fallback",
+    "fallback": "subfinder",
+    "reason": "github-subdomains returned 0 subdomains (or no GitHub token)"
+   },
+   "notes": "GitHub code search; needs a GitHub token; -q avoids noisy language searches."
+  },
+  {
+   "name": "gitlab-subdomains",
+   "binary": "gitlab-subdomains",
+   "category": "subdomains",
+   "class": "web-pipeline",
+   "inputs": "target domain (+GitLab token)",
+   "outputs": "subdomains.txt",
+   "downstream": [
+    "httpx",
+    "dnsx"
+   ],
+   "bug_classes": [
+    "subdomain-takeover",
+    "secret-exposure"
+   ],
+   "purpose": "Subdomains mined from public GitLab code/search (batch06: stdout only, no -o/-k in installed build).",
+   "invocations": [
+    {
+     "phase": "discover",
+     "variant": "default",
+     "argv": [
+      "-d",
+      "{target}"
+     ],
+     "stdin": "",
+     "flags_verified": true,
+     "verification": "flags present in --help output captured batch06 from laptop bin/ (-h, help.txt/lab)"
+    }
+   ],
+   "parse": {
+    "format": "lines",
+    "artifact": "subdomains.txt",
+    "fields": [
+     "host"
+    ],
+    "parser": ""
+   },
+   "empty": {
+    "action": "fallback",
+    "fallback": "subfinder",
+    "reason": "gitlab-subdomains returned 0 subdomains (or no GitLab token)"
+   },
+   "notes": "GitLab code search; needs a GitLab token."
+  },
+  {
+   "name": "nextr4y",
+   "binary": "nextr4y",
+   "category": "subdomains",
+   "class": "web-pipeline",
+   "inputs": "live in-scope bases",
+   "outputs": "Next.js tech + routes/URLs",
+   "downstream": [
+    "httpx",
+    "nuclei",
+    "shikari:correlate"
+   ],
+   "bug_classes": [
+    "subdomain-takeover"
+   ],
+   "purpose": "Next.js fingerprint: detection, versions, build ID, router, manifest routes + discovered URLs merged to inventory (NOT a subdomain enumerator; serve/MCP never auto-run)",
+   "invocations": [
+    {
+     "phase": "discover",
+     "variant": "default",
+     "argv": [
+      "scan",
+      "-f",
+      "json",
+      "-o",
+      "{output_file}",
+      "{base_url}"
+     ],
+     "stdin": "",
+     "flags_verified": true,
+     "verification": "flags present in --help output captured from bin/nextr4y"
+    }
+   ],
+   "parse": {
+    "format": "json",
+    "artifact": "Next.js tech + routes/URLs",
+    "fields": [
+     "endpoint",
+     "route"
+    ],
+    "parser": ""
+   },
+   "empty": {
+    "action": "skip",
+    "fallback": "",
+    "reason": "nextr4y only applies to Next.js sites; non-Next.js target yields nothing by design"
+   },
+   "notes": "Next.js internals scanner (routes, build manifest); scan subcommand; JSON output.",
+   "variants": [
+    {
+     "name": "default",
+     "argv": [
+      "scan",
+      "-f",
+      "json",
+      "-o",
+      "{output_file}",
+      "{base_url}"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "subEX",
+   "binary": "subEX",
+   "category": "subdomains",
+   "class": "web-pipeline",
+   "inputs": "target domain",
+   "outputs": "subdomains.txt",
+   "downstream": [
+    "httpx",
+    "dnsx"
+   ],
+   "bug_classes": [
+    "subdomain-takeover"
+   ],
+   "purpose": "Subdomain enumeration via search-engine scraping.",
+   "invocations": [
+    {
+     "phase": "discover",
+     "variant": "default",
+     "argv": [
+      "-d",
+      "{target}",
+      "-i",
+      "3",
+      "-o",
+      "{output_file}"
+     ],
+     "stdin": "",
+     "flags_verified": true,
+     "verification": "-i 3 (vendor default 10 search pages) batch07; flags verified in --help captured 16 Dec"
+    }
+   ],
+   "parse": {
+    "format": "lines",
+    "artifact": "subdomains.txt",
+    "fields": [
+     "host"
+    ],
+    "parser": ""
+   },
+   "empty": {
+    "action": "fallback",
+    "fallback": "subfinder",
+    "reason": "subEX returned 0 subdomains"
+   },
+   "notes": "Passive search-engine enumeration; -o writes the result file directly."
+  },
+  {
+   "name": "sigsubs",
+   "binary": "sigsubs",
+   "category": "subdomains",
+   "class": "web-pipeline",
+   "inputs": "target domain",
+   "outputs": "subdomains.txt",
+   "downstream": [
+    "httpx",
+    "dnsx"
+   ],
+   "bug_classes": [
+    "subdomain-takeover"
+   ],
+   "purpose": "Subdomains from certificate-transparency / signature data.",
+   "invocations": [
+    {
+     "phase": "discover",
+     "variant": "default",
+     "argv": [
+      "-d",
+      "{target}",
+      "-silent",
+      "-nC"
+     ],
+     "stdin": "",
+     "flags_verified": true,
+     "verification": "-nC batch07; 18 sources listed live, chaos/github keyed; flags verified in --help captured 16 Dec"
+    }
+   ],
+   "parse": {
+    "format": "lines",
+    "artifact": "subdomains.txt",
+    "fields": [
+     "host"
+    ],
+    "parser": ""
+   },
+   "empty": {
+    "action": "fallback",
+    "fallback": "subfinder",
+    "reason": "sigsubs returned 0 subdomains"
+   },
+   "notes": "Passive sources; -silent prints subdomains only."
+  },
+  {
+   "name": "sdlookup",
+   "binary": "sdlookup",
+   "category": "subdomains",
+   "class": "web-pipeline",
+   "inputs": "ips.txt (dnsx A/AAAA, public only)",
+   "outputs": "subdomains.txt",
+   "downstream": [
+    "httpx",
+    "dnsx"
+   ],
+   "bug_classes": [
+    "subdomain-takeover"
+   ],
+   "purpose": "Shodan internetdb IP->hostname enrichment (not a subdomain aggregator); hostnames scope-filtered at merge.",
+   "invocations": [
+    {
+     "phase": "discover",
+     "variant": "default",
+     "argv": [
+      "-json",
+      "-c",
+      "2"
+     ],
+     "stdin": "ips",
+     "flags_verified": true,
+     "verification": "stdin is IPs (not hosts); -c 2 (default 20) batch07; TEST-NET lab detail records, 0 hostnames; flags verified in --help captured 16 Dec"
+    }
+   ],
+   "parse": {
+    "format": "json",
+    "artifact": "subdomains.txt",
+    "fields": [
+     "host"
+    ],
+    "parser": ""
+   },
+   "empty": {
+    "action": "fallback",
+    "fallback": "subfinder",
+    "reason": "sdlookup returned 0 subdomains"
+   },
+   "notes": "batch07: input IPs, -c 2; private/loopback/link-local IPs dropped before query."
+  },
+  {
+   "name": "subjack",
+   "binary": "subjack",
+   "category": "subdomains",
+   "class": "web-pipeline",
+   "inputs": "subdomains.txt + dns-records.json",
+   "outputs": "takeover-candidates.json",
+   "downstream": [
+    "shikari:hunters",
+    "shikari:validate"
+   ],
+   "bug_classes": [
+    "subdomain-takeover"
+   ],
+   "purpose": "Checks enumerated subdomains for dangling DNS takeover fingerprints.",
+   "invocations": [
+    {
+     "phase": "hunt",
+     "variant": "default",
+     "argv": [
+      "-w",
+      "{input_file}",
+      "-ssl",
+      "-t",
+      "2",
+      "-timeout",
+      "10",
+      "-o",
+      "{output_file}"
+     ],
+     "stdin": "",
+     "flags_verified": true,
+     "verification": "batch11 live --help/lab 16 Dec 2026 (sslyze: Kali docs, not installed); see batch11-report.md"
+    }
+   ],
+   "parse": {
+    "format": "json",
+    "artifact": "takeover-candidates.json",
+    "fields": [
+     "host",
+     "service",
+     "vulnerable"
+    ],
+    "parser": ""
+   },
+   "empty": {
+    "action": "fallback",
+    "fallback": "subzy",
+    "reason": "subjack found 0 takeover candidates"
+   },
+   "notes": "Takeover fingerprint check over resolved subdomains; -ssl forces HTTPS CNAME checks."
+  },
+  {
+   "name": "subzy",
+   "binary": "subzy",
+   "category": "subdomains",
+   "class": "web-pipeline",
+   "inputs": "subdomains.txt + dns-records.json",
+   "outputs": "takeover-candidates.json",
+   "downstream": [
+    "shikari:hunters",
+    "shikari:validate"
+   ],
+   "bug_classes": [
+    "subdomain-takeover"
+   ],
+   "purpose": "Subdomain takeover checker (CNAME fingerprints); feeds H-takeover validation.",
+   "invocations": [
+    {
+     "phase": "hunt",
+     "variant": "default",
+     "argv": [
+      "run",
+      "--targets",
+      "{input_file}",
+      "--https",
+      "--concurrency",
+      "2",
+      "--timeout",
+      "10",
+      "--output",
+      "{output_file}"
+     ],
+     "stdin": "",
+     "flags_verified": true,
+     "verification": "batch11 live --help/lab 16 Dec 2026 (sslyze: Kali docs, not installed); see batch11-report.md"
+    }
+   ],
+   "parse": {
+    "format": "json",
+    "artifact": "takeover-candidates.json",
+    "fields": [
+     "host",
+     "service",
+     "vulnerable"
+    ],
+    "parser": ""
+   },
+   "empty": {
+    "action": "fallback",
+    "fallback": "SubOver",
+    "reason": "subzy found 0 takeover candidates"
+   },
+   "notes": "Takeover checker; run subcommand; --targets is the resolved-subdomain file."
+  },
+  {
+   "name": "SubOver",
+   "binary": "SubOver",
+   "category": "subdomains",
+   "class": "web-pipeline",
+   "inputs": "subdomains.txt + dns-records.json",
+   "outputs": "takeover-candidates.json",
+   "downstream": [
+    "shikari:hunters",
+    "shikari:validate"
+   ],
+   "bug_classes": [
+    "subdomain-takeover"
+   ],
+   "purpose": "Subdomain takeover detection; same role as subzy, different fingerprints.",
+   "invocations": [
+    {
+     "phase": "hunt",
+     "variant": "default",
+     "argv": [
+      "-l",
+      "{input_file}",
+      "-https",
+      "-t",
+      "2",
+      "-timeout",
+      "10"
+     ],
+     "stdin": "",
+     "flags_verified": true,
+     "verification": "batch11 live --help/lab 16 Dec 2026 (sslyze: Kali docs, not installed); see batch11-report.md"
+    }
+   ],
+   "parse": {
+    "format": "lines",
+    "artifact": "takeover-candidates.json",
+    "fields": [
+     "host",
+     "service",
+     "vulnerable"
+    ],
+    "parser": ""
+   },
+   "empty": {
+    "action": "skip",
+    "reason": "SubOver found 0 takeover candidates: named empty, subzy/subjack already ran"
+   },
+   "notes": "Takeover checker; -l is the host list; -https forces HTTPS fingerprint fetches."
+  },
+  {
+   "name": "dnsx",
+   "binary": "dnsx",
+   "category": "dns",
+   "class": "web-pipeline",
+   "inputs": "subdomains.txt",
+   "outputs": "dns-records.json",
+   "downstream": [
+    "httpx",
+    "subjack",
+    "subzy"
+   ],
+   "bug_classes": [
+    "subdomain-takeover"
+   ],
+   "purpose": "DNS toolkit: A/CNAME/TXT records for enumerated names; takeover input.",
+   "invocations": [
+    {
+     "phase": "discover",
+     "variant": "default",
+     "argv": [
+      "-silent",
+      "-json",
+      "-cname",
+      "-a",
+      "-aaaa",
+      "-rl",
+      "5",
+      "-t",
+      "10",
+      "-duc",
+      "-omit-raw",
+      "-retry",
+      "1",
+      "-timeout",
+      "3s"
+     ],
+     "stdin": "hosts",
+     "flags_verified": true,
+     "verification": "-t 10 (default 100) -duc -omit-raw -retry 1 batch07; example.com lab NOERROR, NXDOMAIN omitted; flags verified in --help captured 16 Dec"
+    }
+   ],
+   "parse": {
+    "format": "jsonl",
+    "artifact": "dns-records.json",
+    "fields": [
+     "host",
+     "a",
+     "cname"
+    ],
+    "parser": "discovery.ParseDNSXJSON"
+   },
+   "empty": {
+    "action": "fallback",
+    "fallback": "puredns",
+    "reason": "dnsx resolved 0 names"
+   },
+   "notes": "Reads host list on stdin; -json emits one record per line (ParseDNSXJSON)."
+  },
+  {
+   "name": "tlsx",
+   "binary": "tlsx",
+   "category": "crypto",
+   "class": "web-pipeline",
+   "inputs": "live-hosts.txt",
+   "outputs": "fingerprint.json (tls)",
+   "downstream": [
+    "testssl",
+    "shikari:correlate"
+   ],
+   "bug_classes": [
+    "h05",
+    "known-cve"
+   ],
+   "purpose": "TLS fingerprint (no -rl flag exists; -san cannot combine with probes; SANs in JSON, scope-rechecked)",
+   "invocations": [
+    {
+     "phase": "discover",
+     "variant": "default",
+     "argv": [
+      "-l",
+      "{input_file}",
+      "-silent",
+      "-json",
+      "-tv",
+      "-cipher",
+      "-duc",
+      "-c",
+      "5",
+      "-retry",
+      "1",
+      "-timeout",
+      "5"
+     ],
+     "stdin": "",
+     "flags_verified": true,
+     "verification": "flags present in --help output captured from bin/tlsx"
+    },
+    {
+     "phase": "validate",
+     "variant": "cert-detail",
+     "argv": [
+      "-l",
+      "{input_file}",
+      "-silent",
+      "-json",
+      "-tv",
+      "-cipher",
+      "-duc",
+      "-c",
+      "5",
+      "-retry",
+      "1",
+      "-timeout",
+      "5"
+     ],
+     "stdin": "",
+     "flags_verified": true,
+     "verification": "flags present in --help output captured from bin/tlsx"
+    }
+   ],
+   "parse": {
+    "format": "jsonl",
+    "artifact": "fingerprint.json (tls)",
+    "fields": [
+     "host",
+     "tls_version",
+     "cipher",
+     "san"
+    ],
+    "parser": ""
+   },
+   "empty": {
+    "action": "fallback",
+    "fallback": "testssl",
+    "reason": "tlsx returned 0 TLS records"
+   },
+   "notes": "TLS data gathering; -l is a host file, -u a single host; -ve enumerates versions (validate phase).",
+   "variants": [
+    {
+     "name": "default",
+     "argv": [
+      "-l",
+      "{input_file}",
+      "-silent",
+      "-json",
+      "-tv",
+      "-cipher",
+      "-duc",
+      "-c",
+      "5",
+      "-retry",
+      "1",
+      "-timeout",
+      "5"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "cdncheck",
+   "binary": "cdncheck",
+   "category": "recon",
+   "class": "web-pipeline",
+   "inputs": "live-hosts.txt",
+   "outputs": "fingerprint.json (cdn)",
+   "downstream": [
+    "cdnstrip"
+   ],
+   "bug_classes": [
+    "info-disclosure"
+   ],
+   "purpose": "CDN detector; tells whether a host hides behind a CDN (affects what a scan actually hits).",
+   "invocations": [
+    {
+     "phase": "discover",
+     "variant": "default",
+     "argv": [
+      "-i",
+      "{input_file}",
+      "-silent",
+      "-jsonl",
+      "-t",
+      "2",
+      "-duc",
+      "-retry",
+      "1"
+     ],
+     "stdin": "",
+     "flags_verified": true,
+     "verification": "-t 2 (vendor default 50) -duc -retry 1 batch07; loopback lab honest zero; flags verified in --help captured 16 Dec"
+    }
+   ],
+   "parse": {
+    "format": "jsonl",
+    "artifact": "fingerprint.json (cdn)",
+    "fields": [
+     "host",
+     "cdn",
+     "cloud",
+     "waf"
+    ],
+    "parser": ""
+   },
+   "empty": {
+    "action": "skip",
+    "fallback": "",
+    "reason": "cdncheck detected no CDN/WAF/cloud on any host; no auto fallback (cut-cdn deleted from catalog)"
+   },
+   "notes": "Input is a host/IP list (-i file); -jsonl for machine output; -resp adds the tech name."
+  },
+  {
+   "name": "mapcidr",
+   "binary": "mapcidr",
+   "category": "recon",
+   "class": "web-pipeline",
+   "inputs": "ip-ranges.txt",
+   "outputs": "ips.txt",
+   "downstream": [
+    "httpx",
+    "naabu"
+   ],
+   "bug_classes": [
+    "exposed-service"
+   ],
+   "purpose": "CIDR expander; turns ranges into the IP list httpx/naabu consume.",
+   "invocations": [
+    {
+     "phase": "discover",
+     "variant": "default",
+     "argv": [
+      "-cl",
+      "{input_file}",
+      "-silent"
+     ],
+     "stdin": "",
+     "flags_verified": true,
+     "verification": "flags present in --help output captured from bin/mapcidr"
+    }
+   ],
+   "parse": {
+    "format": "lines",
+    "artifact": "ips.txt",
+    "fields": [
+     "ip"
+    ],
+    "parser": ""
+   },
+   "empty": {
+    "action": "skip",
+    "fallback": "",
+    "reason": "no IP ranges to expand; needs ip-ranges.txt from asnmap"
+   },
+   "notes": "Expands CIDR/IP ranges to IPs; -cl accepts a file of CIDRs/IPs."
+  },
+  {
+   "name": "httpx",
+   "binary": "httpx",
+   "category": "recon",
+   "class": "web-pipeline",
+   "inputs": "subdomains.txt",
+   "outputs": "live-hosts.txt + fingerprint.json (headers/tech)",
+   "downstream": [
+    "naabu",
+    "katana",
+    "webanalyze"
+   ],
+   "bug_classes": [
+    "h02",
+    "h05",
+    "h06",
+    "exposed-admin"
+   ],
+   "purpose": "HTTP prober; PRIMARY live-hosts step \u2014 status, title, tech-detect, headers. The single most load-bearing tool in the pipeline.",
+   "invocations": [
+    {
+     "phase": "discover",
+     "variant": "default",
+     "argv": [
+      "-silent",
+      "-json",
+      "-td",
+      "-title",
+      "-rl",
+      "5",
+      "-t",
+      "10",
+      "-duc",
+      "-timeout",
+      "10",
+      "-retries",
+      "1"
+     ],
+     "stdin": "hosts",
+     "flags_verified": true,
+     "verification": "-t 10 (default 50) -duc -timeout 10 -retries 1 batch07; loopback lab 200 + closed honest zero; flags verified in --help captured 16 Dec"
+    },
+    {
+     "phase": "discover",
+     "variant": "tech-detect",
+     "argv": [
+      "-silent",
+      "-json",
+      "-td",
+      "-rl",
+      "5",
+      "-t",
+      "10",
+      "-duc",
+      "-timeout",
+      "10",
+      "-retries",
+      "1"
+     ],
+     "stdin": "hosts",
+     "flags_verified": true,
+     "verification": "-t 10 (default 50) -duc -timeout 10 -retries 1 batch07; loopback lab 200 + closed honest zero; flags verified in --help captured 16 Dec"
+    }
+   ],
+   "parse": {
+    "format": "jsonl",
+    "artifact": "live-hosts.txt + fingerprint.json (headers/tech)",
+    "fields": [
+     "host",
+     "status_code",
+     "title",
+     "tech",
+     "content_length"
+    ],
+    "parser": "discovery.ParseHttpxJSONL"
+   },
+   "empty": {
+    "action": "skip",
+    "reason": "httpx returned 0: named empty, no fallback tool remains"
+   },
+   "notes": "Reads host list on stdin; -json one record per line (ParseHttpxJSONL); -td variant is the fingerprint fallback."
+  },
+  {
+   "name": "katana",
+   "binary": "katana",
+   "category": "crawling",
+   "class": "web-pipeline",
+   "inputs": "live-hosts.txt",
+   "outputs": "urls.txt + js-chunks",
+   "downstream": [
+    "gf",
+    "jsluice",
+    "arjun",
+    "nuclei"
+   ],
+   "bug_classes": [
+    "h02",
+    "h05",
+    "h06",
+    "h08",
+    "h13",
+    "h14",
+    "h15",
+    "h16",
+    "a01"
+   ],
+   "purpose": "Crawl every live in-scope base (fqdn scope, omit raw/body, page cap; request.endpoint JSONL)",
+   "invocations": [
+    {
+     "phase": "discover",
+     "variant": "default",
+     "argv": [
+      "-u",
+      "{base_url}",
+      "-jsonl",
+      "-silent",
+      "-d",
+      "3",
+      "-jc",
+      "-rl",
+      "5",
+      "-c",
+      "2",
+      "-p",
+      "1",
+      "-duc",
+      "-timeout",
+      "5",
+      "-retry",
+      "0",
+      "-fs",
+      "fqdn",
+      "-or",
+      "-ob",
+      "-mdp",
+      "500"
+     ],
+     "stdin": "",
+     "flags_verified": true,
+     "verification": "flags present in --help output captured from bin/katana"
+    },
+    {
+     "phase": "discover",
+     "variant": "js-crawl",
+     "argv": [
+      "-u",
+      "{base_url}",
+      "-jsonl",
+      "-silent",
+      "-d",
+      "3",
+      "-jc"
+     ],
+     "stdin": "",
+     "flags_verified": true,
+     "verification": "flags present in --help output captured from bin/katana"
+    }
+   ],
+   "parse": {
+    "format": "jsonl",
+    "artifact": "urls.txt + js-chunks",
+    "fields": [
+     "url",
+     "method",
+     "status_code"
+    ],
+    "parser": "discovery.ParseKatanaJSONL"
+   },
+   "empty": {
+    "action": "fallback",
+    "fallback": "gau",
+    "reason": "katana crawled 0 URLs (known on JS-heavy targets) (wave9 union: next source runs regardless; fallback only on missing tool)"
+   },
+   "notes": "Headless-capable crawler; -jsonl one record per line (ParseKatanaJSONL); -jc parses JS files for endpoints; 0 URLs is a real result, never retried.",
+   "variants": [
+    {
+     "name": "default",
+     "argv": [
+      "-u",
+      "{base_url}",
+      "-jsonl",
+      "-silent",
+      "-d",
+      "3",
+      "-jc",
+      "-rl",
+      "5",
+      "-c",
+      "2",
+      "-p",
+      "1",
+      "-duc",
+      "-timeout",
+      "5",
+      "-retry",
+      "0",
+      "-fs",
+      "fqdn",
+      "-or",
+      "-ob",
+      "-mdp",
+      "500"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "gospider",
+   "binary": "gospider",
+   "category": "crawling",
+   "class": "web-pipeline",
+   "inputs": "live-hosts.txt",
+   "outputs": "urls.txt",
+   "downstream": [
+    "gf",
+    "jsluice",
+    "arjun"
+   ],
+   "bug_classes": [
+    "h02",
+    "h05",
+    "h06",
+    "h16"
+   ],
+   "purpose": "Fast web spider; crawl fallback when katana yields 0.",
+   "invocations": [
+    {
+     "phase": "discover",
+     "variant": "default",
+     "argv": [
+      "-s",
+      "{base_url}",
+      "-q",
+      "-d",
+      "2",
+      "-t",
+      "1",
+      "-c",
+      "1",
+      "-m",
+      "5",
+      "--whitelist-domain",
+      "{host}"
+     ],
+     "stdin": "",
+     "flags_verified": true,
+     "verification": "v1.1.6 --help re-captured 20 Dec 2026 (lane F1): -s/--site is the single-site flag, -S/--sites is a site LIST; lane E1 -s->-S flip REJECTED with help proof, argv unchanged"
+    }
+   ],
+   "parse": {
+    "format": "lines",
+    "artifact": "urls.txt",
+    "fields": [
+     "url"
+    ],
+    "parser": ""
+   },
+   "empty": {
+    "action": "fallback",
+    "fallback": "katana",
+    "reason": "gospider crawled 0 URLs"
+   },
+   "notes": "batch09: -t is sites-parallel not request concurrency; -c 1 pins vendor 5, --whitelist-domain stops other-domain fetch (live lab). [url] - [code-200] - <url> lines parsed."
+  },
+  {
+   "name": "hakrawler",
+   "binary": "hakrawler",
+   "category": "crawling",
+   "class": "web-pipeline",
+   "inputs": "live-hosts.txt",
+   "outputs": "urls.txt",
+   "downstream": [
+    "gf",
+    "jsluice"
+   ],
+   "bug_classes": [
+    "h02",
+    "h05",
+    "h06",
+    "h16"
+   ],
+   "purpose": "Simple crawler for links/JS; crawl fallback.",
+   "invocations": [
+    {
+     "phase": "discover",
+     "variant": "default",
+     "argv": [
+      "-u",
+      "-t",
+      "1",
+      "-d",
+      "1",
+      "-timeout",
+      "30",
+      "-size",
+      "1024"
+     ],
+     "stdin": "hosts",
+     "flags_verified": true,
+     "verification": "flags present in --help output captured from bin/hakrawler"
+    }
+   ],
+   "parse": {
+    "format": "lines",
+    "artifact": "urls.txt",
+    "fields": [
+     "url"
+    ],
+    "parser": ""
+   },
+   "empty": {
+    "action": "fallback",
+    "fallback": "katana",
+    "reason": "hakrawler crawled 0 URLs"
+   },
+   "notes": "batch09: depth 1 only -- no whitelist flag exists and depth 2 fetches other-host links (live lab). Link extraction; katana/gospider own depth>=2."
+  },
+  {
+   "name": "cariddi",
+   "binary": "cariddi",
+   "category": "crawling",
+   "class": "web-pipeline",
+   "inputs": "live-hosts.txt",
+   "outputs": "urls.txt + endpoints.json",
+   "downstream": [
+    "gf",
+    "jsluice",
+    "arjun"
+   ],
+   "bug_classes": [
+    "h02",
+    "h05",
+    "h06",
+    "h16"
+   ],
+   "purpose": "Crawler that also flags endpoints and secrets in responses.",
+   "invocations": [
+    {
+     "phase": "discover",
+     "variant": "default",
+     "argv": [
+      "-intensive",
+      "-c",
+      "1",
+      "-d",
+      "1"
+     ],
+     "stdin": "urls",
+     "flags_verified": true,
+     "verification": "cariddi v1.4.6 ----help captured 16 Dec: -c concurrency (default 20), -d delay seconds, -intensive all hunts, targets on stdin (no positional). Runner argv matches."
+    }
+   ],
+   "parse": {
+    "format": "lines",
+    "artifact": "urls.txt + endpoints.json",
+    "fields": [
+     "url",
+     "endpoint"
+    ],
+    "parser": "discovery.ParseCariddiLines"
+   },
+   "empty": {
+    "action": "fallback",
+    "fallback": "katana",
+    "reason": "cariddi crawled 0 URLs"
+   },
+   "notes": "Rate: -c 1 -d 1 (<=1 page/sec). Skip when katana+jsluice already covered the host (double-crawl load). GPL-3.0 download-on-install, never bundle."
+  },
+  {
+   "name": "gau",
+   "binary": "gau",
+   "category": "crawling",
+   "class": "web-pipeline",
+   "inputs": "target domain",
+   "outputs": "urls.txt (archived)",
+   "downstream": [
+    "uro",
+    "gf",
+    "arjun",
+    "nuclei"
+   ],
+   "bug_classes": [
+    "h02",
+    "h05",
+    "h06",
+    "h13",
+    "h16",
+    "a01"
+   ],
+   "purpose": "GetAllURLs: archived URLs from AlienVault/CommonCrawl/Wayback; feeds endpoints when live crawl is thin.",
+   "invocations": [
+    {
+     "phase": "discover",
+     "variant": "default",
+     "argv": [
+      "--subs",
+      "--threads",
+      "1",
+      "--timeout",
+      "15",
+      "--retries",
+      "1"
+     ],
+     "stdin": "target",
+     "flags_verified": true,
+     "verification": "flags present in --help output captured from bin/gau"
+    }
+   ],
+   "parse": {
+    "format": "lines",
+    "artifact": "urls.txt (archived)",
+    "fields": [
+     "url"
+    ],
+    "parser": ""
+   },
+   "empty": {
+    "action": "fallback",
+    "fallback": "waybackurls",
+    "reason": "gau returned 0 archived URLs (wave9 union: next source runs regardless; fallback only on missing tool)"
+   },
+   "notes": "batch09: passive archive APIs, no target traffic; 5000-URL cap named; loopback/private target skipped by name."
+  },
+  {
+   "name": "waybackurls",
+   "binary": "waybackurls",
+   "category": "crawling",
+   "class": "web-pipeline",
+   "inputs": "target domain",
+   "outputs": "urls.txt (archived)",
+   "downstream": [
+    "uro",
+    "gf",
+    "arjun"
+   ],
+   "bug_classes": [
+    "h02",
+    "h05",
+    "h06",
+    "h13",
+    "h16",
+    "a01"
+   ],
+   "purpose": "Wayback Machine URLs; archived-endpoint source, same role as gau.",
+   "invocations": [
+    {
+     "phase": "discover",
+     "variant": "default",
+     "argv": [],
+     "stdin": "target",
+     "flags_verified": true,
+     "verification": "flags present in --help output captured from bin/waybackurls"
+    }
+   ],
+   "parse": {
+    "format": "lines",
+    "artifact": "urls.txt (archived)",
+    "fields": [
+     "url"
+    ],
+    "parser": ""
+   },
+   "empty": {
+    "action": "fallback",
+    "fallback": "urlfinder",
+    "reason": "waybackurls returned 0 archived URLs"
+   },
+   "notes": "batch09: passive Wayback, no rate flag exists; runner timeout + 5000-URL cap; loopback/private skipped by name."
+  },
+  {
+   "name": "subjs",
+   "binary": "subjs",
+   "category": "crawling",
+   "class": "web-pipeline",
+   "inputs": "live-hosts.txt",
+   "outputs": "js-inventory.json",
+   "downstream": [
+    "jsluice",
+    "jsleak",
+    "jsubfinder",
+    "secretz"
+   ],
+   "bug_classes": [
+    "secret-exposure",
+    "h16"
+   ],
+   "purpose": "Collects JS files from live hosts; input to the JS secret scanners.",
+   "invocations": [
+    {
+     "phase": "discover",
+     "variant": "default",
+     "argv": [
+      "-i",
+      "{input_file}",
+      "-c",
+      "2",
+      "-t",
+      "10"
+     ],
+     "stdin": "",
+     "flags_verified": true,
+     "verification": "flags present in --help output captured from bin/subjs"
+    }
+   ],
+   "parse": {
+    "format": "lines",
+    "artifact": "js-inventory.json",
+    "fields": [
+     "url"
+    ],
+    "parser": ""
+   },
+   "empty": {
+    "action": "fallback",
+    "fallback": "getJS",
+    "reason": "subjs found 0 JS files"
+   },
+   "notes": "Fetches JS URLs from a host list; -i input file; -c concurrency, -t timeout."
+  },
+  {
+   "name": "getJS",
+   "binary": "getJS",
+   "category": "crawling",
+   "class": "web-pipeline",
+   "inputs": "live-hosts.txt",
+   "outputs": "js-inventory.json",
+   "downstream": [
+    "jsluice",
+    "jsubfinder"
+   ],
+   "bug_classes": [
+    "secret-exposure",
+    "h16"
+   ],
+   "purpose": "Fetches JS files from a target; feeds secret scanning.",
+   "invocations": [
+    {
+     "phase": "discover",
+     "variant": "default",
+     "argv": [
+      "--input",
+      "{input_file}",
+      "--complete",
+      "--output",
+      "{output_file}"
+     ],
+     "stdin": "",
+     "flags_verified": true,
+     "verification": "flags present in --help output captured from bin/getJS"
+    }
+   ],
+   "parse": {
+    "format": "lines",
+    "artifact": "js-inventory.json",
+    "fields": [
+     "url"
+    ],
+    "parser": ""
+   },
+   "empty": {
+    "action": "fallback",
+    "fallback": "page-fetch",
+    "reason": "getJS found 0 JS files"
+   },
+   "notes": "PINNED v1 grammar (--input/--complete/--output) matching installed binary help 16 Dec; catalog /v2 package would break argv. JS URLs only; SHIKARI wraps inventory metadata."
+  },
+  {
+   "name": "sourcemapper",
+   "binary": "sourcemapper",
+   "category": "crawling",
+   "class": "web-pipeline",
+   "inputs": "js-inventory.json",
+   "outputs": "js-source-maps + endpoints",
+   "downstream": [
+    "jsluice",
+    "gf",
+    "arjun"
+   ],
+   "bug_classes": [
+    "secret-exposure",
+    "info-disclosure",
+    "h16"
+   ],
+   "purpose": "Downloads JS source maps; original source often leaks endpoints and secrets.",
+   "invocations": [
+    {
+     "phase": "discover",
+     "variant": "default",
+     "argv": [
+      "-jsurl",
+      "{url}",
+      "-output",
+      "{output_file}"
+     ],
+     "stdin": "",
+     "flags_verified": true,
+     "verification": "flags present in --help output captured from bin/sourcemapper"
+    }
+   ],
+   "parse": {
+    "format": "directory",
+    "artifact": "js-source-maps + endpoints",
+    "fields": [
+     "source_file",
+     "endpoint"
+    ],
+    "parser": ""
+   },
+   "empty": {
+    "action": "skip",
+    "fallback": "",
+    "reason": "no source maps to unpack; needs js-inventory.json with .map URLs"
+   },
+   "notes": "Unpacks JS source maps; -url is a .map URL or file, -output is the REQUIRED output directory."
+  },
+  {
+   "name": "page-fetch",
+   "binary": "page-fetch",
+   "category": "crawling",
+   "class": "web-pipeline",
+   "inputs": "urls.txt",
+   "outputs": "js-inventory.json",
+   "downstream": [
+    "jsluice",
+    "jsleak"
+   ],
+   "bug_classes": [
+    "secret-exposure"
+   ],
+   "purpose": "Fetches pages and extracts linked JS; feeds the JS inventory.",
+   "invocations": [
+    {
+     "phase": "discover",
+     "variant": "default",
+     "argv": [
+      "-o",
+      "{output_file}",
+      "--no-third-party",
+      "-c",
+      "1",
+      "-d",
+      "200"
+     ],
+     "stdin": "urls",
+     "flags_verified": true,
+     "verification": "flags present in --help output captured from bin/page-fetch"
+    }
+   ],
+   "parse": {
+    "format": "directory",
+    "artifact": "js-inventory.json",
+    "fields": [
+     "url",
+     "response_file"
+    ],
+    "parser": ""
+   },
+   "empty": {
+    "action": "skip",
+    "fallback": "",
+    "reason": "no further JS-inventory source; subjs and getJS already tried"
+   },
+   "notes": "Headless Chrome executes page JS; --no-third-party limits saving only, third-party resources still fetched; stdout GET lines are the record (-o dir empty in lab)."
+  },
+  {
+   "name": "naabu",
+   "binary": "naabu",
+   "category": "ports",
+   "class": "web-pipeline",
+   "inputs": "live-hosts.txt",
+   "outputs": "ports.json",
+   "downstream": [
+    "nmap",
+    "shikari:fingerprint",
+    "shikari:hunters"
+   ],
+   "bug_classes": [
+    "exposed-admin",
+    "exposed-service"
+   ],
+   "purpose": "Fast port scanner; PRIMARY port step (only naabu/nmap output counts as real port data \u2014 plan/29).",
+   "invocations": [
+    {
+     "phase": "discover",
+     "variant": "default",
+     "argv": [
+      "-host",
+      "{target}",
+      "-top-ports",
+      "100",
+      "-rate",
+      "5",
+      "-c",
+      "5",
+      "-silent",
+      "-json",
+      "-duc",
+      "-Pn",
+      "-verify",
+      "-retries",
+      "1",
+      "-timeout",
+      "2s"
+     ],
+     "stdin": "",
+     "flags_verified": true,
+     "verification": "-c 5 (default 25) -duc -Pn -verify -retries 1 batch07; loopback lab {ip,port,protocol}; flags verified in --help captured 16 Dec"
+    },
+    {
+     "phase": "discover",
+     "variant": "list",
+     "argv": [
+      "-list",
+      "{input_file}",
+      "-top-ports",
+      "100",
+      "-rate",
+      "5",
+      "-c",
+      "5",
+      "-silent",
+      "-json",
+      "-duc",
+      "-Pn",
+      "-verify",
+      "-retries",
+      "1",
+      "-timeout",
+      "2s"
+     ],
+     "stdin": "",
+     "flags_verified": true,
+     "verification": "-c 5 (default 25) -duc -Pn -verify -retries 1 batch07; loopback lab {ip,port,protocol}; flags verified in --help captured 16 Dec"
+    }
+   ],
+   "parse": {
+    "format": "jsonl",
+    "artifact": "ports.json",
+    "fields": [
+     "host",
+     "port",
+     "service"
+    ],
+    "parser": "discovery.ParseNaabuJSON"
+   },
+   "empty": {
+    "action": "fallback",
+    "fallback": "nmap",
+    "reason": "naabu found 0 open ports"
+   },
+   "notes": "Port scanner; -json one record per line (ParseNaabuJSON); VM egress caveat applies (plan/29) \u2014 only naabu/nmap output counts as scanned port data."
+  },
+  {
+   "name": "nuclei",
+   "binary": "nuclei",
+   "category": "nuclei",
+   "class": "web-pipeline",
+   "inputs": "live-hosts.txt + endpoints.txt",
+   "outputs": "candidates.json",
+   "downstream": [
+    "shikari:validate",
+    "shikari:report"
+   ],
+   "bug_classes": [
+    "h02",
+    "h05",
+    "h06",
+    "h08",
+    "h13",
+    "h14",
+    "h15",
+    "h16",
+    "a01",
+    "sqli",
+    "ssti",
+    "ssrf"
+   ],
+   "purpose": "Template vulnerability scanner; the broad hunter \u2014 runs templates over live hosts and endpoints, feeds validate.",
+   "invocations": [
+    {
+     "phase": "hunt",
+     "variant": "default",
+     "argv": [
+      "-t",
+      "{template}",
+      "-l",
+      "{input_file}",
+      "-jsonl",
+      "-o",
+      "{output_file}",
+      "-silent",
+      "-nc",
+      "-disable-update-check",
+      "-no-interactsh",
+      "-timeout",
+      "10",
+      "-rate-limit",
+      "5",
+      "-etags",
+      "intrusive,dos,fuzz,bruteforce,default-login",
+      "-c",
+      "10",
+      "-bs",
+      "10",
+      "-or",
+      "-ot",
+      "-retries",
+      "0",
+      "-ept",
+      "headless,code,javascript,file"
+     ],
+     "stdin": "",
+     "flags_verified": true,
+     "verification": "flags present in --help output captured from bin/nuclei"
+    },
+    {
+     "phase": "validate",
+     "variant": "template",
+     "argv": [
+      "-u",
+      "{url}",
+      "-t",
+      "{template}",
+      "-silent",
+      "-jsonl"
+     ],
+     "stdin": "",
+     "flags_verified": true,
+     "verification": "flags present in --help output captured from bin/nuclei"
+    }
+   ],
+   "parse": {
+    "format": "jsonl",
+    "artifact": "candidates.json",
+    "fields": [
+     "template_id",
+     "host",
+     "severity",
+     "matched"
+    ],
+    "parser": ""
+   },
+   "empty": {
+    "action": "fallback",
+    "fallback": "afrog",
+    "reason": "nuclei matched 0 templates"
+   },
+   "notes": "Template scanner; -l target list, -jsonl machine output; validate phase re-runs ONE template against ONE URL. Never runs unaudited custom templates."
+  },
+  {
+   "name": "ffuf",
+   "binary": "ffuf",
+   "category": "fuzzing",
+   "class": "web-pipeline",
+   "inputs": "live-hosts.txt + wordlist",
+   "outputs": "endpoints.txt (found paths)",
+   "downstream": [
+    "gf",
+    "nuclei",
+    "arjun"
+   ],
+   "bug_classes": [
+    "h02",
+    "h05",
+    "h06",
+    "exposed-admin",
+    "info-disclosure"
+   ],
+   "purpose": "Fast web fuzzer: hidden paths/params; DAG endpoints fallback when crawl yields 0 (built-in common-path list).",
+   "invocations": [
+    {
+     "phase": "hunt",
+     "variant": "default",
+     "argv": [
+      "-u",
+      "{base_url}/FUZZ",
+      "-w",
+      "{wordlist}",
+      "-mc",
+      "200,301,302,403",
+      "-s",
+      "-rate",
+      "5",
+      "-t",
+      "2",
+      "-ac",
+      "-timeout",
+      "5"
+     ],
+     "stdin": "",
+     "flags_verified": true,
+     "verification": "flags present in --help output captured from bin/ffuf"
+    },
+    {
+     "phase": "discover",
+     "variant": "common-paths",
+     "argv": [
+      "-u",
+      "{base_url}/FUZZ",
+      "-w",
+      "-",
+      "-mc",
+      "200,301,302,403",
+      "-s",
+      "-rate",
+      "5",
+      "-t",
+      "2",
+      "-ac",
+      "-timeout",
+      "5"
+     ],
+     "stdin": "wordlist",
+     "flags_verified": true,
+     "verification": "flags present in --help output captured from bin/ffuf"
+    }
+   ],
+   "parse": {
+    "format": "lines",
+    "artifact": "endpoints.txt (found paths)",
+    "fields": [
+     "path",
+     "status_code"
+    ],
+    "parser": ""
+   },
+   "empty": {
+    "action": "fallback",
+    "fallback": "gobuster",
+    "reason": "ffuf found 0 paths"
+   },
+   "notes": "batch09: -t 2 (vendor 40), -ac auto-calibration (soft-404 lab: 6 FP -> 0), strategy argv always re-appends -rate 5 pins."
+  },
+  {
+   "name": "gobuster",
+   "binary": "gobuster",
+   "category": "fuzzing",
+   "class": "web-pipeline",
+   "inputs": "live-hosts.txt + wordlist",
+   "outputs": "endpoints.txt (found paths)",
+   "downstream": [
+    "gf",
+    "nuclei",
+    "arjun"
+   ],
+   "bug_classes": [
+    "h02",
+    "h05",
+    "h06",
+    "exposed-admin",
+    "info-disclosure"
+   ],
+   "purpose": "Directory/DNS/vhost brute-forcer; endpoints fallback after ffuf.",
+   "invocations": [
+    {
+     "phase": "hunt",
+     "variant": "default",
+     "argv": [
+      "dir",
+      "-u",
+      "{base_url}",
+      "-w",
+      "{wordlist}",
+      "-t",
+      "2",
+      "--delay",
+      "400ms",
+      "-s",
+      "200,301,302,403",
+      "-q",
+      "--no-progress",
+      "-e",
+      "--status-codes-blacklist="
+     ],
+     "stdin": "",
+     "flags_verified": true,
+     "verification": "gobuster 3.8.2 dir --help + loopback lab 16 Dec: --delay per-thread (2/0.4s=5rps), -e full URLs, -s conflicts with default blacklist 404 (RC1 live) so --status-codes-blacklist= is required."
+    },
+    {
+     "phase": "discover",
+     "variant": "common-paths",
+     "argv": [
+      "dir",
+      "-u",
+      "{base_url}",
+      "-w",
+      "{wordlist}",
+      "-t",
+      "2",
+      "--delay",
+      "400ms",
+      "-s",
+      "200,301,302,403",
+      "-q",
+      "--no-progress",
+      "-e",
+      "--status-codes-blacklist="
+     ],
+     "stdin": "",
+     "flags_verified": true,
+     "verification": "gobuster 3.8.2 dir --help + loopback lab 16 Dec: --delay per-thread (2/0.4s=5rps), -e full URLs, -s conflicts with default blacklist 404 (RC1 live) so --status-codes-blacklist= is required."
+    }
+   ],
+   "parse": {
+    "format": "lines",
+    "artifact": "endpoints.txt (found paths)",
+    "fields": [
+     "url",
+     "status",
+     "size"
+    ],
+    "parser": "tools.ParseGobusterLines"
+   },
+   "empty": {
+    "action": "fallback",
+    "fallback": "dirsearch",
+    "reason": "gobuster found 0 paths"
+   },
+   "notes": "Directory brute-forcer; dir subcommand; -w is a FILE (stdin not supported \u2014 the DAG writes a temp wordlist); -q quiet + --no-progress for machine output."
+  },
+  {
+   "name": "kiterunner",
+   "binary": "kr",
+   "category": "fuzzing",
+   "class": "web-pipeline",
+   "inputs": "live-hosts.txt + endpoints.txt",
+   "outputs": "api-routes.json",
+   "downstream": [
+    "arjun",
+    "nuclei",
+    "gf"
+   ],
+   "bug_classes": [
+    "a01",
+    "h02",
+    "h05",
+    "h06"
+   ],
+   "purpose": "API route brute-forcer; discovers API paths crawlers miss.",
+   "invocations": [
+    {
+     "phase": "hunt",
+     "variant": "default",
+     "argv": [
+      "brute",
+      "{base_url}",
+      "-w",
+      "{wordlist}",
+      "-x",
+      "3",
+      "-j",
+      "1",
+      "--fail-status-codes",
+      "404,501,502"
+     ],
+     "stdin": "",
+     "flags_verified": false,
+     "verification": "unverified: phase374: kr binary ABSENT on laptop; fail codes keep 401/403/405 auth-wall signal; live verify owed, flags not guessed beyond spec"
+    }
+   ],
+   "parse": {
+    "format": "json",
+    "artifact": "api-routes.json",
+    "fields": [
+     "route",
+     "method"
+    ],
+    "parser": ""
+   },
+   "empty": {
+    "action": "fallback",
+    "fallback": "arjun",
+    "reason": "kiterunner found 0 API routes"
+   },
+   "notes": "Binary is kr (assetnote/kiterunner, AGPL download-only, never bundle). Signal-triggered on API/GraphQL surface; 401/403 route = surface, not finding. Wordlist/dataset is a declared dep with size warning."
+  },
+  {
+   "name": "x8",
+   "binary": "x8",
+   "category": "fuzzing",
+   "class": "web-pipeline",
+   "inputs": "endpoints.txt",
+   "outputs": "params.json",
+   "downstream": [
+    "arjun",
+    "qsreplace",
+    "gf"
+   ],
+   "bug_classes": [
+    "h02",
+    "h05",
+    "h06",
+    "a01"
+   ],
+   "purpose": "Hidden-parameter discovery; params feed the injection hunters.",
+   "invocations": [
+    {
+     "phase": "hunt",
+     "variant": "default",
+     "argv": [
+      "-u",
+      "{url}",
+      "-w",
+      "{wordlist}",
+      "--disable-colors",
+      "--disable-progress-bar",
+      "-c",
+      "1",
+      "-W",
+      "1",
+      "-d",
+      "200",
+      "--max",
+      "64",
+      "--timeout",
+      "10",
+      "--verify"
+     ],
+     "stdin": "",
+     "flags_verified": true,
+     "verification": "phase374 verified x8 4.3.0 --help"
+    }
+   ],
+   "parse": {
+    "format": "lines",
+    "artifact": "params.json",
+    "fields": [
+     "param",
+     "method"
+    ],
+    "parser": ""
+   },
+   "empty": {
+    "action": "skip",
+    "fallback": "",
+    "reason": "hidden-parameter discovery exhausted; arjun already tried"
+   },
+   "notes": "batch09: real output is \"param: page N -> M\" diff lines + GET summary (old [+] parser matched nothing); params merge into inventory for next hunt. Lane F1: seed parser is dedicated parseX8Lines (standart param-diff lines + json), argv format pin not needed."
+  },
+  {
+   "name": "dalfox",
+   "binary": "dalfox",
+   "category": "xss",
+   "class": "web-pipeline",
+   "inputs": "endpoints.txt (params.json)",
+   "outputs": "candidates.json (xss)",
+   "downstream": [
+    "shikari:validate"
+   ],
+   "bug_classes": [
+    "h16"
+   ],
+   "purpose": "XSS scanner (reflected/stored/DOM); primary XSS hunter.",
+   "invocations": [
+    {
+     "phase": "hunt",
+     "variant": "default",
+     "argv": [
+      "url",
+      "{url}",
+      "--format",
+      "json",
+      "--no-color",
+      "--timeout",
+      "10",
+      "--skip-headless",
+      "--skip-mining-all",
+      "--skip-bav",
+      "--worker",
+      "1",
+      "--delay",
+      "200",
+      "--limit-result",
+      "1"
+     ],
+     "stdin": "",
+     "flags_verified": true,
+     "verification": "phase374 verified dalfox v2 --help on laptop (url subcommand); runner version-probes and BLOCKS non-v2; file mode deleted (dead contract, unthrottled)"
+    }
+   ],
+   "parse": {
+    "format": "json",
+    "artifact": "candidates.json (xss)",
+    "fields": [
+     "url",
+     "param",
+     "poc"
+    ],
+    "parser": ""
+   },
+   "empty": {
+    "action": "fallback",
+    "fallback": "kxss",
+    "reason": "dalfox found 0 XSS candidates"
+   },
+   "notes": "XSS scanner; file mode takes a URL list, url mode one URL; --silence prints PoC only; --format json for machine output; blind callback (-b) is validate-phase only and needs an interactsh URL."
+  },
+  {
+   "name": "kxss",
+   "binary": "kxss",
+   "category": "xss",
+   "class": "web-pipeline",
+   "inputs": "urls.txt (gf xss pattern)",
+   "outputs": "candidates.json (xss)",
+   "downstream": [
+    "shikari:validate"
+   ],
+   "bug_classes": [
+    "h16"
+   ],
+   "purpose": "Reflected-XSS checker over gf-filtered URLs; corroborates dalfox.",
+   "invocations": [
+    {
+     "phase": "hunt",
+     "variant": "default",
+     "argv": [],
+     "stdin": "urls",
+     "flags_verified": true,
+     "verification": "live loopback lab 16 Dec: stdin URLs, no --help flags exist (Emoe/kxss adaptation of tomnomnom kxss); reflect vs encoded control captured"
+    }
+   ],
+   "parse": {
+    "format": "lines",
+    "artifact": "candidates.json (xss)",
+    "fields": [
+     "url",
+     "param",
+     "unfiltered"
+    ],
+    "parser": "kxss-lines"
+   },
+   "empty": {
+    "action": "skip",
+    "fallback": "",
+    "reason": "kxss found 0 reflected parameters; gxss superseded, dalfox discovery is the replacement"
+   },
+   "notes": "Installed kxss.exe; stdin-only, NO rate/concurrency flag exists: bounded by cap 5 candidate URLs, 13 char probes per param. Output URL:/Param:/Unfiltered: shape; benign chars ($ | etc) alone never raise confidence."
+  },
+  {
+   "name": "gxss",
+   "binary": "gxss",
+   "category": "xss",
+   "class": "web-pipeline",
+   "inputs": "urls.txt (gf xss pattern)",
+   "outputs": "candidates.json (xss)",
+   "downstream": [
+    "dalfox",
+    "shikari:validate"
+   ],
+   "bug_classes": [
+    "h16"
+   ],
+   "purpose": "Tests gf-flagged params for reflection; pre-filter before dalfox.",
+   "invocations": [
+    {
+     "phase": "hunt",
+     "variant": "default",
+     "argv": [
+      "-p",
+      "Gxss",
+      "-c",
+      "5",
+      "-o",
+      "{output_file}"
+     ],
+     "stdin": "urls",
+     "flags_verified": true,
+     "verification": "flags present in --help output captured from bin/gxss"
+    }
+   ],
+   "parse": {
+    "format": "lines",
+    "artifact": "candidates.json (xss)",
+    "fields": [
+     "url"
+    ],
+    "parser": ""
+   },
+   "empty": {
+    "action": "skip",
+    "fallback": "",
+    "reason": "gxss superseded by kxss + dalfox discovery; manual only, never auto-run"
+   },
+   "notes": "Reflection checker; reads URLs on stdin; -p payload to test (default Gxss), -c concurrency."
+  },
+  {
+   "name": "airixss",
+   "binary": "airixss",
+   "category": "xss",
+   "class": "web-pipeline",
+   "inputs": "endpoints.txt",
+   "outputs": "candidates.json (xss)",
+   "downstream": [
+    "shikari:validate"
+   ],
+   "bug_classes": [
+    "h16"
+   ],
+   "purpose": "XSS scanner; alternate hunter, same role as dalfox.",
+   "invocations": [
+    {
+     "phase": "hunt",
+     "variant": "default",
+     "argv": [
+      "-payload",
+      "confirm(1)",
+      "-c",
+      "2",
+      "-s"
+     ],
+     "stdin": "urls",
+     "flags_verified": true,
+     "verification": "flags present in --help output captured from bin/airixss"
+    }
+   ],
+   "parse": {
+    "format": "lines",
+    "artifact": "candidates.json (xss)",
+    "fields": [
+     "url"
+    ],
+    "parser": ""
+   },
+   "empty": {
+    "action": "skip",
+    "fallback": "",
+    "reason": "airixss superseded by kxss + dalfox discovery; manual only, never auto-run"
+   },
+   "notes": "Reflection checker; -p is the payload FILE (see readme); -s shows only PoCs; reads URLs on stdin."
+  },
+  {
+   "name": "bxss",
+   "binary": "bxss",
+   "category": "xss",
+   "class": "web-pipeline",
+   "inputs": "endpoints.txt",
+   "outputs": "candidates.json (xss, blind)",
+   "downstream": [
+    "interactsh-client",
+    "shikari:validate"
+   ],
+   "bug_classes": [
+    "h16"
+   ],
+   "purpose": "Blind-XSS hunter; needs an interactsh callback \u2014 blind XSS only.",
+   "invocations": [
+    {
+     "phase": "hunt",
+     "variant": "default",
+     "argv": [
+      "-c",
+      "1",
+      "-rl",
+      "5",
+      "-X",
+      "GET",
+      "-a",
+      "-t",
+      "-p",
+      "<oast-payload>"
+     ],
+     "stdin": "urls",
+     "flags_verified": true,
+     "verification": "flags present in --help output captured from bin/bxss"
+    }
+   ],
+   "parse": {
+    "format": "lines",
+    "artifact": "candidates.json (xss, blind)",
+    "fields": [
+     "url"
+    ],
+    "parser": ""
+   },
+   "empty": {
+    "action": "skip",
+    "fallback": "",
+    "reason": "no blind-XSS callbacks observed; interactsh evidence is validate-phase, not a hunt fallback"
+   },
+   "notes": "Blind-XSS tester; reads URLs on stdin; -t tests parameters, -a appends payload, -p payload string (or -pf payload file); needs a callback URL to prove anything."
+  },
+  {
+   "name": "gowitness",
+   "binary": "gowitness",
+   "category": "reporting",
+   "class": "web-pipeline",
+   "inputs": "live-hosts.txt",
+   "outputs": "screenshots/ + report",
+   "downstream": [
+    "shikari:report"
+   ],
+   "bug_classes": [
+    "info-disclosure"
+   ],
+   "purpose": "Web screenshots; visual evidence for the report step (what a host actually serves). [batch12-16 manual truth: see catalog safe_note + contract manual_note; never auto-run unless contract feeds_hunt with approve gate]",
+   "invocations": [
+    {
+     "phase": "discover",
+     "variant": "default",
+     "argv": [
+      "scan",
+      "file",
+      "-f",
+      "{input_file}",
+      "--screenshot-path",
+      "{output_file}",
+      "--threads",
+      "2"
+     ],
+     "stdin": "",
+     "flags_verified": true,
+     "verification": "batch12-16: threads pinned; evidence only, one screenshotter per session; flags present in --help captured from bin/gowitness"
+    }
+   ],
+   "parse": {
+    "format": "directory",
+    "artifact": "screenshots/ + report",
+    "fields": [
+     "host",
+     "screenshot"
+    ],
+    "parser": ""
+   },
+   "empty": {
+    "action": "skip",
+    "fallback": "",
+    "reason": "0 screenshots: check Chrome/scope; no second screenshotter chain (one screenshotter per session)"
+   },
+   "notes": "Evidence screenshotter v3; threads pinned; final-URL scope check, manifest sha256."
+  },
+  {
+   "name": "qsreplace",
+   "binary": "qsreplace",
+   "category": "fuzzing",
+   "class": "web-pipeline",
+   "inputs": "endpoints.txt",
+   "outputs": "endpoints-fuzzable.txt",
+   "downstream": [
+    "dalfox",
+    "sqlmap",
+    "nuclei"
+   ],
+   "bug_classes": [
+    "h02",
+    "h05",
+    "h06",
+    "h16",
+    "sqli"
+   ],
+   "purpose": "Replaces query values with payload markers; turns endpoints into fuzzable URLs.",
+   "invocations": [
+    {
+     "phase": "hunt",
+     "variant": "default",
+     "argv": [
+      "-a",
+      "[PAYLOAD]"
+     ],
+     "stdin": "urls",
+     "flags_verified": true,
+     "verification": "flags present in --help output captured from bin/qsreplace"
+    }
+   ],
+   "parse": {
+    "format": "lines",
+    "artifact": "endpoints-fuzzable.txt",
+    "fields": [
+     "url"
+    ],
+    "parser": ""
+   },
+   "empty": {
+    "action": "skip",
+    "fallback": "",
+    "reason": "qsreplace only rewrites query values; 0 input URLs means 0 fuzzable endpoints"
+   },
+   "notes": "Reads URLs on stdin; -a appends the value instead of replacing it (fuzzable-endpoint prep)."
+  },
+  {
+   "name": "unfurl",
+   "binary": "unfurl",
+   "category": "recon",
+   "class": "web-pipeline",
+   "inputs": "urls.txt",
+   "outputs": "urls-parsed.json (domains/paths/params)",
+   "downstream": [
+    "gf",
+    "arjun",
+    "uro"
+   ],
+   "bug_classes": [
+    "h02",
+    "h05",
+    "h06",
+    "a01"
+   ],
+   "purpose": "URL parser; splits URLs into components so gf/arjun can route them.",
+   "invocations": [
+    {
+     "phase": "discover",
+     "variant": "default",
+     "argv": [
+      "format",
+      "%s://%d%p"
+     ],
+     "stdin": "urls",
+     "flags_verified": true,
+     "verification": "flags present in --help output captured from bin/unfurl"
+    },
+    {
+     "phase": "discover",
+     "variant": "keys",
+     "argv": [
+      "keys"
+     ],
+     "stdin": "urls",
+     "flags_verified": true,
+     "verification": "flags present in --help output captured from bin/unfurl"
+    },
+    {
+     "phase": "discover",
+     "variant": "paths",
+     "argv": [
+      "paths"
+     ],
+     "stdin": "urls",
+     "flags_verified": true,
+     "verification": "flags present in --help output captured from bin/unfurl"
+    }
+   ],
+   "parse": {
+    "format": "lines",
+    "artifact": "urls-parsed.json (domains/paths/params)",
+    "fields": [
+     "url",
+     "key",
+     "path"
+    ],
+    "parser": ""
+   },
+   "empty": {
+    "action": "skip",
+    "fallback": "",
+    "reason": "unfurl only re-formats URLs; 0 input URLs means 0 output"
+   },
+   "notes": "URL parser; reads URLs on stdin; modes: keys/values/keypairs/domains/paths/apexes/json/format."
+  },
+  {
+   "name": "uro",
+   "binary": "uro",
+   "category": "recon",
+   "class": "web-pipeline",
+   "inputs": "urls.txt",
+   "outputs": "urls-clean.txt",
+   "downstream": [],
+   "bug_classes": [],
+   "purpose": "URL deduper/normaliser; cleans crawl+archive output before hunters see it. [batch12-16 manual truth: see catalog safe_note + contract manual_note; never auto-run unless contract feeds_hunt with approve gate]",
+   "invocations": [
+    {
+     "phase": "discover",
+     "variant": "default",
+     "argv": [],
+     "stdin": "urls",
+     "flags_verified": true,
+     "verification": "flags present in --help captured from bin/uro; batch12-16 hygiene view, originals kept flagged"
+    }
+   ],
+   "parse": {
+    "format": "lines",
+    "artifact": "urls-clean.txt",
+    "fields": [
+     "url"
+    ],
+    "parser": ""
+   },
+   "empty": {
+    "action": "skip",
+    "fallback": "",
+    "reason": "uro dedupes/normalises URLs; 0 input URLs means 0 output (already-clean lists also yield 0 new rows, which is fine)"
+   },
+   "notes": "URL hygiene dedup; originals kept flagged superseded, query values redacted in samples."
+  },
+  {
+   "name": "unew",
+   "binary": "unew",
+   "category": "recon",
+   "class": "web-pipeline",
+   "inputs": "any .txt artifact",
+   "outputs": "deduped .txt artifact",
+   "downstream": [],
+   "bug_classes": [],
+   "purpose": "Dedupes lines across runs; glue between enumeration rounds. [batch12-16 manual truth: see catalog safe_note + contract manual_note; never auto-run unless contract feeds_hunt with approve gate]",
+   "invocations": [
+    {
+     "phase": "discover",
+     "variant": "default",
+     "argv": [
+      "-t",
+      "{input_file}"
+     ],
+     "stdin": "hosts",
+     "flags_verified": false,
+     "verification": "unverified: upstream existence unverified, manual superseded; -q removed, never auto-run"
+    }
+   ],
+   "parse": {
+    "format": "lines",
+    "artifact": "deduped .txt artifact",
+    "fields": [
+     "host"
+    ],
+    "parser": ""
+   },
+   "empty": {
+    "action": "skip",
+    "fallback": "",
+    "reason": "dedup-append has no further fallback; input already present in the file"
+   },
+   "notes": "Canonical dedup glue."
+  },
+  {
+   "name": "gf",
+   "binary": "gf",
+   "category": "fuzzing",
+   "class": "web-pipeline",
+   "inputs": "urls.txt",
+   "outputs": "urls-by-pattern.json",
+   "downstream": [
+    "dalfox",
+    "sqlmap",
+    "nuclei",
+    "jsluice"
+   ],
+   "bug_classes": [
+    "h02",
+    "h05",
+    "h06",
+    "h16",
+    "sqli",
+    "ssrf"
+   ],
+   "purpose": "Pattern matcher over URLs (XSS/SQLi/SSRF/redirect patterns); routes each URL to the right hunter.",
+   "invocations": [
+    {
+     "phase": "hunt",
+     "variant": "xss",
+     "argv": [
+      "xss"
+     ],
+     "stdin": "urls",
+     "flags_verified": true,
+     "verification": "flags present in --help output captured from bin/gf"
+    },
+    {
+     "phase": "hunt",
+     "variant": "sqli",
+     "argv": [
+      "sqli"
+     ],
+     "stdin": "urls",
+     "flags_verified": true,
+     "verification": "flags present in --help output captured from bin/gf"
+    },
+    {
+     "phase": "hunt",
+     "variant": "ssrf",
+     "argv": [
+      "ssrf"
+     ],
+     "stdin": "urls",
+     "flags_verified": true,
+     "verification": "flags present in --help output captured from bin/gf"
+    },
+    {
+     "phase": "hunt",
+     "variant": "redirect",
+     "argv": [
+      "redirect"
+     ],
+     "stdin": "urls",
+     "flags_verified": true,
+     "verification": "flags present in --help output captured from bin/gf"
+    }
+   ],
+   "parse": {
+    "format": "lines",
+    "artifact": "urls-by-pattern.json",
+    "fields": [
+     "url"
+    ],
+    "parser": ""
+   },
+   "empty": {
+    "action": "skip",
+    "fallback": "",
+    "reason": "no URLs matched the gf pattern; nothing downstream to feed"
+   },
+   "notes": "batch09: gf execs external grep; stock Windows has none on PATH and gf silently returns 0 -- native pattern-file fallback in runner. Routing hints only, no candidate from gf alone."
+  },
+  {
+   "name": "hakrevdns",
+   "binary": "hakrevdns",
+   "category": "dns",
+   "class": "web-pipeline",
+   "inputs": "IP list (from dns-records.json)",
+   "outputs": "reverse-dns.json",
+   "downstream": [
+    "httpx",
+    "subfinder"
+   ],
+   "bug_classes": [
+    "exposed-admin",
+    "subdomain-takeover"
+   ],
+   "purpose": "Reverse DNS: IPs back to hostnames, finds sibling hosts on shared infra.",
+   "invocations": [
+    {
+     "phase": "discover",
+     "variant": "default",
+     "argv": [
+      "-d",
+      "-t",
+      "2"
+     ],
+     "stdin": "ips",
+     "flags_verified": true,
+     "verification": "flags present in --help output captured batch06 from laptop bin/ (-h, help.txt/lab)"
+    }
+   ],
+   "parse": {
+    "format": "lines",
+    "artifact": "reverse-dns.json",
+    "fields": [
+     "host"
+    ],
+    "parser": ""
+   },
+   "empty": {
+    "action": "skip",
+    "fallback": "",
+    "reason": "reverse DNS of 0 IPs is empty; needs the IP list from dns-records.json"
+   },
+   "notes": "Reads IPs on stdin; -d prints domains only (no PTR decoration)."
+  },
+  {
+   "name": "hakip2host",
+   "binary": "hakip2host",
+   "category": "recon",
+   "class": "web-pipeline",
+   "inputs": "IP list (from dns-records.json)",
+   "outputs": "hostnames.json",
+   "downstream": [
+    "httpx",
+    "subfinder"
+   ],
+   "bug_classes": [
+    "exposed-admin",
+    "subdomain-takeover"
+   ],
+   "purpose": "IP-to-hostname mapper (reverse DNS at scale); finds sibling hosts, feeds httpx.",
+   "invocations": [
+    {
+     "phase": "discover",
+     "variant": "default",
+     "argv": [
+      "-t",
+      "2"
+     ],
+     "stdin": "ips",
+     "flags_verified": true,
+     "verification": "flags present in --help output captured batch06 from laptop bin/ (-h, help.txt/lab)"
+    }
+   ],
+   "parse": {
+    "format": "lines",
+    "artifact": "hostnames.json",
+    "fields": [
+     "host"
+    ],
+    "parser": ""
+   },
+   "empty": {
+    "action": "skip",
+    "fallback": "",
+    "reason": "no IPs to map to hostnames; needs the IP list from dns-records.json"
+   },
+   "notes": "Reads IPs on stdin, prints hostnames; no flags needed."
+  },
+  {
+   "name": "jsluice",
+   "binary": "jsluice",
+   "category": "secrets",
+   "class": "web-pipeline",
+   "inputs": "staged JS files (scope-guarded fetch first; never remote URLs as args)",
+   "outputs": "secrets.json + endpoints.json",
+   "downstream": [
+    "shikari:validate",
+    "gf"
+   ],
+   "bug_classes": [
+    "secret-exposure",
+    "h16"
+   ],
+   "purpose": "Extracts secrets/endpoints from JS; primary JS secret hunter (needs 64-bit gcc build \u2014 see plan/60).",
+   "invocations": [
+    {
+     "phase": "hunt",
+     "variant": "default",
+     "argv": [
+      "urls",
+      "{input_file}"
+     ],
+     "stdin": "",
+     "flags_verified": true,
+     "verification": "flags present in --help output captured from bin/jsluice"
+    },
+    {
+     "phase": "hunt",
+     "variant": "secrets",
+     "argv": [
+      "secrets",
+      "{input_file}"
+     ],
+     "stdin": "",
+     "flags_verified": true,
+     "verification": "flags present in --help output captured from bin/jsluice"
+    }
+   ],
+   "parse": {
+    "format": "jsonl",
+    "artifact": "secrets.json + endpoints.json",
+    "fields": [
+     "url",
+     "secret"
+    ],
+    "parser": ""
+   },
+   "empty": {
+    "action": "fallback",
+    "fallback": "jsleak",
+    "reason": "jsluice extracted 0 URLs/secrets from the JS inventory"
+   },
+   "notes": "JS analysis; modes are subcommands (urls/secrets/tree/query/format); input is a JS file or URL; -j reads raw JS on stdin."
+  },
+  {
+   "name": "jsleak",
+   "binary": "jsleak",
+   "category": "secrets",
+   "class": "web-pipeline",
+   "inputs": "js-inventory.json",
+   "outputs": "secrets.json",
+   "downstream": [
+    "shikari:validate"
+   ],
+   "bug_classes": [
+    "secret-exposure"
+   ],
+   "purpose": "JS secret scanner (0xTeles shape: -pattern/-json, stdin URLs). DROP-AUTO: same-name project collision + patterns dep; manual only until identity+fixture pinned by hunter.",
+   "invocations": [
+    {
+     "phase": "hunt",
+     "variant": "default",
+     "argv": [
+      "-pattern",
+      "{wordlist}",
+      "-json",
+      "{output_file}",
+      "-timeout",
+      "10"
+     ],
+     "stdin": "urls",
+     "flags_verified": true,
+     "verification": "jsleak ----help captured 16 Dec (0xTeles shape): -json/-pattern/-timeout/-verbose, stdin URLs. No -l flag. DROP-AUTO until patterns dep + identity pinned."
+    }
+   ],
+   "parse": {
+    "format": "lines",
+    "artifact": "secrets.json",
+    "fields": [
+     "url",
+     "secret"
+    ],
+    "parser": ""
+   },
+   "empty": {
+    "action": "skip",
+    "fallback": "",
+    "reason": "jsleak DROP-AUTO: same-name collision + patterns dep; jsluice/gitleaks cover JS secrets"
+   },
+   "notes": "JS secret scanner; -l input list, -s summary. NOTE: the bundled binary is BROKEN in this VM (libpcre.so.3 missing), so flags are unverified and it must never be treated as a working stage."
+  },
+  {
+   "name": "jsubfinder",
+   "binary": "jsubfinder",
+   "category": "secrets",
+   "class": "web-pipeline",
+   "inputs": "js-inventory.json",
+   "outputs": "subdomains.txt + secrets.json",
+   "downstream": [
+    "dnsx",
+    "httpx",
+    "shikari:validate"
+   ],
+   "bug_classes": [
+    "secret-exposure",
+    "h16"
+   ],
+   "purpose": "JS secrets + hidden endpoints; feeds both secrets and endpoint inventory.",
+   "invocations": [
+    {
+     "phase": "hunt",
+     "variant": "default",
+     "argv": [
+      "search",
+      "-f",
+      "{input_file}",
+      "-o",
+      "{output_file}"
+     ],
+     "stdin": "",
+     "flags_verified": true,
+     "verification": "flags present in --help output captured from bin/jsubfinder"
+    }
+   ],
+   "parse": {
+    "format": "lines",
+    "artifact": "subdomains.txt + secrets.json",
+    "fields": [
+     "url",
+     "secret",
+     "subdomain"
+    ],
+    "parser": ""
+   },
+   "empty": {
+    "action": "fallback",
+    "fallback": "jsluice",
+    "reason": "jsubfinder found 0 subdomains/secrets"
+   },
+   "notes": "search subcommand; -o = subdomains (primary, scope-filtered, feeds dnsx/httpx), -s = secrets file (needs ~/.jsf_signatures.yaml dep). Install path ThreatUnkown spelling verbatim."
+  },
+  {
+   "name": "secretz",
+   "binary": "secretz",
+   "category": "secrets",
+   "class": "web-pipeline",
+   "inputs": "Travis CI org name + API key (Vault, manual)",
+   "outputs": "fetched CI logs (offline gitleaks scan)",
+   "downstream": [
+    "gitleaks"
+   ],
+   "bug_classes": [
+    "secret-exposure"
+   ],
+   "purpose": "Travis CI org/build/log fetcher (secretz -t <org>, Travis API key in Vault). NOT a JS secret scanner; manual credential-channel only, never auto-hunt. Fetched logs go through gitleaks dir offline.",
+   "invocations": [
+    {
+     "phase": "hunt",
+     "variant": "default",
+     "argv": [
+      "-t",
+      "{target}",
+      "-c",
+      "3",
+      "-delay",
+      "900"
+     ],
+     "stdin": "",
+     "flags_verified": true,
+     "verification": "secretz ----help captured 16 Dec: -t <organization> Travis CI fetcher, -c workers, -delay ms+jitter, -setkey Travis API key. No -f flag exists; not a JS scanner."
+    }
+   ],
+   "parse": {
+    "format": "lines",
+    "artifact": "fetched CI logs (offline gitleaks scan)",
+    "fields": [
+     "repo",
+     "rule",
+     "sha256"
+    ],
+    "parser": ""
+   },
+   "empty": {
+    "action": "skip",
+    "fallback": "",
+    "reason": "secretz is manual credential-channel only (Travis org + API key); never auto-hunt"
+   },
+   "notes": "MANUAL:credential-channel. Output is fetched CI logs on disk; scan them offline with gitleaks dir. API key via Vault, never argv in logs."
+  },
+  {
+   "name": "trufflehog",
+   "binary": "trufflehog",
+   "category": "secrets",
+   "class": "web-pipeline",
+   "inputs": "js-inventory.json / repo / live-hosts.txt",
+   "outputs": "secrets.json",
+   "downstream": [
+    "shikari:validate",
+    "gitleaks"
+   ],
+   "bug_classes": [
+    "secret-exposure"
+   ],
+   "purpose": "Secret scanner over staged files; --no-verification PERMANENT, hits unverified, Raw hashed.",
+   "invocations": [
+    {
+     "phase": "hunt",
+     "variant": "default",
+     "argv": [
+      "filesystem",
+      "--json",
+      "--no-verification",
+      "--no-update",
+      "--concurrency=2",
+      "{input_file}"
+     ],
+     "stdin": "",
+     "flags_verified": true,
+     "verification": "flags present in --help output captured from bin/trufflehog"
+    }
+   ],
+   "parse": {
+    "format": "jsonl",
+    "artifact": "secrets.json",
+    "fields": [
+     "detector",
+     "secret",
+     "verified"
+    ],
+    "parser": ""
+   },
+   "empty": {
+    "action": "fallback",
+    "fallback": "gitleaks",
+    "reason": "trufflehog found 0 secrets"
+   },
+   "notes": "--no-verification PERMANENT; verify variant removed batch10 (never test a found secret). Raw hashed."
+  },
+  {
+   "name": "interactsh-client",
+   "binary": "interactsh-client",
+   "category": "ssrf",
+   "class": "web-pipeline",
+   "inputs": "candidate payload (ssrf/xss)",
+   "outputs": "callback-evidence.json",
+   "downstream": [
+    "shikari:validate"
+   ],
+   "bug_classes": [
+    "ssrf",
+    "h16"
+   ],
+   "purpose": "Out-of-band interaction client; proves blind SSRF/XSS by receiving the callback. Evidence, not a scanner.",
+   "invocations": [
+    {
+     "phase": "validate",
+     "variant": "default",
+     "argv": [
+      "-s",
+      "{host}",
+      "-n",
+      "1",
+      "-json",
+      "-o",
+      "{output_file}",
+      "-pi",
+      "5",
+      "-duc",
+      "-auth=false"
+     ],
+     "stdin": "",
+     "flags_verified": true,
+     "verification": "batch11 live --help/lab 16 Dec 2026 (sslyze: Kali docs, not installed); see batch11-report.md"
+    }
+   ],
+   "parse": {
+    "format": "jsonl",
+    "artifact": "callback-evidence.json",
+    "fields": [
+     "interaction",
+     "protocol",
+     "raw"
+    ],
+    "parser": ""
+   },
+   "empty": {
+    "action": "skip",
+    "fallback": "",
+    "reason": "no OAST callbacks observed in the poll window; a missing callback is evidence AGAINST the candidate, not a missing tool"
+   },
+   "notes": "Out-of-band interaction client; validate-phase only; -n payload count, -json machine output, -o writes interactions; needs network access to the interactsh server."
+  },
+  {
+   "name": "urlfinder",
+   "binary": "urlfinder",
+   "category": "crawling",
+   "class": "web-pipeline",
+   "inputs": "target domain",
+   "outputs": "urls.txt",
+   "downstream": [
+    "uro",
+    "gf",
+    "arjun"
+   ],
+   "bug_classes": [
+    "h02",
+    "h05",
+    "h06",
+    "h16"
+   ],
+   "purpose": "Passive URL finder (Wayback/CommonCrawl); archived-endpoint source.",
+   "invocations": [
+    {
+     "phase": "discover",
+     "variant": "default",
+     "argv": [
+      "-d",
+      "{target}",
+      "-silent",
+      "-duc",
+      "-rl",
+      "5",
+      "-timeout",
+      "15",
+      "-max-time",
+      "2",
+      "-fs",
+      "fqdn",
+      "-s",
+      "alienvault,commoncrawl,waybackarchive"
+     ],
+     "stdin": "",
+     "flags_verified": true,
+     "verification": "flags present in --help output captured from bin/urlfinder"
+    }
+   ],
+   "parse": {
+    "format": "lines",
+    "artifact": "urls.txt",
+    "fields": [
+     "url"
+    ],
+    "parser": ""
+   },
+   "empty": {
+    "action": "skip",
+    "fallback": "",
+    "reason": "urlfinder is the last archive-URL source; gau and waybackurls already tried"
+   },
+   "notes": "batch09: -fs fqdn (vendor rdn widens to sibling subdomains); keyless sources only; cap 10 base hosts named when truncated."
+  },
+  {
+   "name": "cloudlist",
+   "binary": "cloudlist",
+   "category": "cloud",
+   "class": "web-pipeline",
+   "inputs": "target domain",
+   "outputs": "cloud-assets.json",
+   "downstream": [
+    "s3scanner",
+    "cloud-enum"
+   ],
+   "bug_classes": [
+    "secret-exposure",
+    "exposed-storage"
+   ],
+   "purpose": "Cloud-asset enumerator (multi-cloud); finds S3/GCP/Azure assets tied to the target.",
+   "invocations": [
+    {
+     "phase": "discover",
+     "variant": "default",
+     "argv": [
+      "-silent",
+      "-json",
+      "-ep",
+      "-duc",
+      "-o",
+      "{output_file}"
+     ],
+     "stdin": "",
+     "flags_verified": true,
+     "verification": "batch11 live --help/lab 16 Dec 2026 (sslyze: Kali docs, not installed); see batch11-report.md"
+    }
+   ],
+   "parse": {
+    "format": "jsonl",
+    "artifact": "cloud-assets.json",
+    "fields": [
+     "host",
+     "provider",
+     "service"
+    ],
+    "parser": ""
+   },
+   "empty": {
+    "action": "fallback",
+    "fallback": "cloud-enum",
+    "reason": "cloudlist listed 0 cloud assets (or no provider credentials configured)"
+   },
+   "notes": "Cloud asset lister; needs provider credentials/config; -silent -json machine output; lists the provider's own assets, never brute-forces."
+  },
+  {
+   "name": "webanalyze",
+   "binary": "webanalyze",
+   "category": "web",
+   "class": "web-pipeline",
+   "inputs": "live-hosts.txt",
+   "outputs": "fingerprint.json (tech stack)",
+   "downstream": [
+    "wpscan",
+    "nuclei",
+    "shikari:correlate"
+   ],
+   "bug_classes": [
+    "h02",
+    "h05",
+    "h06",
+    "known-cve"
+   ],
+   "purpose": "Tech fingerprint (technologies.json dependency; missing file = BLOCKED named skip, never 0 tech; -search=false stops scope widening)",
+   "invocations": [
+    {
+     "phase": "discover",
+     "variant": "default",
+     "argv": [
+      "-host",
+      "{base_url}",
+      "-silent",
+      "-output",
+      "json",
+      "-search=false",
+      "-worker",
+      "1",
+      "-crawl",
+      "0"
+     ],
+     "stdin": "",
+     "flags_verified": true,
+     "verification": "flags present in --help output captured from bin/webanalyze"
+    }
+   ],
+   "parse": {
+    "format": "lines",
+    "artifact": "fingerprint.json (tech stack)",
+    "fields": [
+     "tech"
+    ],
+    "parser": ""
+   },
+   "empty": {
+    "action": "fallback",
+    "fallback": "whatweb",
+    "reason": "webanalyze detected 0 technologies"
+   },
+   "notes": "Tech-stack fingerprinter; -host target URL; -silent prints matches only.",
+   "variants": [
+    {
+     "name": "default",
+     "argv": [
+      "-host",
+      "{base_url}",
+      "-silent",
+      "-output",
+      "json",
+      "-search=false",
+      "-worker",
+      "1",
+      "-crawl",
+      "0",
+      "-apps",
+      "{apps_file}"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "wpprobe",
+   "binary": "wpprobe",
+   "category": "web",
+   "class": "web-pipeline",
+   "inputs": "live-hosts.txt + fingerprint.json (WordPress)",
+   "outputs": "wp-findings.json",
+   "downstream": [
+    "wpscan",
+    "nuclei"
+   ],
+   "bug_classes": [
+    "h02",
+    "h05",
+    "h06",
+    "known-cve"
+   ],
+   "purpose": "WordPress plugin vuln scan (WP-signal + vulnerability DB required; missing DB = BLOCKED, scan without DB is false-clean; vendor rate 50/threads 10 pinned 5/2)",
+   "invocations": [
+    {
+     "phase": "hunt",
+     "variant": "default",
+     "argv": [
+      "scan",
+      "-f",
+      "{input_file}",
+      "-o",
+      "{output_file}",
+      "-m",
+      "stealthy"
+     ],
+     "stdin": "",
+     "flags_verified": true,
+     "verification": "flags present in --help output captured from bin/wpprobe"
+    }
+   ],
+   "parse": {
+    "format": "json",
+    "artifact": "wp-findings.json",
+    "fields": [
+     "plugin",
+     "cve"
+    ],
+    "parser": ""
+   },
+   "empty": {
+    "action": "skip",
+    "fallback": "",
+    "reason": "WordPress scanning exhausted; wpscan already tried or missing"
+   },
+   "notes": "WordPress plugin scanner; scan subcommand; -f URL list, -m stealthy (default) keeps request volume low; needs its vuln DB (wpprobe update-db).",
+   "variants": [
+    {
+     "name": "default",
+     "argv": [
+      "scan",
+      "-f",
+      "{input_file}",
+      "--mode",
+      "stealthy",
+      "--rate-limit",
+      "5",
+      "-t",
+      "2",
+      "-o",
+      "{output_file}"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "shortscan",
+   "binary": "shortscan",
+   "category": "web",
+   "class": "web-pipeline",
+   "inputs": "live-hosts.txt",
+   "outputs": "IIS short-filename verdict",
+   "downstream": [
+    "shikari:correlate"
+   ],
+   "bug_classes": [
+    "info-disclosure"
+   ],
+   "purpose": "IIS 8.3 short-filename enumeration (IIS-signal only; ~258 method probes incl TRACE/DEBUG even --isvuln, concurrency 2)",
+   "invocations": [
+    {
+     "phase": "discover",
+     "variant": "default",
+     "argv": [
+      "--output",
+      "json",
+      "{base_url}"
+     ],
+     "stdin": "",
+     "flags_verified": true,
+     "verification": "flags present in --help output captured from bin/shortscan"
+    }
+   ],
+   "parse": {
+    "format": "json",
+    "artifact": "IIS short-filename verdict",
+    "fields": [
+     "vulnerable",
+     "path"
+    ],
+    "parser": ""
+   },
+   "empty": {
+    "action": "skip",
+    "fallback": "",
+    "reason": "no short-filename (8.3) behaviour detected; IIS-only technique"
+   },
+   "notes": "IIS short-filename enumerator; positional URL(s); --output json for machine output; --norecurse bounds the probe.",
+   "variants": [
+    {
+     "name": "default",
+     "argv": [
+      "--output",
+      "json",
+      "--norecurse",
+      "--isvuln",
+      "--concurrency",
+      "2",
+      "--timeout",
+      "5",
+      "{base_url}"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "favirecon",
+   "binary": "favirecon",
+   "category": "recon",
+   "class": "web-pipeline",
+   "inputs": "live-hosts.txt",
+   "outputs": "fingerprint.json (favicon hash)",
+   "downstream": [
+    "shodan",
+    "censys"
+   ],
+   "bug_classes": [
+    "known-cve",
+    "info-disclosure"
+   ],
+   "purpose": "Favicon-hash fingerprinter; identifies tech (and known CVEs) from a favicon hash.",
+   "invocations": [
+    {
+     "phase": "discover",
+     "variant": "default",
+     "argv": [
+      "-u",
+      "{base_url}",
+      "-silent",
+      "-json"
+     ],
+     "stdin": "",
+     "flags_verified": true,
+     "verification": "flags present in --help output captured from bin/favirecon"
+    }
+   ],
+   "parse": {
+    "format": "jsonl",
+    "artifact": "fingerprint.json (favicon hash)",
+    "fields": [
+     "host",
+     "favicon_hash",
+     "tech"
+    ],
+    "parser": ""
+   },
+   "empty": {
+    "action": "skip",
+    "fallback": "",
+    "reason": "no favicon hash matched a known technology; fingerprint proceeds from headers instead"
+   },
+   "notes": "Favicon-hash fingerprinter; -u URL or -l list; -json machine output; -s silent.",
+   "variants": [
+    {
+     "name": "default",
+     "argv": [
+      "-u",
+      "{base_url}",
+      "-json",
+      "-v",
+      "-c",
+      "2",
+      "-rl",
+      "5",
+      "-t",
+      "5"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "cdnstrip",
+   "binary": "cdnstrip",
+   "category": "recon",
+   "class": "web-pipeline",
+   "inputs": "public IPs of in-scope hosts (dnsx)",
+   "outputs": "origin IPs (context only)",
+   "downstream": [
+    "shikari:correlate"
+   ],
+   "bug_classes": [
+    "exposed-service"
+   ],
+   "purpose": "CDN range check on public IPs of in-scope hosts (stdin IPs, -c 2); non-CDN origin IPs are context only, never probed",
+   "invocations": [
+    {
+     "phase": "discover",
+     "variant": "default",
+     "argv": [
+      "-n",
+      "{output_file}"
+     ],
+     "stdin": "hosts",
+     "flags_verified": true,
+     "verification": "flags present in --help output captured from bin/cdnstrip"
+    }
+   ],
+   "parse": {
+    "format": "lines",
+    "artifact": "origin IPs (context only)",
+    "fields": [
+     "ip"
+    ],
+    "parser": ""
+   },
+   "empty": {
+    "action": "skip",
+    "fallback": "",
+    "reason": "cdnstrip found 0 non-CDN IPs; origin discovery ends here"
+   },
+   "notes": "Reads hosts/IPs on stdin; -n writes non-CDN IPs to a file, -cdn writes CDN IPs; -v adds the CDN vendor.",
+   "variants": [
+    {
+     "name": "default",
+     "argv": [
+      "-c",
+      "2",
+      "-n",
+      "{output_file}"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "s3enum",
+   "binary": "s3enum",
+   "category": "cloud",
+   "class": "web-pipeline",
+   "inputs": "target domain / bucket wordlist",
+   "outputs": "s3-candidates.json",
+   "downstream": [
+    "s3scanner",
+    "shikari:validate"
+   ],
+   "bug_classes": [
+    "exposed-storage"
+   ],
+   "purpose": "S3 bucket enumerator; produces bucket names to test for public read (cf. Bybit Report F pattern).",
+   "invocations": [
+    {
+     "phase": "discover",
+     "variant": "default",
+     "argv": [
+      "-wordlist",
+      "{wordlist}",
+      "-suffixlist",
+      "{input_file}",
+      "-nameserver",
+      "1.1.1.1",
+      "-workers",
+      "5",
+      "{target}"
+     ],
+     "stdin": "",
+     "flags_verified": true,
+     "verification": "flags present in --help output captured from bin/s3enum"
+    }
+   ],
+   "parse": {
+    "format": "lines",
+    "artifact": "s3-candidates.json",
+    "fields": [
+     "bucket"
+    ],
+    "parser": ""
+   },
+   "empty": {
+    "action": "fallback",
+    "fallback": "s3scanner",
+    "reason": "s3enum found 0 candidate buckets"
+   },
+   "notes": "DNS existence only, not public-read; empty suffixlist file required by installed build; resolver errors can hide behind 0 found."
+  },
+  {
+   "name": "s3scanner",
+   "binary": "s3scanner",
+   "category": "cloud",
+   "class": "web-pipeline",
+   "inputs": "s3-candidates.json",
+   "outputs": "candidates.json (s3 public-read)",
+   "downstream": [
+    "shikari:validate"
+   ],
+   "bug_classes": [
+    "exposed-storage"
+   ],
+   "purpose": "Tests S3 buckets for public read/write; the hunter for the s3enum output.",
+   "invocations": [
+    {
+     "phase": "hunt",
+     "variant": "default",
+     "argv": [
+      "-bucket-file",
+      "{input_file}",
+      "-json",
+      "-threads",
+      "2"
+     ],
+     "stdin": "",
+     "flags_verified": true,
+     "verification": "batch11 live --help/lab 16 Dec 2026 (sslyze: Kali docs, not installed); see batch11-report.md"
+    }
+   ],
+   "parse": {
+    "format": "jsonl",
+    "artifact": "candidates.json (s3 public-read)",
+    "fields": [
+     "bucket",
+     "public"
+    ],
+    "parser": ""
+   },
+   "empty": {
+    "action": "skip",
+    "fallback": "",
+    "reason": "no public buckets in the candidate list; nothing to validate"
+   },
+   "notes": "S3 bucket checker; -bucket-file is the candidate list, -bucket a single bucket; -json machine output; -enumerate lists objects (slow, not in the pipeline form). Lane F1: -json is log format; parser drops level/msg log lines, only bucket result rows become candidates."
+  },
+  {
+   "name": "wafme0w",
+   "binary": "wafme0w",
+   "category": "web",
+   "class": "web-pipeline",
+   "inputs": "live-hosts.txt",
+   "outputs": "fingerprint.json (waf)",
+   "downstream": [
+    "nuclei",
+    "dalfox",
+    "ffuf"
+   ],
+   "bug_classes": [
+    "h02",
+    "h05",
+    "h06"
+   ],
+   "purpose": "WAF fingerprint, baseline mode (1 normal request; vendor default is active XSS/XXE/LFI/SQLi/CMDi probing, rate off)",
+   "invocations": [
+    {
+     "phase": "discover",
+     "variant": "default",
+     "argv": [
+      "-t",
+      "{base_url}",
+      "-O",
+      "{output_file}"
+     ],
+     "stdin": "",
+     "flags_verified": true,
+     "verification": "flags present in --help output captured from bin/wafme0w"
+    }
+   ],
+   "parse": {
+    "format": "json",
+    "artifact": "fingerprint.json (waf)",
+    "fields": [
+     "waf"
+    ],
+    "parser": ""
+   },
+   "empty": {
+    "action": "skip",
+    "fallback": "",
+    "reason": "no WAF fingerprinted; scanners proceed without WAF tuning"
+   },
+   "notes": "WAF fingerprinter; -t target URL, -I input file, -O output report (JSON/JSONL/CSV/TXT by extension); --evidence classifies saved captures with zero network access.",
+   "variants": [
+    {
+     "name": "default",
+     "argv": [
+      "-t",
+      "{base_url}",
+      "-O",
+      "{output_file}",
+      "--baseline",
+      "-c",
+      "1",
+      "--rate",
+      "5",
+      "--per-origin-rate",
+      "5",
+      "--max-requests",
+      "5",
+      "--no-colors"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "nosqli",
+   "binary": "nosqli",
+   "category": "sqli",
+   "class": "web-pipeline",
+   "inputs": "endpoints.txt (params.json)",
+   "outputs": "candidates.json (nosql)",
+   "downstream": [
+    "shikari:validate"
+   ],
+   "bug_classes": [
+    "nosql-injection"
+   ],
+   "purpose": "NoSQL injection scanner; hunter for Mongo-style params.",
+   "invocations": [
+    {
+     "phase": "hunt",
+     "variant": "default",
+     "argv": [
+      "scan",
+      "-t",
+      "{url}"
+     ],
+     "stdin": "",
+     "flags_verified": true,
+     "verification": "flags present in --help output captured from bin/nosqli"
+    }
+   ],
+   "parse": {
+    "format": "lines",
+    "artifact": "candidates.json (nosql)",
+    "fields": [
+     "url",
+     "finding"
+    ],
+    "parser": ""
+   },
+   "empty": {
+    "action": "fallback",
+    "fallback": "sqlmap",
+    "reason": "nosqli found 0 injection vectors"
+   },
+   "notes": "batch09: confirmer only on existing inj_nosql candidates; no rate flag (~160-req burst measured), cap 1/hunt approve-gated; get-parameter shape is FP-prone weak signal, never confirmation."
+  },
+  {
+   "name": "afrog",
+   "binary": "afrog",
+   "category": "web",
+   "class": "web-pipeline",
+   "inputs": "live-hosts.txt + endpoints.txt",
+   "outputs": "candidates.json",
+   "downstream": [
+    "shikari:validate"
+   ],
+   "bug_classes": [
+    "h02",
+    "h05",
+    "h06",
+    "known-cve"
+   ],
+   "purpose": "Fast vulnerability scanner; alternate hunter to nuclei.",
+   "invocations": [
+    {
+     "phase": "hunt",
+     "variant": "default",
+     "argv": [
+      "-t",
+      "{base_url}",
+      "-json",
+      "{output_file}",
+      "-rl",
+      "5",
+      "-rlt",
+      "5",
+      "-c",
+      "2",
+      "-duc",
+      "-doh",
+      "-no-save-db",
+      "-timeout",
+      "10",
+      "-retries",
+      "0",
+      "-brute-max-requests",
+      "0",
+      "-w-assets=0",
+      "-w-favicon=false",
+      "-nc",
+      "-silent"
+     ],
+     "stdin": "",
+     "flags_verified": true,
+     "verification": "phase374 verified afrog 3.5.12 --help: -t -json -rl -rlt -c; payload-gated in runner"
+    }
+   ],
+   "parse": {
+    "format": "json",
+    "artifact": "candidates.json",
+    "fields": [
+     "template_id",
+     "host",
+     "severity"
+    ],
+    "parser": ""
+   },
+   "empty": {
+    "action": "skip",
+    "fallback": "",
+    "reason": "afrog matched 0 PoCs and is the last template scanner in the chain"
+   },
+   "notes": "PoC scanner (nuclei-compatible templates); -t target, -json-stream NDJSON to stdout, -o HTML report."
+  },
+  {
+   "name": "nmap",
+   "binary": "nmap",
+   "category": "ports",
+   "class": "web-pipeline",
+   "inputs": "live-hosts.txt",
+   "outputs": "ports.json",
+   "downstream": [
+    "shikari:fingerprint",
+    "shikari:hunters"
+   ],
+   "bug_classes": [
+    "exposed-admin",
+    "exposed-service"
+   ],
+   "purpose": "Port/service fingerprinting; fallback when naabu yields 0. The only other real port source.",
+   "invocations": [
+    {
+     "phase": "discover",
+     "variant": "default",
+     "argv": [
+      "-Pn",
+      "-sV",
+      "-oX",
+      "-",
+      "--top-ports",
+      "20",
+      "--max-rate",
+      "5",
+      "{target}"
+     ],
+     "stdin": "",
+     "flags_verified": false,
+     "verification": "unverified: <not installed>; safe minimal invocation used"
+    }
+   ],
+   "parse": {
+    "format": "xml",
+    "artifact": "ports.json",
+    "fields": [
+     "host",
+     "port",
+     "service",
+     "product",
+     "version",
+     "cpe"
+    ],
+    "parser": "discovery.ParseNmapXML"
+   },
+   "empty": {
+    "action": "skip",
+    "fallback": "",
+    "reason": "port scanning exhausted; VM caveat applies (plan/29)"
+   },
+   "notes": "Native Windows nmap + WSL apt both valid lanes; -oX XML is the contract (service/product/version/CPE), grepable label was wrong. Run only on naabu-open ports, --max-rate derived from limiter."
+  },
+  {
+   "name": "sqlmap",
+   "binary": "sqlmap",
+   "category": "sqli",
+   "class": "web-pipeline",
+   "inputs": "endpoints.txt (params.json)",
+   "outputs": "candidates.json (sqli)",
+   "downstream": [
+    "shikari:validate"
+   ],
+   "bug_classes": [
+    "sqli"
+   ],
+   "purpose": "SQL injection exploitation tool; used here ONLY as a detector with --safe-style flags, and its output must pass validate \u2014 never auto-exploits, never dumps.",
+   "invocations": [
+    {
+     "phase": "hunt",
+     "variant": "default",
+     "argv": [
+      "-u",
+      "{url}",
+      "--batch",
+      "--flush-session",
+      "--technique=BEUTQ",
+      "--level=1",
+      "--risk=1",
+      "--threads=1",
+      "--delay=0.2"
+     ],
+     "stdin": "",
+     "flags_verified": true,
+     "verification": "live loopback lab 16 Dec (installed sqlmap 1.10.11#pip / ghauri 1.4.3): boolean+UNION on vuln endpoint, honest negative on parameterized control; --help flags captured 16 Dec"
+    },
+    {
+     "phase": "validate",
+     "variant": "single",
+     "argv": [
+      "-u",
+      "{url}",
+      "--batch",
+      "--flush-session",
+      "--technique=BEUTQ",
+      "--level=1",
+      "--risk=1",
+      "--threads=1",
+      "--delay=0.2"
+     ],
+     "stdin": "",
+     "flags_verified": true,
+     "verification": "live loopback lab 16 Dec (installed sqlmap 1.10.11#pip / ghauri 1.4.3): boolean+UNION on vuln endpoint, honest negative on parameterized control; --help flags captured 16 Dec"
+    }
+   ],
+   "parse": {
+    "format": "lines",
+    "artifact": "candidates.json (sqli)",
+    "fields": [
+     "param",
+     "technique"
+    ],
+    "parser": "sqli-technique-lines"
+   },
+   "empty": {
+    "action": "fallback",
+    "fallback": "ghauri",
+    "reason": "sqlmap found 0 injectable parameters"
+   },
+   "notes": "Installed (pip launcher); DETECTION ONLY: technique BEUTQ excludes S stacked queries (write-capable, filesystem/OS access path), level/risk pinned 1/1 in argv (notes previously claimed pins argv lacked), --delay 0.2s = 5 req/s budget, no --dump/--os-shell/--file-read ever in confirmer; exploit ops are separate --approve gates."
+  },
+  {
+   "name": "nikto",
+   "binary": "nikto",
+   "category": "web",
+   "class": "web-pipeline",
+   "inputs": "live-hosts.txt",
+   "outputs": "candidates.json (misconfig)",
+   "downstream": [
+    "shikari:validate",
+    "nuclei"
+   ],
+   "bug_classes": [
+    "h02",
+    "h05",
+    "info-disclosure",
+    "known-cve"
+   ],
+   "purpose": "Web-server misconfiguration scanner; old but useful for headers/server issues.",
+   "invocations": [
+    {
+     "phase": "hunt",
+     "variant": "default",
+     "argv": [
+      "-h",
+      "{base_url}",
+      "-Format",
+      "json",
+      "-o",
+      "{output_file}",
+      "-Pause",
+      "0.2",
+      "-ask",
+      "no",
+      "-nointeractive",
+      "-Tuning",
+      "123bde"
+     ],
+     "stdin": "",
+     "flags_verified": false,
+     "verification": "unverified: nikto 2.1.5 -Help captured on VM 23 Dec 2026 does NOT match exact argv: -Format values csv/htm/msf/nbe/txt/xml (no json), -Tuning letters a/b/c/x only (argv 123bde), target -host+ (-h not listed); NOT flipped, newer-build --help proof needed (tools/testdata/help_next6.txt)"
+    }
+   ],
+   "parse": {
+    "format": "json",
+    "artifact": "candidates.json (misconfig)",
+    "fields": [
+     "id",
+     "method",
+     "url",
+     "msg"
+    ],
+    "parser": "nikto-json"
+   },
+   "empty": {
+    "action": "fallback",
+    "fallback": "nuclei",
+    "reason": "nikto reported 0 findings"
+   },
+   "notes": "NOT INSTALLED (apt-only) \u2014 payload-gated (--payloads --approve payloads), max 2 in-scope bases, -Pause 0.2 = 5 req/s, tuning pinned 123bde (injection/upload/DoS/cmd-exec/SQLi/auth-bypass categories excluded). Candidates are Low hints."
+  },
+  {
+   "name": "wpscan",
+   "binary": "wpscan",
+   "category": "web",
+   "class": "web-pipeline",
+   "inputs": "live-hosts.txt + fingerprint.json (WordPress)",
+   "outputs": "candidates.json (wp)",
+   "downstream": [
+    "shikari:validate",
+    "nuclei"
+   ],
+   "bug_classes": [
+    "h02",
+    "h05",
+    "h06",
+    "known-cve"
+   ],
+   "purpose": "WordPress vulnerability scanner; runs only on WordPress fingerprint, with version + plugin enumeration.",
+   "invocations": [
+    {
+     "phase": "hunt",
+     "variant": "default",
+     "argv": [
+      "--url",
+      "{base_url}",
+      "--enumerate",
+      "vp,vt",
+      "--format",
+      "json",
+      "--output",
+      "{output_file}",
+      "--no-update",
+      "--throttle",
+      "200",
+      "--max-threads",
+      "1"
+     ],
+     "stdin": "",
+     "flags_verified": false,
+     "verification": "unverified: documented upstream (Kali 4.2.1: --throttle MILLISECONDS + forces 1 thread, --max-threads default 5); not installed in WSL 16 Dec; runner enum is token-aware vp,vt with token / p,t without"
+    }
+   ],
+   "parse": {
+    "format": "json",
+    "artifact": "candidates.json (wp)",
+    "fields": [
+     "component",
+     "title",
+     "fixed_in",
+     "cve"
+    ],
+    "parser": "wpscan-json"
+   },
+   "empty": {
+    "action": "fallback",
+    "fallback": "wpprobe",
+    "reason": "wpscan reported 0 WordPress findings"
+   },
+   "notes": "NOT INSTALLED in WSL (apt-only) 16 Dec; WordPress-fingerprint signal only, 1 base; --throttle 200ms = 5 req/s (contract previously substituted budget 5 as 5ms = 200 req/s); token via env only, never argv; no token = p,t degraded enum and empty vuln section is NOT an all-clear."
+  },
+  {
+   "name": "whatweb",
+   "binary": "whatweb",
+   "category": "web",
+   "class": "web-pipeline",
+   "inputs": "live-hosts.txt",
+   "outputs": "fingerprint.json (tech stack)",
+   "downstream": [
+    "webanalyze",
+    "wpscan",
+    "nuclei"
+   ],
+   "bug_classes": [
+    "known-cve"
+   ],
+   "purpose": "Web technology identifier; fingerprint corroboration for webanalyze.",
+   "invocations": [
+    {
+     "phase": "discover",
+     "variant": "default",
+     "argv": [
+      "-a=1",
+      "-t",
+      "1",
+      "--log-json={output_file}",
+      "--quiet",
+      "--no-errors",
+      "{base_url}"
+     ],
+     "stdin": "",
+     "flags_verified": true,
+     "verification": "verified: whatweb 0.5.5 --help captured on VM 23 Dec 2026: --aggression, -a=LEVEL, --max-threads, -t threads, --log-json=FILE, --quiet, --no-errors, positional target; exact argv shape match (tools/testdata/help_next6.txt)"
+    }
+   ],
+   "parse": {
+    "format": "json",
+    "artifact": "fingerprint.json (tech stack)",
+    "fields": [
+     "tech",
+     "host"
+    ],
+    "parser": "whatweb-json"
+   },
+   "empty": {
+    "action": "fallback",
+    "fallback": "shikari:httpx-tech-detect",
+    "reason": "whatweb detected 0 technologies"
+   },
+   "notes": "NOT INSTALLED in WSL (apt-only) 16 Dec; -a=1 only (a=3/4 never passed), -t 1 caps vendor 25 threads, --log-json is the parse source (brief log is not parsed), Email plugin dropped (personal data)."
+  },
+  {
+   "name": "wfuzz",
+   "binary": "wfuzz",
+   "category": "fuzzing",
+   "class": "web-pipeline",
+   "inputs": "live-hosts.txt + wordlist",
+   "outputs": "endpoints.txt (found paths)",
+   "downstream": [
+    "gf",
+    "nuclei"
+   ],
+   "bug_classes": [
+    "h02",
+    "h05",
+    "h06"
+   ],
+   "purpose": "Web fuzzer (paths/params/headers); same family as ffuf.",
+   "invocations": [
+    {
+     "phase": "hunt",
+     "variant": "default",
+     "argv": [
+      "-z",
+      "file,{wordlist}",
+      "{base_url}/FUZZ"
+     ],
+     "stdin": "",
+     "flags_verified": true,
+     "verification": "verified: wfuzz 3.1.0 --help captured on VM 23 Dec 2026: Usage wfuzz [options] -z payload,params <url>, -z name[,parameter], -w alias for -z file,wordlist, FUZZ keyword; exact argv shape match (tools/testdata/help_next6.txt)"
+    }
+   ],
+   "parse": {
+    "format": "lines",
+    "artifact": "endpoints.txt (found paths)",
+    "fields": [
+     "path",
+     "status_code"
+    ],
+    "parser": ""
+   },
+   "empty": {
+    "action": "skip",
+    "fallback": "",
+    "reason": "wfuzz superseded by ffuf/feroxbuster/gobuster; manual only, never auto-run"
+   },
+   "notes": "NOT INSTALLED in bin/ (apt-only) \u2014 flags unverified; -z file,wordlist payload, --hc hides 404s."
+  },
+  {
+   "name": "feroxbuster",
+   "binary": "feroxbuster",
+   "category": "fuzzing",
+   "class": "web-pipeline",
+   "inputs": "live-hosts.txt + wordlist",
+   "outputs": "endpoints.txt (found paths)",
+   "downstream": [
+    "gf",
+    "nuclei"
+   ],
+   "bug_classes": [
+    "exposed-admin",
+    "info-disclosure"
+   ],
+   "purpose": "Recursive content discovery; same role as ffuf with recursion.",
+   "invocations": [
+    {
+     "phase": "hunt",
+     "variant": "default",
+     "argv": [
+      "-u",
+      "{base_url}",
+      "-w",
+      "{wordlist}",
+      "--json",
+      "-o",
+      "{output_file}",
+      "--silent",
+      "--no-state",
+      "-t",
+      "5",
+      "-L",
+      "1",
+      "-d",
+      "2",
+      "--rate-limit",
+      "5",
+      "--time-limit",
+      "120s",
+      "-s",
+      "200,204,301,302,307,308,401,403,405"
+     ],
+     "stdin": "",
+     "flags_verified": true,
+     "verification": "phase374 verified feroxbuster 2.14.0 --help on laptop bin/; runner RunFeroxbusterDiscover wired, payload-gated, -L 1 makes per-directory rate global"
+    }
+   ],
+   "parse": {
+    "format": "jsonl",
+    "artifact": "endpoints.txt (found paths)",
+    "fields": [
+     "url",
+     "status",
+     "content_length"
+    ],
+    "parser": "tools.ParseFeroxJSONL"
+   },
+   "empty": {
+    "action": "fallback",
+    "fallback": "gobuster",
+    "reason": "feroxbuster found 0 paths"
+   },
+   "notes": "Either lane (official Windows release + WSL apt). One host at a time under global limiter; 401/403 kept as signal."
+  },
+  {
+   "name": "joomscan",
+   "binary": "joomscan",
+   "category": "web",
+   "class": "web-pipeline",
+   "inputs": "live-hosts.txt + fingerprint.json (Joomla)",
+   "outputs": "candidates.json (joomla)",
+   "downstream": [
+    "shikari:validate"
+   ],
+   "bug_classes": [
+    "h02",
+    "h05",
+    "h06",
+    "known-cve"
+   ],
+   "purpose": "Joomla scanner; runs only on Joomla fingerprint.",
+   "invocations": [
+    {
+     "phase": "hunt",
+     "variant": "default",
+     "argv": [
+      "-u",
+      "{base_url}"
+     ],
+     "stdin": "",
+     "flags_verified": false,
+     "verification": "unverified: documented upstream (Kali 0.0.5: -u URL, -ec enumerate-components not passed, --timeout; [+] section / [++] finding lines); not installed in WSL 16 Dec"
+    }
+   ],
+   "parse": {
+    "format": "lines",
+    "artifact": "candidates.json (joomla)",
+    "fields": [
+     "finding"
+    ],
+    "parser": "joomscan-lines"
+   },
+   "empty": {
+    "action": "skip",
+    "fallback": "",
+    "reason": "joomscan found 0 Joomla findings; only runs when fingerprint says Joomla"
+   },
+   "notes": "NOT INSTALLED in WSL (apt-only) 16 Dec; Joomla-fingerprint signal only, payload-gated, 1 base, no delay flag exists (sequential perl, bounded by base cap + timeout); [++] lines are findings, [+] lines are section headers; writes reports/ under cwd."
+  },
+  {
+   "name": "theharvester",
+   "binary": "theharvester",
+   "category": "osint",
+   "class": "web-pipeline",
+   "inputs": "target domain",
+   "outputs": "subdomains.txt + emails.txt",
+   "downstream": [
+    "httpx",
+    "dnsx"
+   ],
+   "bug_classes": [
+    "subdomain-takeover",
+    "info-disclosure"
+   ],
+   "purpose": "crtsh-only passive subdomain source (batch05 host:ip JSON fixed); emails counted never stored.",
+   "invocations": [
+    {
+     "phase": "discover",
+     "variant": "default",
+     "argv": [
+      "-d",
+      "{target}",
+      "-b",
+      "crtsh",
+      "-l",
+      "500",
+      "-f",
+      "{output_base}"
+     ],
+     "stdin": "",
+     "flags_verified": false,
+     "verification": "unverified: <not installed>; argv matches runner + upstream docs (batch05)"
+    }
+   ],
+   "parse": {
+    "format": "json",
+    "artifact": "subdomains.txt + emails.txt",
+    "fields": [
+     "hosts",
+     "emails_count"
+    ],
+    "parser": "theharvester-json"
+   },
+   "empty": {
+    "action": "fallback",
+    "fallback": "subfinder",
+    "reason": "theHarvester returned 0 subdomains"
+   },
+   "notes": "NOT INSTALLED (apt/WSL, binary theHarvester) - crtsh ONLY (keyless passive, no target traffic), -l 500. JSON hosts are host:ip (suffix stripped); emails counted, never stored; OOS recorded only."
+  },
+  {
+   "name": "zaproxy",
+   "binary": "zaproxy",
+   "category": "proxy",
+   "class": "web-pipeline",
+   "inputs": "live-hosts.txt + endpoints.txt",
+   "outputs": "zap.json (context)",
+   "downstream": [
+    "shikari:validate"
+   ],
+   "bug_classes": [
+    "h02",
+    "h05",
+    "h06",
+    "h16",
+    "sqli"
+   ],
+   "purpose": "OWASP ZAP DAST scanner; automated web scanner, a legitimate hunter \u2014 but heavy, so opt-in, not in the default DAG.",
+   "invocations": [
+    {
+     "phase": "hunt",
+     "variant": "default",
+     "argv": [
+      "-cmd",
+      "-config",
+      "scanner.threadPerHost=1",
+      "-quickurl",
+      "{base_url}",
+      "-quickout",
+      "{output_file}"
+     ],
+     "stdin": "",
+     "flags_verified": false,
+     "verification": "unverified: <not installed>; argv matches runner + upstream docs (batch04)"
+    }
+   ],
+   "parse": {
+    "format": "xml",
+    "artifact": "zap.json (context)",
+    "fields": [
+     "name",
+     "riskdesc",
+     "instances.uri"
+    ],
+    "parser": "zap-report"
+   },
+   "empty": {
+    "action": "skip",
+    "fallback": "",
+    "reason": "ZAP quick scan reported 0 alerts; full active scan is out of scope for safe runs"
+   },
+   "notes": "NOT INSTALLED (apt-only) \u2014 opt-in only (--approve zap), ONE in-scope root, threadPerHost=1. -quickout format by extension (.xml traditional report). Alerts are Context for hunter triage, NO candidates. Quick mode has no context containment: OOS alert URLs dropped post-parse."
+  },
+  {
+   "name": "testssl",
+   "binary": "testssl",
+   "category": "crypto",
+   "class": "web-pipeline",
+   "inputs": "live-hosts.txt",
+   "outputs": "testssl.json (context)",
+   "downstream": [
+    "shikari:correlate",
+    "sslyze"
+   ],
+   "bug_classes": [
+    "h05",
+    "known-cve"
+   ],
+   "purpose": "TLS/SSL tester; detailed TLS findings feed fingerprint + correlation.",
+   "invocations": [
+    {
+     "phase": "discover",
+     "variant": "default",
+     "argv": [
+      "--jsonfile",
+      "{output_file}",
+      "--quiet",
+      "--warnings",
+      "batch",
+      "{base_url}"
+     ],
+     "stdin": "",
+     "flags_verified": true,
+     "verification": "verified: testssl 3.2rc3 --help captured on VM 23 Dec 2026: testssl [options] <URI>, --jsonfile <jsonfile>, --quiet, --warnings <batch|off>; exact argv shape match (tools/testdata/help_next6.txt)"
+    }
+   ],
+   "parse": {
+    "format": "json",
+    "artifact": "testssl.json (context)",
+    "fields": [
+     "id",
+     "severity",
+     "finding"
+    ],
+    "parser": "testssl-json"
+   },
+   "empty": {
+    "action": "fallback",
+    "fallback": "sslyze",
+    "reason": "testssl reported 0 TLS findings"
+   },
+   "notes": "NOT INSTALLED (apt-only, binary testssl/testssl.sh) \u2014 1 in-scope HTTPS host, --warnings batch (never prompt), non-zero exit still parses a written report. Hints only, NO candidates."
+  },
+  {
+   "name": "sslscan",
+   "binary": "sslscan",
+   "category": "crypto",
+   "class": "web-pipeline",
+   "inputs": "live-hosts.txt",
+   "outputs": "sslscan.json (context)",
+   "downstream": [
+    "testssl"
+   ],
+   "bug_classes": [
+    "h05",
+    "known-cve"
+   ],
+   "purpose": "SSL/TLS scanner; same role as testssl, lighter.",
+   "invocations": [
+    {
+     "phase": "discover",
+     "variant": "default",
+     "argv": [
+      "--xml={output_file}",
+      "--no-colour",
+      "--sleep=200",
+      "{host}"
+     ],
+     "stdin": "",
+     "flags_verified": true,
+     "verification": "verified: sslscan 2.1.2 --help captured on VM 23 Dec 2026: --xml=<file>, --no-colour, --sleep=<msec>, positional host; exact argv shape match (tools/testdata/help_next6.txt)"
+    }
+   ],
+   "parse": {
+    "format": "xml",
+    "artifact": "sslscan.json (context)",
+    "fields": [
+     "protocol",
+     "cipher",
+     "heartbleed"
+    ],
+    "parser": "sslscan-xml"
+   },
+   "empty": {
+    "action": "skip",
+    "fallback": "",
+    "reason": "TLS detail scanning exhausted; testssl and sslyze already tried"
+   },
+   "notes": "NOT INSTALLED (apt-only) \u2014 bare host[:port] NOT a URL, max 2 in-scope HTTPS hosts, --sleep=200ms = 5 conn/s. Hints only, NO candidates."
+  },
+  {
+   "name": "sslyze",
+   "binary": "sslyze",
+   "category": "crypto",
+   "class": "web-pipeline",
+   "inputs": "live-hosts.txt",
+   "outputs": "fingerprint.json (tls detail)",
+   "downstream": [
+    "testssl"
+   ],
+   "bug_classes": [
+    "h05",
+    "known-cve"
+   ],
+   "purpose": "TLS configuration analyser; same role as testssl.",
+   "invocations": [
+    {
+     "phase": "discover",
+     "variant": "default",
+     "argv": [
+      "--quiet",
+      "--json_out",
+      "{output_file}",
+      "--certinfo",
+      "--sslv3",
+      "--tlsv1",
+      "--tlsv1_1",
+      "--tlsv1_2",
+      "--tlsv1_3",
+      "--heartbleed",
+      "{host}:443"
+     ],
+     "stdin": "",
+     "flags_verified": true,
+     "verification": "batch11 live --help/lab 16 Dec 2026 (sslyze: Kali docs, not installed); see batch11-report.md"
+    }
+   ],
+   "parse": {
+    "format": "json",
+    "artifact": "fingerprint.json (tls detail)",
+    "fields": [
+     "host",
+     "tls_version",
+     "cipher"
+    ],
+    "parser": ""
+   },
+   "empty": {
+    "action": "fallback",
+    "fallback": "sslscan",
+    "reason": "sslyze reported 0 TLS details"
+   },
+   "notes": "TLS scanner (Python); --json_out machine output; --certinfo analyses the certificate chain; --targets_in reads a target file."
+  },
+  {
+   "name": "xsser",
+   "binary": "xsser",
+   "category": "xss",
+   "class": "web-pipeline",
+   "inputs": "endpoints.txt",
+   "outputs": "candidates.json (xss)",
+   "downstream": [
+    "shikari:validate"
+   ],
+   "bug_classes": [
+    "h16"
+   ],
+   "purpose": "Classic XSS detection/exploitation framework; manual follow-up, not auto-run (exploitation mode).",
+   "invocations": [
+    {
+     "phase": "hunt",
+     "variant": "default",
+     "argv": [
+      "-u",
+      "{url}",
+      "--threads=1",
+      "--delay=1"
+     ],
+     "stdin": "",
+     "flags_verified": false,
+     "verification": "unverified: documented upstream (Kali: --threads default 5, --delay seconds default 0, XSS marker in URL, --auto-set default 1293); not installed in WSL 16 Dec"
+    }
+   ],
+   "parse": {
+    "format": "lines",
+    "artifact": "candidates.json (xss)",
+    "fields": [
+     "url",
+     "param"
+    ],
+    "parser": "xsser-verdict-lines"
+   },
+   "empty": {
+    "action": "skip",
+    "fallback": "",
+    "reason": "XSS reflection checking exhausted; dalfox already tried"
+   },
+   "notes": "NOT INSTALLED in WSL (apt-only) 16 Dec; no --batch flag exists (old note invented it); --threads=1 --delay=1 pins vendor 5 threads/0 delay; --auto capped --auto-set=100 (vendor 1293 vectors)."
+  },
+  {
+   "name": "curl",
+   "binary": "curl",
+   "category": "web",
+   "class": "web-pipeline",
+   "inputs": "any URL",
+   "outputs": "raw HTTP response",
+   "downstream": [
+    "shikari:validate"
+   ],
+   "bug_classes": [
+    "h02",
+    "h05",
+    "h06",
+    "h13",
+    "h14",
+    "h15",
+    "h16"
+   ],
+   "purpose": "MANUAL:infrastructure validator transport (batch05): manual PoC replay only, native HTTP validates, never auto-run.",
+   "invocations": [
+    {
+     "phase": "validate",
+     "variant": "default",
+     "argv": [
+      "-q",
+      "-g",
+      "-sS",
+      "--connect-timeout",
+      "5",
+      "--max-time",
+      "15",
+      "--proto",
+      "=http,https",
+      "--proto-redir",
+      "=http,https",
+      "{url}"
+     ],
+     "stdin": "",
+     "flags_verified": true,
+     "verification": "verified: curl --help/-h captured on laptop 16 Dec (batch05)"
+    }
+   ],
+   "parse": {
+    "format": "raw",
+    "artifact": "raw HTTP response",
+    "fields": [
+     "status_code",
+     "headers",
+     "body"
+    ],
+    "parser": ""
+   },
+   "empty": {
+    "action": "skip",
+    "fallback": "",
+    "reason": "curl got no response; httpie is also MANUAL:infrastructure, no auto fallback (batch06)"
+   },
+   "notes": "MANUAL:infrastructure (batch05) - validator transport, no runner, never auto-run. curl.exe 8.23.0 Windows + WSL 8.20.0 verified -h. Manual replay only with proto pin + timeout; credentials never in argv."
+  },
+  {
+   "name": "lbd",
+   "binary": "lbd",
+   "category": "web",
+   "class": "web-pipeline",
+   "inputs": "live-hosts.txt",
+   "outputs": "fingerprint.json (load-balancer)",
+   "downstream": [
+    "cdncheck"
+   ],
+   "bug_classes": [
+    "info-disclosure"
+   ],
+   "purpose": "Load-balancer detector; tells whether the target hides behind LB/CDN.",
+   "invocations": [
+    {
+     "phase": "discover",
+     "variant": "default",
+     "argv": [
+      "{domain}"
+     ],
+     "stdin": "",
+     "flags_verified": false,
+     "verification": "unverified: binary not installed; argv shape from Kali lbd docs (usage: lbd [domain], domain only, no URL, no flags)"
+    }
+   ],
+   "parse": {
+    "format": "lines",
+    "artifact": "fingerprint.json (load-balancer)",
+    "fields": [
+     "load_balancer"
+    ],
+    "parser": ""
+   },
+   "empty": {
+    "action": "fallback",
+    "fallback": "cdncheck",
+    "reason": "lbd detected no load balancer"
+   },
+   "notes": "NOT INSTALLED (apt-only). lbd takes a bare domain, never a URL (batch02 fix: runner passed https:// base). No rate flag exists: script runs 50 HTTP queries x Server/Date methods per base, so bases are capped at 2. Proof-of-concept, false positives possible."
+  },
+  {
+   "name": "urlcrazy",
+   "binary": "urlcrazy",
+   "category": "recon",
+   "class": "web-pipeline",
+   "inputs": "target domain",
+   "outputs": "typosquat-domains.txt",
+   "downstream": [],
+   "bug_classes": [
+    "brand-lookalike"
+   ],
+   "purpose": "Typo-squat domain generator; lookalike domains can be in scope (or out \u2014 scope check first) and feed subdomain enumeration. [batch12-16 manual truth: see catalog safe_note + contract manual_note; never auto-run unless contract feeds_hunt with approve gate]",
+   "invocations": [
+    {
+     "phase": "discover",
+     "variant": "default",
+     "argv": [
+      "-n",
+      "-f",
+      "json",
+      "{target}"
+     ],
+     "stdin": "",
+     "flags_verified": false,
+     "verification": "unverified: not installed; batch12-16 JSON+DNS columns, context only never probe lookalikes"
+    }
+   ],
+   "parse": {
+    "format": "lines",
+    "artifact": "typosquat-domains.txt",
+    "fields": [
+     "host"
+    ],
+    "parser": ""
+   },
+   "empty": {
+    "action": "skip",
+    "fallback": "",
+    "reason": "0 lookalikes recorded as context; no subfinder fallback"
+   },
+   "notes": "Brand-lookalike context only; never probe lookalikes; resolving+MX prioritised, dropped counted."
+  },
+  {
+   "name": "httpie",
+   "binary": "http",
+   "category": "web",
+   "class": "web-pipeline",
+   "inputs": "any URL",
+   "outputs": "raw HTTP response",
+   "downstream": [
+    "shikari:validate"
+   ],
+   "bug_classes": [
+    "h02",
+    "h05",
+    "h06"
+   ],
+   "purpose": "MANUAL:infrastructure validator transport (batch06): apt package httpie provides http/https binaries (no httpie binary); manual PoC replay only, never auto-run.",
+   "invocations": [
+    {
+     "phase": "validate",
+     "variant": "default",
+     "argv": [
+      "--ignore-stdin",
+      "--timeout=15",
+      "--pretty=none",
+      "GET",
+      "{url}"
+     ],
+     "stdin": "",
+     "flags_verified": false,
+     "verification": "unverified: httpie not installed on laptop/WSL; manual replay pin only, never --follow by default"
+    }
+   ],
+   "parse": {
+    "format": "raw",
+    "artifact": "raw HTTP response",
+    "fields": [
+     "status_code",
+     "headers",
+     "body"
+    ],
+    "parser": ""
+   },
+   "empty": {
+    "action": "skip",
+    "fallback": "",
+    "reason": "raw fetch exhausted; curl already tried"
+   },
+   "notes": "NOT INSTALLED in bin/ \u2014 flags unverified; validate-phase raw fetch; GET verb + URL positional."
+  },
+  {
+   "name": "gitleaks",
+   "binary": "gitleaks",
+   "category": "secrets",
+   "class": "web-pipeline",
+   "inputs": ".git exposure / repo clone",
+   "outputs": "secrets.json",
+   "downstream": [
+    "shikari:validate",
+    "trufflehog"
+   ],
+   "bug_classes": [
+    "secret-exposure"
+   ],
+   "purpose": "Git-history secret scanner; runs on an exposed .git directory or a cloned repo, never on a live site directly.",
+   "invocations": [
+    {
+     "phase": "hunt",
+     "variant": "default",
+     "argv": [
+      "dir",
+      "{input_file}",
+      "--redact",
+      "--report-format",
+      "json",
+      "--report-path",
+      "{output_file}"
+     ],
+     "stdin": "",
+     "flags_verified": true,
+     "verification": "gitleaks 8.30.1 native Windows --help captured 16 Dec: verbs git/dir/stdin, detect/protect deprecated >=8.19. dir = staged files; git = cloned repo history. Exit 1 = findings."
+    }
+   ],
+   "parse": {
+    "format": "json",
+    "artifact": "secrets.json",
+    "fields": [
+     "RuleID",
+     "File",
+     "StartLine",
+     "Fingerprint"
+    ],
+    "parser": "tools.ParseGitleaksJSON"
+   },
+   "empty": {
+    "action": "skip",
+    "fallback": "",
+    "reason": "secret scanning exhausted; trufflehog already tried"
+   },
+   "notes": "Either lane (Windows zip + WSL apt). --redact in pipeline argv; runner hashes values at parse and never stores them. Never point at a live site; clone is a separate explicit step."
+  },
+  {
+   "name": "massdns",
+   "binary": "massdns",
+   "category": "dns",
+   "class": "web-pipeline",
+   "inputs": "subdomains.txt",
+   "outputs": "dns-records.json (resolved)",
+   "downstream": [
+    "puredns",
+    "shuffledns"
+   ],
+   "bug_classes": [],
+   "purpose": "Stub resolver for very large subdomain lists; same role as puredns. [batch12-16 manual truth: see catalog safe_note + contract manual_note; never auto-run unless contract feeds_hunt with approve gate]",
+   "invocations": [
+    {
+     "phase": "discover",
+     "variant": "default",
+     "argv": [
+      "-r",
+      "resolvers.txt",
+      "-t",
+      "A",
+      "-o",
+      "S",
+      "-s",
+      "100",
+      "-c",
+      "2",
+      "{input_file}"
+     ],
+     "stdin": "",
+     "flags_verified": false,
+     "verification": "unverified: not installed; batch12-16 concurrency/retries capped, infra engine for puredns/shuffledns only"
+    }
+   ],
+   "parse": {
+    "format": "lines",
+    "artifact": "dns-records.json (resolved)",
+    "fields": [
+     "host",
+     "a"
+    ],
+    "parser": ""
+   },
+   "empty": {
+    "action": "skip",
+    "fallback": "",
+    "reason": "massdns resolved 0 names; no auto fallback (dnsx already ran upstream, fallback would cycle)"
+   },
+   "notes": "Infra DNS engine for puredns/shuffledns; wrappers own scope/wildcard filtering; standalone manual only."
+  },
+  {
+   "name": "dirsearch",
+   "binary": "dirsearch",
+   "category": "fuzzing",
+   "class": "web-pipeline",
+   "inputs": "live-hosts.txt + wordlist",
+   "outputs": "endpoints.txt (found paths)",
+   "downstream": [
+    "gf",
+    "nuclei"
+   ],
+   "bug_classes": [
+    "exposed-admin",
+    "info-disclosure"
+   ],
+   "purpose": "Directory brute-forcer; same role as ffuf/gobuster.",
+   "invocations": [
+    {
+     "phase": "hunt",
+     "variant": "default",
+     "argv": [
+      "-u",
+      "{base_url}",
+      "--format",
+      "json",
+      "-o",
+      "{output_file}",
+      "-q",
+      "--max-rate",
+      "5",
+      "-t",
+      "2",
+      "--timeout=5",
+      "--retries=0",
+      "-w",
+      "{wordlist}"
+     ],
+     "stdin": "",
+     "flags_verified": true,
+     "verification": "phase374 verified dirsearch --help: --format json (not -O), --max-rate, --exclude-sizes calibration in runner"
+    }
+   ],
+   "parse": {
+    "format": "json",
+    "artifact": "endpoints.txt (found paths)",
+    "fields": [
+     "path",
+     "status_code"
+    ],
+    "parser": ""
+   },
+   "empty": {
+    "action": "skip",
+    "fallback": "",
+    "reason": "dirsearch found 0 paths (no report file written on 0 -- honest zero, batch09 lab)"
+   },
+   "notes": "batch09: --format json is correct for installed build; soft-404 calibration; no report file on 0 results = honest zero."
+  },
+  {
+   "name": "arjun",
+   "binary": "arjun",
+   "category": "fuzzing",
+   "class": "web-pipeline",
+   "inputs": "endpoints.txt",
+   "outputs": "params.json",
+   "downstream": [
+    "qsreplace",
+    "dalfox",
+    "sqlmap",
+    "nuclei"
+   ],
+   "bug_classes": [
+    "h02",
+    "h05",
+    "h06",
+    "a01"
+   ],
+   "purpose": "HTTP parameter discovery; found params feed injection hunters.",
+   "invocations": [
+    {
+     "phase": "hunt",
+     "variant": "default",
+     "argv": [
+      "-i",
+      "{input_file}",
+      "-oJ",
+      "{output_file}",
+      "-t",
+      "1",
+      "--rate-limit",
+      "5",
+      "-T",
+      "10",
+      "--disable-redirects"
+     ],
+     "stdin": "",
+     "flags_verified": true,
+     "verification": "flags present in --help output captured from bin/arjun"
+    },
+    {
+     "phase": "validate",
+     "variant": "single",
+     "argv": [
+      "-u",
+      "{url}",
+      "-oJ",
+      "{output_file}",
+      "-t",
+      "1",
+      "--rate-limit",
+      "5",
+      "-T",
+      "10",
+      "--disable-redirects"
+     ],
+     "stdin": "",
+     "flags_verified": true,
+     "verification": "flags present in --help output captured from bin/arjun"
+    }
+   ],
+   "parse": {
+    "format": "json",
+    "artifact": "params.json",
+    "fields": [
+     "url",
+     "param",
+     "method"
+    ],
+    "parser": ""
+   },
+   "empty": {
+    "action": "fallback",
+    "fallback": "x8",
+    "reason": "arjun found 0 parameters"
+   },
+   "notes": "batch09: runner argv is -t 1 --rate-limit 5 (pipelines said -t 5, drift fixed); params list shape verified live."
+  },
+  {
+   "name": "ghauri",
+   "binary": "ghauri",
+   "category": "sqli",
+   "class": "web-pipeline",
+   "inputs": "endpoints.txt (params.json)",
+   "outputs": "candidates.json (sqli)",
+   "downstream": [
+    "shikari:validate"
+   ],
+   "bug_classes": [
+    "sqli"
+   ],
+   "purpose": "SQLi detector (boolean/time-based); alternate hunter to sqlmap.",
+   "invocations": [
+    {
+     "phase": "hunt",
+     "variant": "default",
+     "argv": [
+      "-u",
+      "{url}",
+      "--batch",
+      "--flush-session",
+      "--technique=BET",
+      "--level=1",
+      "--threads=1",
+      "--delay=0.2"
+     ],
+     "stdin": "",
+     "flags_verified": true,
+     "verification": "live loopback lab 16 Dec (installed sqlmap 1.10.11#pip / ghauri 1.4.3): boolean+UNION on vuln endpoint, honest negative on parameterized control; --help flags captured 16 Dec"
+    }
+   ],
+   "parse": {
+    "format": "lines",
+    "artifact": "candidates.json (sqli)",
+    "fields": [
+     "param",
+     "technique"
+    ],
+    "parser": "sqli-technique-lines"
+   },
+   "empty": {
+    "action": "skip",
+    "fallback": "",
+    "reason": "SQLi scanning exhausted; sqlmap already tried"
+   },
+   "notes": "Installed 1.4.3 (old NOT INSTALLED / Python<3.11 note stale); technique BET excludes S stacked queries from vendor BEST default, --delay 0.2s, no --dbs/enumeration in confirmer; DBMS heuristic can misidentify (MySQL claimed on sqlite lab) - technique lines are the evidence, DBMS line is a hint."
+  },
+  {
+   "name": "cloud-enum",
+   "binary": "cloud_enum",
+   "category": "cloud",
+   "class": "web-pipeline",
+   "inputs": "target domain / keywords",
+   "outputs": "cloud-assets.json",
+   "downstream": [
+    "s3scanner"
+   ],
+   "bug_classes": [
+    "exposed-storage"
+   ],
+   "purpose": "Keyless public cloud-resource enum from keyword label (batch05 -qs -t 1, WSL lane); names feed s3scanner, never findings.",
+   "invocations": [
+    {
+     "phase": "discover",
+     "variant": "default",
+     "argv": [
+      "-k",
+      "{keyword}",
+      "-qs",
+      "-t",
+      "1",
+      "-l",
+      "{output_file}",
+      "-f",
+      "json"
+     ],
+     "stdin": "",
+     "flags_verified": false,
+     "verification": "unverified: <not installed>; argv matches runner + upstream docs (batch05)"
+    }
+   ],
+   "parse": {
+    "format": "json",
+    "artifact": "cloud-assets.json",
+    "fields": [
+     "bucket",
+     "state"
+    ],
+    "parser": "cloud-enum-log"
+   },
+   "empty": {
+    "action": "fallback",
+    "fallback": "s3enum",
+    "reason": "cloud-enum found 0 cloud assets"
+   },
+   "notes": "NOT INSTALLED (apt/WSL, binary cloud_enum) - keyless public-resource enum, keyword=first DNS label, -qs quickscan, -t 1 (default 5). Names are s3scanner candidates, never findings; segment-boundary containment."
+  },
+  {
+   "name": "findomain",
+   "binary": "findomain",
+   "category": "subdomains",
+   "class": "web-pipeline",
+   "inputs": "target domain",
+   "outputs": "subdomains.txt",
+   "downstream": [
+    "httpx",
+    "dnsx"
+   ],
+   "bug_classes": [
+    "subdomain-takeover"
+   ],
+   "purpose": "Fast multi-source subdomain enumerator; cross-check for subfinder.",
+   "invocations": [
+    {
+     "phase": "discover",
+     "variant": "default",
+     "argv": [
+      "-t",
+      "{target}",
+      "-q",
+      "--lightweight-threads",
+      "5",
+      "--source-timeout",
+      "30"
+     ],
+     "stdin": "",
+     "flags_verified": true,
+     "verification": "phase374 verified findomain 11.0.0 --help on laptop bin/; union source in subdomain chain, normalise+scope-filter, no -r/bruteforce"
+    }
+   ],
+   "parse": {
+    "format": "lines",
+    "artifact": "subdomains.txt",
+    "fields": [
+     "host"
+    ],
+    "parser": ""
+   },
+   "empty": {
+    "action": "fallback",
+    "fallback": "shikari:seed-target-only",
+    "reason": "findomain returned 0 subdomains (terminal union source; seed target only)"
+   },
+   "notes": "Fast passive enumerator; -q quiet (fatal/not-found lines still print, parser scope-filters); --lightweight-threads 5 caps the vendor default 50. Wired into union chain batch02 (was unreachable)."
+  },
+  {
+   "name": "graphw00f",
+   "binary": "graphw00f",
+   "category": "web",
+   "class": "web-pipeline",
+   "inputs": "GraphQL endpoint",
+   "outputs": "engine fingerprint",
+   "downstream": [
+    "shikari:validate"
+   ],
+   "bug_classes": [
+    "h06"
+   ],
+   "purpose": "GraphQL engine fingerprint before h06 probes.",
+   "invocations": [
+    {
+     "phase": "discover",
+     "variant": "default",
+     "argv": [
+      "-d",
+      "-t",
+      "{url}"
+     ],
+     "stdin": "",
+     "flags_verified": false,
+     "verification": "unverified: lane N4: argv from official docs, twin --help fixture at integration; flags_verified only after twin proof"
+    }
+   ],
+   "parse": {
+    "format": "lines",
+    "artifact": "engine fingerprint",
+    "fields": [
+     "candidate"
+    ],
+    "parser": "tools.ParseLaneN4"
+   },
+   "empty": {
+    "action": "skip",
+    "reason": "graphw00f returned 0 records: named degraded-empty, never clean-pass claim"
+   }
+  },
+  {
+   "name": "corsy",
+   "binary": "corsy",
+   "category": "web",
+   "class": "web-pipeline",
+   "inputs": "live URLs",
+   "outputs": "CORS candidates",
+   "downstream": [
+    "shikari:validate"
+   ],
+   "bug_classes": [
+    "h05"
+   ],
+   "purpose": "CORS misconfiguration audit (origin reflection + credentials).",
+   "invocations": [
+    {
+     "phase": "hunt",
+     "variant": "default",
+     "argv": [
+      "-u",
+      "{url}",
+      "-o",
+      "{output_file}"
+     ],
+     "stdin": "",
+     "flags_verified": false,
+     "verification": "unverified: lane N4: argv from official docs, twin --help fixture at integration; flags_verified only after twin proof"
+    }
+   ],
+   "parse": {
+    "format": "lines",
+    "artifact": "CORS candidates",
+    "fields": [
+     "candidate"
+    ],
+    "parser": "tools.ParseLaneN4"
+   },
+   "empty": {
+    "action": "skip",
+    "reason": "corsy returned 0 records: named degraded-empty, never clean-pass claim"
+   }
+  },
+  {
+   "name": "graphql-cop",
+   "binary": "graphql-cop",
+   "category": "web",
+   "class": "web-pipeline",
+   "inputs": "GraphQL endpoint",
+   "outputs": "misconfig checklist",
+   "downstream": [
+    "shikari:validate"
+   ],
+   "bug_classes": [
+    "h06"
+   ],
+   "purpose": "GraphQL misconfiguration audit; DoS checks gated.",
+   "invocations": [
+    {
+     "phase": "hunt",
+     "variant": "default",
+     "argv": [
+      "-t",
+      "{url}",
+      "--format",
+      "json"
+     ],
+     "stdin": "",
+     "flags_verified": false,
+     "verification": "unverified: lane N4: argv from official docs, twin --help fixture at integration; flags_verified only after twin proof"
+    }
+   ],
+   "parse": {
+    "format": "json",
+    "artifact": "misconfig checklist",
+    "fields": [
+     "candidate"
+    ],
+    "parser": "tools.ParseLaneN4"
+   },
+   "empty": {
+    "action": "skip",
+    "reason": "graphql-cop returned 0 records: named degraded-empty, never clean-pass claim"
+   }
+  },
+  {
+   "name": "paramspider",
+   "binary": "paramspider",
+   "category": "recon",
+   "class": "web-pipeline",
+   "inputs": "target domain",
+   "outputs": "param URLs",
+   "downstream": [
+    "arjun",
+    "httpx"
+   ],
+   "bug_classes": [
+    "h02"
+   ],
+   "purpose": "Passive archive parameter mining.",
+   "invocations": [
+    {
+     "phase": "discover",
+     "variant": "default",
+     "argv": [
+      "-d",
+      "{domain}",
+      "-s"
+     ],
+     "stdin": "",
+     "flags_verified": true,
+     "verification": "laneN6 21 Dec 2026: pinned paramspider c44bdaae --help live-verified (-d/-l/-s/--proxy/-p only, no --output); -s streams param URLs to stdout"
+    }
+   ],
+   "parse": {
+    "format": "lines",
+    "artifact": "param URLs",
+    "fields": [
+     "candidate"
+    ],
+    "parser": "tools.ParseLaneN4"
+   },
+   "empty": {
+    "action": "skip",
+    "reason": "paramspider returned 0 records: named degraded-empty, never clean-pass claim"
+   }
+  },
+  {
+   "name": "wafw00f",
+   "binary": "wafw00f",
+   "category": "web",
+   "class": "web-pipeline",
+   "inputs": "live host",
+   "outputs": "WAF fingerprint",
+   "downstream": [
+    "dalfox",
+    "nuclei"
+   ],
+   "bug_classes": [
+    "h05"
+   ],
+   "purpose": "WAF fingerprint shaping payload choice.",
+   "invocations": [
+    {
+     "phase": "discover",
+     "variant": "default",
+     "argv": [
+      "{url}",
+      "-f",
+      "json",
+      "-o",
+      "-"
+     ],
+     "stdin": "",
+     "flags_verified": false,
+     "verification": "unverified: lane N4: argv from official docs, twin --help fixture at integration; flags_verified only after twin proof"
+    }
+   ],
+   "parse": {
+    "format": "json",
+    "artifact": "WAF fingerprint",
+    "fields": [
+     "candidate"
+    ],
+    "parser": "tools.ParseLaneN4"
+   },
+   "empty": {
+    "action": "skip",
+    "reason": "wafw00f returned 0 records: named degraded-empty, never clean-pass claim"
+   }
+  },
+  {
+   "name": "retire",
+   "binary": "retire",
+   "category": "web",
+   "class": "web-pipeline",
+   "inputs": "staged JS files",
+   "outputs": "library CVE rows",
+   "downstream": [
+    "shikari:validate"
+   ],
+   "bug_classes": [
+    "known-cve"
+   ],
+   "purpose": "Known-vulnerable JS library detection, offline.",
+   "invocations": [
+    {
+     "phase": "discover",
+     "variant": "default",
+     "argv": [
+      "--path",
+      "{input_file}",
+      "--outputformat",
+      "json",
+      "--outputpath",
+      "{output_file}",
+      "--exitwith",
+      "0"
+     ],
+     "stdin": "",
+     "flags_verified": false,
+     "verification": "unverified: lane N4: argv from official docs, twin --help fixture at integration; flags_verified only after twin proof"
+    }
+   ],
+   "parse": {
+    "format": "json",
+    "artifact": "library CVE rows",
+    "fields": [
+     "candidate"
+    ],
+    "parser": "tools.ParseLaneN4"
+   },
+   "empty": {
+    "action": "skip",
+    "reason": "retire returned 0 records: named degraded-empty, never clean-pass claim"
+   }
+  },
+  {
+   "name": "xnlinkfinder",
+   "binary": "xnLinkFinder",
+   "category": "crawling",
+   "class": "web-pipeline",
+   "inputs": "staged JS / URL",
+   "outputs": "endpoints+params",
+   "downstream": [
+    "httpx",
+    "arjun"
+   ],
+   "bug_classes": [
+    "h02",
+    "secret-exposure"
+   ],
+   "purpose": "JS endpoint, parameter and wordlist extraction.",
+   "invocations": [
+    {
+     "phase": "discover",
+     "variant": "default",
+     "argv": [
+      "-i",
+      "{input_file}",
+      "-o",
+      "{output_file}",
+      "-ow"
+     ],
+     "stdin": "",
+     "flags_verified": false,
+     "verification": "unverified: lane N4: argv from official docs, twin --help fixture at integration; flags_verified only after twin proof"
+    }
+   ],
+   "parse": {
+    "format": "lines",
+    "artifact": "endpoints+params",
+    "fields": [
+     "candidate"
+    ],
+    "parser": "tools.ParseLaneN4"
+   },
+   "empty": {
+    "action": "skip",
+    "reason": "xnlinkfinder returned 0 records: named degraded-empty, never clean-pass claim"
+   }
+  },
+  {
+   "name": "schemathesis",
+   "binary": "schemathesis",
+   "category": "fuzzing",
+   "class": "web-pipeline",
+   "inputs": "OpenAPI/GraphQL schema",
+   "outputs": "API candidates",
+   "downstream": [
+    "shikari:validate"
+   ],
+   "bug_classes": [
+    "h06",
+    "sqli"
+   ],
+   "purpose": "Schema-driven API fuzzing, approve-gated.",
+   "invocations": [
+    {
+     "phase": "hunt",
+     "variant": "default",
+     "argv": [
+      "run",
+      "{input_file}",
+      "--url",
+      "{base_url}",
+      "--checks",
+      "not_a_server_error,ignored_auth",
+      "--rate-limit",
+      "5/s",
+      "--max-examples",
+      "50",
+      "--workers",
+      "1",
+      "--seed",
+      "42",
+      "--exclude-method",
+      "DELETE",
+      "--report",
+      "json",
+      "--report-dir",
+      "{output_base}",
+      "--output-sanitize",
+      "true"
+     ],
+     "stdin": "",
+     "flags_verified": false,
+     "verification": "unverified: lane N4: argv from official docs, twin --help fixture at integration; flags_verified only after twin proof"
+    }
+   ],
+   "parse": {
+    "format": "lines",
+    "artifact": "API candidates",
+    "fields": [
+     "candidate"
+    ],
+    "parser": "tools.ParseLaneN4"
+   },
+   "empty": {
+    "action": "skip",
+    "reason": "schemathesis returned 0 records: named degraded-empty, never clean-pass claim"
+   }
+  },
+  {
+   "name": "clairvoyance",
+   "binary": "clairvoyance",
+   "category": "web",
+   "class": "web-pipeline",
+   "inputs": "GraphQL endpoint",
+   "outputs": "schema.json",
+   "downstream": [
+    "graphql-cop"
+   ],
+   "bug_classes": [
+    "h06"
+   ],
+   "purpose": "GraphQL schema reconstruction via field suggestions.",
+   "invocations": [
+    {
+     "phase": "hunt",
+     "variant": "default",
+     "argv": [
+      "{url}",
+      "-o",
+      "{output_file}"
+     ],
+     "stdin": "",
+     "flags_verified": false,
+     "verification": "unverified: lane N4: argv from official docs, twin --help fixture at integration; flags_verified only after twin proof"
+    }
+   ],
+   "parse": {
+    "format": "json",
+    "artifact": "schema.json",
+    "fields": [
+     "candidate"
+    ],
+    "parser": "tools.ParseLaneN4"
+   },
+   "empty": {
+    "action": "skip",
+    "reason": "clairvoyance returned 0 records: named degraded-empty, never clean-pass claim"
+   }
+  },
+  {
+   "name": "jwt_tool",
+   "binary": "jwt_tool",
+   "category": "crypto",
+   "class": "web-pipeline",
+   "inputs": "own test JWT",
+   "outputs": "JWT candidates",
+   "downstream": [
+    "shikari:validate"
+   ],
+   "bug_classes": [
+    "h08"
+   ],
+   "purpose": "JWT attack toolkit, own token only.",
+   "invocations": [
+    {
+     "phase": "discover",
+     "variant": "default",
+     "argv": [
+      "{input_file}"
+     ],
+     "stdin": "",
+     "flags_verified": false,
+     "verification": "unverified: lane N4: argv from official docs, twin --help fixture at integration; flags_verified only after twin proof"
+    }
+   ],
+   "parse": {
+    "format": "lines",
+    "artifact": "JWT candidates",
+    "fields": [
+     "candidate"
+    ],
+    "parser": "tools.ParseLaneN4"
+   },
+   "empty": {
+    "action": "skip",
+    "reason": "jwt_tool returned 0 records: named degraded-empty, never clean-pass claim"
+   }
+  },
+  {
+   "name": "crlfuzz",
+   "binary": "crlfuzz",
+   "category": "web",
+   "class": "web-pipeline",
+   "inputs": "URL list",
+   "outputs": "CRLF candidates",
+   "downstream": [
+    "shikari:validate"
+   ],
+   "bug_classes": [
+    "h05"
+   ],
+   "purpose": "CRLF injection detection, approve-gated.",
+   "invocations": [
+    {
+     "phase": "hunt",
+     "variant": "default",
+     "argv": [
+      "-l",
+      "{input_file}",
+      "-o",
+      "{output_file}",
+      "-c",
+      "2"
+     ],
+     "stdin": "",
+     "flags_verified": false,
+     "verification": "unverified: lane N4: argv from official docs, twin --help fixture at integration; flags_verified only after twin proof"
+    }
+   ],
+   "parse": {
+    "format": "lines",
+    "artifact": "CRLF candidates",
+    "fields": [
+     "candidate"
+    ],
+    "parser": "tools.ParseLaneN4"
+   },
+   "empty": {
+    "action": "skip",
+    "reason": "crlfuzz returned 0 records: named degraded-empty, never clean-pass claim"
+   }
+  },
+  {
+   "name": "xsstrike",
+   "binary": "xsstrike",
+   "category": "xss",
+   "class": "web-pipeline",
+   "inputs": "URL with param",
+   "outputs": "XSS candidates",
+   "downstream": [
+    "shikari:validate"
+   ],
+   "bug_classes": [
+    "h16"
+   ],
+   "purpose": "Context-aware XSS second engine, approve-gated.",
+   "invocations": [
+    {
+     "phase": "hunt",
+     "variant": "default",
+     "argv": [
+      "-u",
+      "{url}",
+      "--skip",
+      "--skip-dom"
+     ],
+     "stdin": "",
+     "flags_verified": false,
+     "verification": "unverified: lane N4: argv from official docs, twin --help fixture at integration; flags_verified only after twin proof"
+    }
+   ],
+   "parse": {
+    "format": "lines",
+    "artifact": "XSS candidates",
+    "fields": [
+     "candidate"
+    ],
+    "parser": "tools.ParseLaneN4"
+   },
+   "empty": {
+    "action": "skip",
+    "reason": "xsstrike returned 0 records: named degraded-empty, never clean-pass claim"
+   }
+  },
+  {
+   "name": "titus",
+   "binary": "titus",
+   "category": "secrets",
+   "class": "web-pipeline",
+   "inputs": "staged files",
+   "outputs": "secret rows hash-only",
+   "downstream": [
+    "shikari:validate"
+   ],
+   "bug_classes": [
+    "secret-exposure"
+   ],
+   "purpose": "Secret scanning third engine, validation hard-off.",
+   "invocations": [
+    {
+     "phase": "discover",
+     "variant": "default",
+     "argv": [
+      "scan",
+      "{input_file}",
+      "--format",
+      "json"
+     ],
+     "stdin": "",
+     "flags_verified": false,
+     "verification": "unverified: lane N4: argv from official docs, twin --help fixture at integration; flags_verified only after twin proof"
+    }
+   ],
+   "parse": {
+    "format": "json",
+    "artifact": "secret rows hash-only",
+    "fields": [
+     "candidate"
+    ],
+    "parser": "tools.ParseLaneN4"
+   },
+   "empty": {
+    "action": "skip",
+    "reason": "titus returned 0 records: named degraded-empty, never clean-pass claim"
+   }
+  },
+  {
+   "name": "smuggler",
+   "binary": "smuggler",
+   "category": "web",
+   "class": "web-pipeline",
+   "inputs": "live host",
+   "outputs": "desync candidates",
+   "downstream": [
+    "shikari:validate"
+   ],
+   "bug_classes": [
+    "h05"
+   ],
+   "purpose": "HTTP request smuggling check, sakht approve gate.",
+   "invocations": [
+    {
+     "phase": "validate",
+     "variant": "default",
+     "argv": [
+      "-u",
+      "{url}",
+      "-x",
+      "--no-color"
+     ],
+     "stdin": "",
+     "flags_verified": false,
+     "verification": "unverified: lane N4: argv from official docs, twin --help fixture at integration; flags_verified only after twin proof"
+    }
+   ],
+   "parse": {
+    "format": "lines",
+    "artifact": "desync candidates",
+    "fields": [
+     "candidate"
+    ],
+    "parser": "tools.ParseLaneN4"
+   },
+   "empty": {
+    "action": "skip",
+    "reason": "smuggler returned 0 records: named degraded-empty, never clean-pass claim"
+   }
+  }
+ ],
+ "non_web_excluded": [
+  {
+   "name": "grype",
+   "binary": "grype",
+   "category": "web",
+   "class": "offline-analysis",
+   "reason": "batch12-16 manual (offline-analysis): never auto-run in web hunt; see catalog safe_note + contract manual_note for approve/consent/redaction rules"
+  },
+  {
+   "name": "syft",
+   "binary": "syft",
+   "category": "reporting",
+   "class": "offline-analysis",
+   "reason": "batch12-16 manual (offline-analysis): never auto-run in web hunt; see catalog safe_note + contract manual_note for approve/consent/redaction rules"
+  },
+  {
+   "name": "gosec",
+   "binary": "gosec",
+   "category": "web",
+   "class": "offline-analysis",
+   "reason": "batch12-16 manual (offline-analysis): never auto-run in web hunt; see catalog safe_note + contract manual_note for approve/consent/redaction rules"
+  },
+  {
+   "name": "govulncheck",
+   "binary": "govulncheck",
+   "category": "web",
+   "class": "offline-analysis",
+   "reason": "batch12-16 manual (offline-analysis): never auto-run in web hunt; see catalog safe_note + contract manual_note for approve/consent/redaction rules"
+  },
+  {
+   "name": "interactsh-server",
+   "binary": "interactsh-server",
+   "category": "ssrf",
+   "class": "catalog-only",
+   "reason": "MANUAL:infrastructure (batch05): VPS OAST service, readiness-check only, never started locally/per target; start command records -domain + -token placeholder. interactsh-client feeds hunt."
+  },
+  {
+   "name": "pdtm",
+   "binary": "pdtm",
+   "category": "reporting",
+   "class": "catalog-only",
+   "reason": "batch12-16 manual (catalog-only): never auto-run in web hunt; see catalog safe_note + contract manual_note for approve/consent/redaction rules"
+  },
+  {
+   "name": "ncat",
+   "binary": "ncat",
+   "category": "ports",
+   "class": "network",
+   "reason": "batch12-16 manual (network): never auto-run in web hunt; see catalog safe_note + contract manual_note for approve/consent/redaction rules"
+  },
+  {
+   "name": "socat",
+   "binary": "socat",
+   "category": "ports",
+   "class": "network",
+   "reason": "batch12-16 manual (network): never auto-run in web hunt; see catalog safe_note + contract manual_note for approve/consent/redaction rules"
+  },
+  {
+   "name": "dnsrecon",
+   "binary": "dnsrecon",
+   "category": "dns",
+   "class": "network",
+   "reason": "signal-gated DNS enum (batch02): contract argv dnsrecon -d {target} -t std,axfr --threads 5 --lifetime 5 -j {output}; dedicated ParseDnsreconJSON; not installed in WSL, never on a generic web pass"
+  },
+  {
+   "name": "hashcat",
+   "binary": "hashcat",
+   "category": "exploitation-assist",
+   "class": "offline-analysis",
+   "reason": "batch12-16 manual (offline-analysis): never auto-run in web hunt; see catalog safe_note + contract manual_note for approve/consent/redaction rules"
+  },
+  {
+   "name": "john",
+   "binary": "john",
+   "category": "exploitation-assist",
+   "class": "offline-analysis",
+   "reason": "batch12-16 manual (offline-analysis): never auto-run in web hunt; see catalog safe_note + contract manual_note for approve/consent/redaction rules"
+  },
+  {
+   "name": "hydra",
+   "binary": "hydra",
+   "category": "exploitation-assist",
+   "class": "catalog-only",
+   "reason": "approve-bruteforce gated runner (credentials_brute.go): ports.json login targets only (max 3), hunter lists caps 20/100, hydra -t 1 -c 1 -f -I, username-only candidate. Never auto-run."
+  },
+  {
+   "name": "hashid",
+   "binary": "hashid",
+   "category": "crypto",
+   "class": "offline-analysis",
+   "reason": "batch12-16 manual (offline-analysis): never auto-run in web hunt; see catalog safe_note + contract manual_note for approve/consent/redaction rules"
+  },
+  {
+   "name": "cewl",
+   "binary": "cewl",
+   "category": "wordlists",
+   "class": "offline-analysis",
+   "reason": "signal runner (cewl.go): max 4 in-scope http(s) bases, cewl -d 2 -m 5 --lowercase -w file base, same-host only, wordlist capped 20000. Not offline analysis - spiders live target."
+  },
+  {
+   "name": "metasploit",
+   "binary": "msfconsole",
+   "category": "exploitation-assist",
+   "class": "catalog-only",
+   "reason": "batch12-16 manual (catalog-only): never auto-run in web hunt; see catalog safe_note + contract manual_note for approve/consent/redaction rules"
+  },
+  {
+   "name": "exploitdb",
+   "binary": "searchsploit",
+   "category": "exploitation-assist",
+   "class": "offline-analysis",
+   "reason": "offline correlation only, no live pipeline stage: runner searchsploit --json <product> per whatweb-fingerprinted product (cap 3), RESULTS_EXPLOIT rows are Context references, exploit code never opened/copied/run; signal-gated on fingerprint existing (batch03)"
+  },
+  {
+   "name": "ghidra",
+   "binary": "analyzeHeadless",
+   "category": "exploitation-assist",
+   "class": "offline-analysis",
+   "reason": "batch12-16 manual (offline-analysis): never auto-run in web hunt; see catalog safe_note + contract manual_note for approve/consent/redaction rules"
+  },
+  {
+   "name": "exiftool",
+   "binary": "exiftool",
+   "category": "reporting",
+   "class": "offline-analysis",
+   "reason": "batch12-16 manual (offline-analysis): never auto-run in web hunt; see catalog safe_note + contract manual_note for approve/consent/redaction rules"
+  },
+  {
+   "name": "apktool",
+   "binary": "apktool",
+   "category": "mobile",
+   "class": "offline-analysis",
+   "reason": "batch12-16 manual (offline-analysis): never auto-run in web hunt; see catalog safe_note + contract manual_note for approve/consent/redaction rules"
+  },
+  {
+   "name": "jadx",
+   "binary": "jadx",
+   "category": "mobile",
+   "class": "offline-analysis",
+   "reason": "batch12-16 manual (offline-analysis): never auto-run in web hunt; see catalog safe_note + contract manual_note for approve/consent/redaction rules"
+  },
+  {
+   "name": "adb",
+   "binary": "adb",
+   "category": "mobile",
+   "class": "catalog-only",
+   "reason": "batch12-16 manual (catalog-only): never auto-run in web hunt; see catalog safe_note + contract manual_note for approve/consent/redaction rules"
+  },
+  {
+   "name": "mitmproxy",
+   "binary": "mitmproxy",
+   "category": "proxy",
+   "class": "catalog-only",
+   "reason": "batch12-16 manual (catalog-only): never auto-run in web hunt; see catalog safe_note + contract manual_note for approve/consent/redaction rules"
+  },
+  {
+   "name": "burpsuite",
+   "binary": "burpsuite",
+   "category": "proxy",
+   "class": "catalog-only",
+   "reason": "batch12-16 manual (catalog-only): never auto-run in web hunt; see catalog safe_note + contract manual_note for approve/consent/redaction rules"
+  },
+  {
+   "name": "commix",
+   "binary": "commix",
+   "category": "exploitation-assist",
+   "class": "catalog-only",
+   "reason": "exploit-phase only, no hunt pipeline invocation: runner commix -u <url> -p <param> --batch --disable-coloring --delay=0.2 --level=1 --technique=cet (f file-based excluded) --os-cmd=<allowlist id/whoami/hostname/pwd> or --file-read=<approved path>, behind --approve commix; annotates existing bc_command-injection candidate, never creates one (batch03)"
+  },
+  {
+   "name": "wireshark",
+   "binary": "wireshark",
+   "category": "ports",
+   "class": "network",
+   "reason": "batch12-16 manual (network): never auto-run in web hunt; see catalog safe_note + contract manual_note for approve/consent/redaction rules"
+  },
+  {
+   "name": "tshark",
+   "binary": "tshark",
+   "category": "ports",
+   "class": "network",
+   "reason": "batch12-16 manual (network): never auto-run in web hunt; see catalog safe_note + contract manual_note for approve/consent/redaction rules"
+  },
+  {
+   "name": "tcpdump",
+   "binary": "tcpdump",
+   "category": "ports",
+   "class": "network",
+   "reason": "batch12-16 manual (network): never auto-run in web hunt; see catalog safe_note + contract manual_note for approve/consent/redaction rules"
+  },
+  {
+   "name": "wget",
+   "binary": "wget",
+   "category": "web",
+   "class": "catalog-only",
+   "reason": "batch12-16 manual (catalog-only): never auto-run in web hunt; see catalog safe_note + contract manual_note for approve/consent/redaction rules"
+  },
+  {
+   "name": "jq",
+   "binary": "jq",
+   "category": "reporting",
+   "class": "catalog-only",
+   "reason": "batch12-16 manual (catalog-only): never auto-run in web hunt; see catalog safe_note + contract manual_note for approve/consent/redaction rules"
+  },
+  {
+   "name": "git",
+   "binary": "git",
+   "category": "recon",
+   "class": "catalog-only",
+   "reason": "batch12-16 manual (catalog-only): never auto-run in web hunt; see catalog safe_note + contract manual_note for approve/consent/redaction rules"
+  },
+  {
+   "name": "whois",
+   "binary": "whois",
+   "category": "recon",
+   "class": "catalog-only",
+   "reason": "catalog-only reference entry; no pipeline invocation defined and none forced"
+  },
+  {
+   "name": "dig",
+   "binary": "dig",
+   "category": "dns",
+   "class": "network",
+   "reason": "network-layer tool (ports, packets, SMB, brute-force over the wire); no role in the web recon pipeline"
+  },
+  {
+   "name": "traceroute",
+   "binary": "traceroute",
+   "category": "recon",
+   "class": "network",
+   "reason": "batch12-16 manual (network): never auto-run in web hunt; see catalog safe_note + contract manual_note for approve/consent/redaction rules"
+  },
+  {
+   "name": "fping",
+   "binary": "fping",
+   "category": "ports",
+   "class": "network",
+   "reason": "batch12-16 manual (network): never auto-run in web hunt; see catalog safe_note + contract manual_note for approve/consent/redaction rules"
+  },
+  {
+   "name": "p0f",
+   "binary": "p0f",
+   "category": "ports",
+   "class": "network",
+   "reason": "batch12-16 manual (network): never auto-run in web hunt; see catalog safe_note + contract manual_note for approve/consent/redaction rules"
+  },
+  {
+   "name": "swaks",
+   "binary": "swaks",
+   "category": "recon",
+   "class": "network",
+   "reason": "approve-smtp gated runner: EHLO probe --quit-after EHLO (no-STARTTLS only on seen EHLO 250); relay probe second gate + own external mailbox --quit-after RCPT, no DATA ever, own-domain acceptance is not relay."
+  },
+  {
+   "name": "openssl",
+   "binary": "openssl",
+   "category": "crypto",
+   "class": "catalog-only",
+   "reason": "fallback runner (recon_extra.go): only when testssl AND sslscan unavailable; openssl s_client -connect host:443 -servername host -verify_hostname host -showcerts, max 2 hosts, expiry candidate only."
+  },
+  {
+   "name": "gpg",
+   "binary": "gpg",
+   "category": "crypto",
+   "class": "catalog-only",
+   "reason": "batch12-16 manual (catalog-only): never auto-run in web hunt; see catalog safe_note + contract manual_note for approve/consent/redaction rules"
+  },
+  {
+   "name": "shodan",
+   "binary": "shodan",
+   "category": "osint",
+   "class": "network",
+   "reason": "network-layer tool (ports, packets, SMB, brute-force over the wire); no role in the web recon pipeline"
+  },
+  {
+   "name": "censys",
+   "binary": "censys",
+   "category": "osint",
+   "class": "network",
+   "reason": "network-layer tool (ports, packets, SMB, brute-force over the wire); no role in the web recon pipeline"
+  },
+  {
+   "name": "bandit",
+   "binary": "bandit",
+   "category": "web",
+   "class": "offline-analysis",
+   "reason": "batch12-16 manual (offline-analysis): never auto-run in web hunt; see catalog safe_note + contract manual_note for approve/consent/redaction rules"
+  },
+  {
+   "name": "trivy",
+   "binary": "trivy",
+   "category": "web",
+   "class": "offline-analysis",
+   "reason": "batch12-16 manual (offline-analysis): never auto-run in web hunt; see catalog safe_note + contract manual_note for approve/consent/redaction rules"
+  }
+ ]
+}

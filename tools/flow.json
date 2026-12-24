@@ -1,0 +1,2444 @@
+{
+ "version": 1,
+ "generated": "2026-11-23",
+ "plan": "plan/64-INFO-FLOW.md",
+ "total": 152,
+ "by_class": {
+  "web-pipeline": 110,
+  "catalog-only": 14,
+  "offline-analysis": 15,
+  "network": 13,
+  "wireless": 0
+ },
+ "tools": [
+  {
+   "name": "subfinder",
+   "category": "subdomains",
+   "binary": "subfinder",
+   "class": "web-pipeline",
+   "inputs": "target domain",
+   "outputs": "subdomains.txt",
+   "downstream": [
+    "httpx",
+    "dnsx",
+    "puredns"
+   ],
+   "bug_classes": [
+    "subdomain-takeover",
+    "exposed-admin",
+    "exposed-api"
+   ],
+   "purpose": "Passive subdomain enumeration from public sources; first producer in the pipeline."
+  },
+  {
+   "name": "amass",
+   "category": "subdomains",
+   "binary": "amass",
+   "class": "web-pipeline",
+   "inputs": "target domain",
+   "outputs": "subdomains.txt",
+   "downstream": [
+    "httpx",
+    "dnsx",
+    "puredns"
+   ],
+   "bug_classes": [
+    "subdomain-takeover",
+    "exposed-admin",
+    "exposed-api"
+   ],
+   "purpose": "Deep subdomain enumeration, Amass v5: enum (passive default, background engine + asset DB) then subs readback. Union member, never fallback-only."
+  },
+  {
+   "name": "assetfinder",
+   "category": "subdomains",
+   "binary": "assetfinder",
+   "class": "web-pipeline",
+   "inputs": "target domain",
+   "outputs": "subdomains.txt",
+   "downstream": [
+    "httpx",
+    "dnsx"
+   ],
+   "bug_classes": [
+    "subdomain-takeover"
+   ],
+   "purpose": "Lightweight subdomain finder; second fallback in the DAG."
+  },
+  {
+   "name": "chaos",
+   "category": "subdomains",
+   "binary": "chaos",
+   "class": "web-pipeline",
+   "inputs": "target domain (+ProjectDiscovery API key)",
+   "outputs": "subdomains.txt",
+   "downstream": [
+    "httpx",
+    "dnsx"
+   ],
+   "bug_classes": [
+    "subdomain-takeover"
+   ],
+   "purpose": "Chaos dataset subdomains; needs an API key, so only runs when configured."
+  },
+  {
+   "name": "uncover",
+   "category": "recon",
+   "binary": "uncover",
+   "class": "web-pipeline",
+   "inputs": "target domain (+API keys)",
+   "outputs": "live-hosts.txt",
+   "downstream": [
+    "httpx",
+    "naabu"
+   ],
+   "bug_classes": [
+    "exposed-service",
+    "subdomain-takeover"
+   ],
+   "purpose": "Search-engine asset discovery; engines selected from configured keys (default shodan-only burned wrong quota); keys env-only"
+  },
+  {
+   "name": "asnmap",
+   "category": "recon",
+   "binary": "asnmap",
+   "class": "web-pipeline",
+   "inputs": "target domain / ASN",
+   "outputs": "asnmap.json (ranges, hints only)",
+   "downstream": [
+    "mapcidr",
+    "httpx",
+    "naabu"
+   ],
+   "bug_classes": [
+    "exposed-service",
+    "subdomain-takeover"
+   ],
+   "purpose": "ASN/IP-range mapper (PDCP-key gated); ranges are scope-definition hints, never auto-probed."
+  },
+  {
+   "name": "alterx",
+   "category": "subdomains",
+   "binary": "alterx",
+   "class": "web-pipeline",
+   "inputs": "subdomains.txt",
+   "outputs": "subdomains-mutated.txt",
+   "downstream": [
+    "dnsx",
+    "puredns",
+    "httpx"
+   ],
+   "bug_classes": [
+    "subdomain-takeover"
+   ],
+   "purpose": "Permutes known subdomains via stdin (batch06: -l broken in v0.1.0, stdin only; seed cap 200, limit 20000)."
+  },
+  {
+   "name": "gotator",
+   "category": "subdomains",
+   "binary": "gotator",
+   "class": "web-pipeline",
+   "inputs": "subdomains.txt",
+   "outputs": "subdomains-mutated.txt",
+   "downstream": [
+    "dnsx",
+    "puredns",
+    "httpx"
+   ],
+   "bug_classes": [
+    "subdomain-takeover"
+   ],
+   "purpose": "Offline permutation generator from seed file (batch06: -sub is a file, no stdin; seed cap 200, parse cap 20000)."
+  },
+  {
+   "name": "puredns",
+   "category": "dns",
+   "binary": "puredns",
+   "class": "web-pipeline",
+   "inputs": "subdomains.txt",
+   "outputs": "dns-records.json (resolved)",
+   "downstream": [
+    "httpx",
+    "subjack",
+    "subzy"
+   ],
+   "bug_classes": [
+    "subdomain-takeover"
+   ],
+   "purpose": "DNS resolver via massdns (batch06: rate-limited 200/20 qps; BLOCKED when massdns/resolvers missing, never silent zero)."
+  },
+  {
+   "name": "shuffledns",
+   "category": "dns",
+   "binary": "shuffledns",
+   "class": "web-pipeline",
+   "inputs": "subdomains.txt (+wordlist)",
+   "outputs": "dns-records.json (resolved)",
+   "downstream": [
+    "httpx",
+    "subjack"
+   ],
+   "bug_classes": [
+    "subdomain-takeover"
+   ],
+   "purpose": "Mass DNS brute-force/resolution with wildcard filtering."
+  },
+  {
+   "name": "github-subdomains",
+   "category": "subdomains",
+   "binary": "github-subdomains",
+   "class": "web-pipeline",
+   "inputs": "target domain (+GitHub token)",
+   "outputs": "subdomains.txt",
+   "downstream": [
+    "httpx",
+    "dnsx"
+   ],
+   "bug_classes": [
+    "subdomain-takeover",
+    "secret-exposure"
+   ],
+   "purpose": "Subdomains mined from public GitHub code/search."
+  },
+  {
+   "name": "gitlab-subdomains",
+   "category": "subdomains",
+   "binary": "gitlab-subdomains",
+   "class": "web-pipeline",
+   "inputs": "target domain (+GitLab token)",
+   "outputs": "subdomains.txt",
+   "downstream": [
+    "httpx",
+    "dnsx"
+   ],
+   "bug_classes": [
+    "subdomain-takeover",
+    "secret-exposure"
+   ],
+   "purpose": "Subdomains mined from public GitLab code/search (batch06: stdout only, no -o/-k in installed build)."
+  },
+  {
+   "name": "nextr4y",
+   "category": "subdomains",
+   "binary": "nextr4y",
+   "class": "web-pipeline",
+   "inputs": "live in-scope bases",
+   "outputs": "Next.js tech + routes/URLs",
+   "downstream": [
+    "httpx",
+    "nuclei",
+    "shikari:correlate"
+   ],
+   "bug_classes": [
+    "subdomain-takeover"
+   ],
+   "purpose": "Next.js fingerprint: detection, versions, build ID, router, manifest routes + discovered URLs merged to inventory (NOT a subdomain enumerator; serve/MCP never auto-run)"
+  },
+  {
+   "name": "subEX",
+   "category": "subdomains",
+   "binary": "subEX",
+   "class": "web-pipeline",
+   "inputs": "target domain",
+   "outputs": "subdomains.txt",
+   "downstream": [
+    "httpx",
+    "dnsx"
+   ],
+   "bug_classes": [
+    "subdomain-takeover"
+   ],
+   "purpose": "Subdomain enumeration via search-engine scraping."
+  },
+  {
+   "name": "sigsubs",
+   "category": "subdomains",
+   "binary": "sigsubs",
+   "class": "web-pipeline",
+   "inputs": "target domain",
+   "outputs": "subdomains.txt",
+   "downstream": [
+    "httpx",
+    "dnsx"
+   ],
+   "bug_classes": [
+    "subdomain-takeover"
+   ],
+   "purpose": "Subdomains from certificate-transparency / signature data."
+  },
+  {
+   "name": "sdlookup",
+   "category": "subdomains",
+   "binary": "sdlookup",
+   "class": "web-pipeline",
+   "inputs": "ips.txt (dnsx A/AAAA, public only)",
+   "outputs": "subdomains.txt",
+   "downstream": [
+    "httpx",
+    "dnsx"
+   ],
+   "bug_classes": [
+    "subdomain-takeover"
+   ],
+   "purpose": "Shodan internetdb IP->hostname enrichment (not a subdomain aggregator); hostnames scope-filtered at merge."
+  },
+  {
+   "name": "subjack",
+   "category": "subdomains",
+   "binary": "subjack",
+   "class": "web-pipeline",
+   "inputs": "subdomains.txt + dns-records.json",
+   "outputs": "takeover-candidates.json",
+   "downstream": [
+    "shikari:hunters",
+    "shikari:validate"
+   ],
+   "bug_classes": [
+    "subdomain-takeover"
+   ],
+   "purpose": "Checks enumerated subdomains for dangling DNS takeover fingerprints."
+  },
+  {
+   "name": "subzy",
+   "category": "subdomains",
+   "binary": "subzy",
+   "class": "web-pipeline",
+   "inputs": "subdomains.txt + dns-records.json",
+   "outputs": "takeover-candidates.json",
+   "downstream": [
+    "shikari:hunters",
+    "shikari:validate"
+   ],
+   "bug_classes": [
+    "subdomain-takeover"
+   ],
+   "purpose": "Subdomain takeover checker (CNAME fingerprints); feeds H-takeover validation."
+  },
+  {
+   "name": "SubOver",
+   "category": "subdomains",
+   "binary": "SubOver",
+   "class": "web-pipeline",
+   "inputs": "subdomains.txt + dns-records.json",
+   "outputs": "takeover-candidates.json",
+   "downstream": [
+    "shikari:hunters",
+    "shikari:validate"
+   ],
+   "bug_classes": [
+    "subdomain-takeover"
+   ],
+   "purpose": "Subdomain takeover detection; same role as subzy, different fingerprints."
+  },
+  {
+   "name": "dnsx",
+   "category": "dns",
+   "binary": "dnsx",
+   "class": "web-pipeline",
+   "inputs": "subdomains.txt",
+   "outputs": "dns-records.json",
+   "downstream": [
+    "httpx",
+    "subjack",
+    "subzy"
+   ],
+   "bug_classes": [
+    "subdomain-takeover"
+   ],
+   "purpose": "DNS toolkit: A/CNAME/TXT records for enumerated names; takeover input."
+  },
+  {
+   "name": "tlsx",
+   "category": "crypto",
+   "binary": "tlsx",
+   "class": "web-pipeline",
+   "inputs": "live-hosts.txt",
+   "outputs": "fingerprint.json (tls)",
+   "downstream": [
+    "testssl",
+    "shikari:correlate"
+   ],
+   "bug_classes": [
+    "h05",
+    "known-cve"
+   ],
+   "purpose": "TLS fingerprint (no -rl flag exists; -san cannot combine with probes; SANs in JSON, scope-rechecked)"
+  },
+  {
+   "name": "cdncheck",
+   "category": "recon",
+   "binary": "cdncheck",
+   "class": "web-pipeline",
+   "inputs": "live-hosts.txt",
+   "outputs": "fingerprint.json (cdn)",
+   "downstream": [
+    "cdnstrip"
+   ],
+   "bug_classes": [
+    "info-disclosure"
+   ],
+   "purpose": "CDN detector; tells whether a host hides behind a CDN (affects what a scan actually hits)."
+  },
+  {
+   "name": "mapcidr",
+   "category": "recon",
+   "binary": "mapcidr",
+   "class": "web-pipeline",
+   "inputs": "ip-ranges.txt",
+   "outputs": "ips.txt",
+   "downstream": [
+    "httpx",
+    "naabu"
+   ],
+   "bug_classes": [
+    "exposed-service"
+   ],
+   "purpose": "CIDR expander; turns ranges into the IP list httpx/naabu consume."
+  },
+  {
+   "name": "httpx",
+   "category": "recon",
+   "binary": "httpx",
+   "class": "web-pipeline",
+   "inputs": "subdomains.txt",
+   "outputs": "live-hosts.txt + fingerprint.json (headers/tech)",
+   "downstream": [
+    "naabu",
+    "katana",
+    "webanalyze"
+   ],
+   "bug_classes": [
+    "h02",
+    "h05",
+    "h06",
+    "exposed-admin"
+   ],
+   "purpose": "HTTP prober; PRIMARY live-hosts step \u2014 status, title, tech-detect, headers. The single most load-bearing tool in the pipeline."
+  },
+  {
+   "name": "katana",
+   "category": "crawling",
+   "binary": "katana",
+   "class": "web-pipeline",
+   "inputs": "live-hosts.txt",
+   "outputs": "urls.txt + js-chunks",
+   "downstream": [
+    "gf",
+    "jsluice",
+    "arjun",
+    "nuclei"
+   ],
+   "bug_classes": [
+    "h02",
+    "h05",
+    "h06",
+    "h08",
+    "h13",
+    "h14",
+    "h15",
+    "h16",
+    "a01"
+   ],
+   "purpose": "Crawl every live in-scope base (fqdn scope, omit raw/body, page cap; request.endpoint JSONL)"
+  },
+  {
+   "name": "gospider",
+   "category": "crawling",
+   "binary": "gospider",
+   "class": "web-pipeline",
+   "inputs": "live-hosts.txt",
+   "outputs": "urls.txt",
+   "downstream": [
+    "gf",
+    "jsluice",
+    "arjun"
+   ],
+   "bug_classes": [
+    "h02",
+    "h05",
+    "h06",
+    "h16"
+   ],
+   "purpose": "Fast web spider; crawl fallback when katana yields 0."
+  },
+  {
+   "name": "hakrawler",
+   "category": "crawling",
+   "binary": "hakrawler",
+   "class": "web-pipeline",
+   "inputs": "live-hosts.txt",
+   "outputs": "urls.txt",
+   "downstream": [
+    "gf",
+    "jsluice"
+   ],
+   "bug_classes": [
+    "h02",
+    "h05",
+    "h06",
+    "h16"
+   ],
+   "purpose": "Simple crawler for links/JS; crawl fallback."
+  },
+  {
+   "name": "cariddi",
+   "category": "crawling",
+   "binary": "cariddi",
+   "class": "web-pipeline",
+   "inputs": "live-hosts.txt",
+   "outputs": "urls.txt + endpoints.json",
+   "downstream": [
+    "gf",
+    "jsluice",
+    "arjun"
+   ],
+   "bug_classes": [
+    "h02",
+    "h05",
+    "h06",
+    "h16"
+   ],
+   "purpose": "Crawler that also flags endpoints and secrets in responses."
+  },
+  {
+   "name": "gau",
+   "category": "crawling",
+   "binary": "gau",
+   "class": "web-pipeline",
+   "inputs": "target domain",
+   "outputs": "urls.txt (archived)",
+   "downstream": [
+    "uro",
+    "gf",
+    "arjun",
+    "nuclei"
+   ],
+   "bug_classes": [
+    "h02",
+    "h05",
+    "h06",
+    "h13",
+    "h16",
+    "a01"
+   ],
+   "purpose": "GetAllURLs: archived URLs from AlienVault/CommonCrawl/Wayback; feeds endpoints when live crawl is thin."
+  },
+  {
+   "name": "waybackurls",
+   "category": "crawling",
+   "binary": "waybackurls",
+   "class": "web-pipeline",
+   "inputs": "target domain",
+   "outputs": "urls.txt (archived)",
+   "downstream": [
+    "uro",
+    "gf",
+    "arjun"
+   ],
+   "bug_classes": [
+    "h02",
+    "h05",
+    "h06",
+    "h13",
+    "h16",
+    "a01"
+   ],
+   "purpose": "Wayback Machine URLs; archived-endpoint source, same role as gau."
+  },
+  {
+   "name": "subjs",
+   "category": "crawling",
+   "binary": "subjs",
+   "class": "web-pipeline",
+   "inputs": "live-hosts.txt",
+   "outputs": "js-inventory.json",
+   "downstream": [
+    "jsluice",
+    "jsleak",
+    "jsubfinder",
+    "secretz"
+   ],
+   "bug_classes": [
+    "secret-exposure",
+    "h16"
+   ],
+   "purpose": "Collects JS files from live hosts; input to the JS secret scanners."
+  },
+  {
+   "name": "getJS",
+   "category": "crawling",
+   "binary": "getJS",
+   "class": "web-pipeline",
+   "inputs": "live-hosts.txt",
+   "outputs": "js-inventory.json",
+   "downstream": [
+    "jsluice",
+    "jsubfinder"
+   ],
+   "bug_classes": [
+    "secret-exposure",
+    "h16"
+   ],
+   "purpose": "Fetches JS files from a target; feeds secret scanning."
+  },
+  {
+   "name": "sourcemapper",
+   "category": "crawling",
+   "binary": "sourcemapper",
+   "class": "web-pipeline",
+   "inputs": "js-inventory.json",
+   "outputs": "js-source-maps + endpoints",
+   "downstream": [
+    "jsluice",
+    "gf",
+    "arjun"
+   ],
+   "bug_classes": [
+    "secret-exposure",
+    "info-disclosure",
+    "h16"
+   ],
+   "purpose": "Downloads JS source maps; original source often leaks endpoints and secrets."
+  },
+  {
+   "name": "page-fetch",
+   "category": "crawling",
+   "binary": "page-fetch",
+   "class": "web-pipeline",
+   "inputs": "urls.txt",
+   "outputs": "js-inventory.json",
+   "downstream": [
+    "jsluice",
+    "jsleak"
+   ],
+   "bug_classes": [
+    "secret-exposure"
+   ],
+   "purpose": "Fetches pages and extracts linked JS; feeds the JS inventory."
+  },
+  {
+   "name": "naabu",
+   "category": "ports",
+   "binary": "naabu",
+   "class": "web-pipeline",
+   "inputs": "live-hosts.txt",
+   "outputs": "ports.json",
+   "downstream": [
+    "nmap",
+    "shikari:fingerprint",
+    "shikari:hunters"
+   ],
+   "bug_classes": [
+    "exposed-admin",
+    "exposed-service"
+   ],
+   "purpose": "Fast port scanner; PRIMARY port step (only naabu/nmap output counts as real port data \u2014 plan/29)."
+  },
+  {
+   "name": "nuclei",
+   "category": "nuclei",
+   "binary": "nuclei",
+   "class": "web-pipeline",
+   "inputs": "live-hosts.txt + endpoints.txt",
+   "outputs": "candidates.json",
+   "downstream": [
+    "shikari:validate",
+    "shikari:report"
+   ],
+   "bug_classes": [
+    "h02",
+    "h05",
+    "h06",
+    "h08",
+    "h13",
+    "h14",
+    "h15",
+    "h16",
+    "a01",
+    "sqli",
+    "ssti",
+    "ssrf"
+   ],
+   "purpose": "Template vulnerability scanner; the broad hunter \u2014 runs templates over live hosts and endpoints, feeds validate."
+  },
+  {
+   "name": "ffuf",
+   "category": "fuzzing",
+   "binary": "ffuf",
+   "class": "web-pipeline",
+   "inputs": "live-hosts.txt + wordlist",
+   "outputs": "endpoints.txt (found paths)",
+   "downstream": [
+    "gf",
+    "nuclei",
+    "arjun"
+   ],
+   "bug_classes": [
+    "h02",
+    "h05",
+    "h06",
+    "exposed-admin",
+    "info-disclosure"
+   ],
+   "purpose": "Fast web fuzzer: hidden paths/params; DAG endpoints fallback when crawl yields 0 (built-in common-path list)."
+  },
+  {
+   "name": "gobuster",
+   "category": "fuzzing",
+   "binary": "gobuster",
+   "class": "web-pipeline",
+   "inputs": "live-hosts.txt + wordlist",
+   "outputs": "endpoints.txt (found paths)",
+   "downstream": [
+    "gf",
+    "nuclei",
+    "arjun"
+   ],
+   "bug_classes": [
+    "h02",
+    "h05",
+    "h06",
+    "exposed-admin",
+    "info-disclosure"
+   ],
+   "purpose": "Directory/DNS/vhost brute-forcer; endpoints fallback after ffuf."
+  },
+  {
+   "name": "kiterunner",
+   "category": "fuzzing",
+   "binary": "kr",
+   "class": "web-pipeline",
+   "inputs": "live-hosts.txt + endpoints.txt",
+   "outputs": "api-routes.json",
+   "downstream": [
+    "arjun",
+    "nuclei",
+    "gf"
+   ],
+   "bug_classes": [
+    "a01",
+    "h02",
+    "h05",
+    "h06"
+   ],
+   "purpose": "API route brute-forcer; discovers API paths crawlers miss."
+  },
+  {
+   "name": "x8",
+   "category": "fuzzing",
+   "binary": "x8",
+   "class": "web-pipeline",
+   "inputs": "endpoints.txt",
+   "outputs": "params.json",
+   "downstream": [
+    "arjun",
+    "qsreplace",
+    "gf"
+   ],
+   "bug_classes": [
+    "h02",
+    "h05",
+    "h06",
+    "a01"
+   ],
+   "purpose": "Hidden-parameter discovery; params feed the injection hunters."
+  },
+  {
+   "name": "dalfox",
+   "category": "xss",
+   "binary": "dalfox",
+   "class": "web-pipeline",
+   "inputs": "endpoints.txt (params.json)",
+   "outputs": "candidates.json (xss)",
+   "downstream": [
+    "shikari:validate"
+   ],
+   "bug_classes": [
+    "h16"
+   ],
+   "purpose": "XSS scanner (reflected/stored/DOM); primary XSS hunter."
+  },
+  {
+   "name": "kxss",
+   "category": "xss",
+   "binary": "kxss",
+   "class": "web-pipeline",
+   "inputs": "urls.txt (gf xss pattern)",
+   "outputs": "candidates.json (xss)",
+   "downstream": [
+    "shikari:validate"
+   ],
+   "bug_classes": [
+    "h16"
+   ],
+   "purpose": "Reflected-XSS checker over gf-filtered URLs; corroborates dalfox."
+  },
+  {
+   "name": "gxss",
+   "category": "xss",
+   "binary": "gxss",
+   "class": "web-pipeline",
+   "inputs": "urls.txt (gf xss pattern)",
+   "outputs": "candidates.json (xss)",
+   "downstream": [
+    "dalfox",
+    "shikari:validate"
+   ],
+   "bug_classes": [
+    "h16"
+   ],
+   "purpose": "Tests gf-flagged params for reflection; pre-filter before dalfox."
+  },
+  {
+   "name": "airixss",
+   "category": "xss",
+   "binary": "airixss",
+   "class": "web-pipeline",
+   "inputs": "endpoints.txt",
+   "outputs": "candidates.json (xss)",
+   "downstream": [
+    "shikari:validate"
+   ],
+   "bug_classes": [
+    "h16"
+   ],
+   "purpose": "XSS scanner; alternate hunter, same role as dalfox."
+  },
+  {
+   "name": "bxss",
+   "category": "xss",
+   "binary": "bxss",
+   "class": "web-pipeline",
+   "inputs": "endpoints.txt",
+   "outputs": "candidates.json (xss, blind)",
+   "downstream": [
+    "interactsh-client",
+    "shikari:validate"
+   ],
+   "bug_classes": [
+    "h16"
+   ],
+   "purpose": "Blind-XSS hunter; needs an interactsh callback \u2014 blind XSS only."
+  },
+  {
+   "name": "gowitness",
+   "category": "reporting",
+   "binary": "gowitness",
+   "class": "web-pipeline",
+   "inputs": "live-hosts.txt",
+   "outputs": "screenshots/ + report",
+   "downstream": [
+    "shikari:report"
+   ],
+   "bug_classes": [
+    "info-disclosure"
+   ],
+   "purpose": "Web screenshots; visual evidence for the report step (what a host actually serves). [batch12-16 manual truth: see catalog safe_note + contract manual_note; never auto-run unless contract feeds_hunt with approve gate]"
+  },
+  {
+   "name": "qsreplace",
+   "category": "fuzzing",
+   "binary": "qsreplace",
+   "class": "web-pipeline",
+   "inputs": "endpoints.txt",
+   "outputs": "endpoints-fuzzable.txt",
+   "downstream": [
+    "dalfox",
+    "sqlmap",
+    "nuclei"
+   ],
+   "bug_classes": [
+    "h02",
+    "h05",
+    "h06",
+    "h16",
+    "sqli"
+   ],
+   "purpose": "Replaces query values with payload markers; turns endpoints into fuzzable URLs."
+  },
+  {
+   "name": "unfurl",
+   "category": "recon",
+   "binary": "unfurl",
+   "class": "web-pipeline",
+   "inputs": "urls.txt",
+   "outputs": "urls-parsed.json (domains/paths/params)",
+   "downstream": [
+    "gf",
+    "arjun",
+    "uro"
+   ],
+   "bug_classes": [
+    "h02",
+    "h05",
+    "h06",
+    "a01"
+   ],
+   "purpose": "URL parser; splits URLs into components so gf/arjun can route them."
+  },
+  {
+   "name": "uro",
+   "category": "recon",
+   "binary": "uro",
+   "class": "web-pipeline",
+   "inputs": "urls.txt",
+   "outputs": "urls-clean.txt",
+   "downstream": [],
+   "bug_classes": [],
+   "purpose": "URL deduper/normaliser; cleans crawl+archive output before hunters see it. [batch12-16 manual truth: see catalog safe_note + contract manual_note; never auto-run unless contract feeds_hunt with approve gate]"
+  },
+  {
+   "name": "unew",
+   "category": "recon",
+   "binary": "unew",
+   "class": "web-pipeline",
+   "inputs": "any .txt artifact",
+   "outputs": "deduped .txt artifact",
+   "downstream": [],
+   "bug_classes": [],
+   "purpose": "Dedupes lines across runs; glue between enumeration rounds. [batch12-16 manual truth: see catalog safe_note + contract manual_note; never auto-run unless contract feeds_hunt with approve gate]"
+  },
+  {
+   "name": "gf",
+   "category": "fuzzing",
+   "binary": "gf",
+   "class": "web-pipeline",
+   "inputs": "urls.txt",
+   "outputs": "urls-by-pattern.json",
+   "downstream": [
+    "dalfox",
+    "sqlmap",
+    "nuclei",
+    "jsluice"
+   ],
+   "bug_classes": [
+    "h02",
+    "h05",
+    "h06",
+    "h16",
+    "sqli",
+    "ssrf"
+   ],
+   "purpose": "Pattern matcher over URLs (XSS/SQLi/SSRF/redirect patterns); routes each URL to the right hunter."
+  },
+  {
+   "name": "hakrevdns",
+   "category": "dns",
+   "binary": "hakrevdns",
+   "class": "web-pipeline",
+   "inputs": "IP list (from dns-records.json)",
+   "outputs": "reverse-dns.json",
+   "downstream": [
+    "httpx",
+    "subfinder"
+   ],
+   "bug_classes": [
+    "exposed-admin",
+    "subdomain-takeover"
+   ],
+   "purpose": "Reverse DNS: IPs back to hostnames, finds sibling hosts on shared infra."
+  },
+  {
+   "name": "hakip2host",
+   "category": "recon",
+   "binary": "hakip2host",
+   "class": "web-pipeline",
+   "inputs": "IP list (from dns-records.json)",
+   "outputs": "hostnames.json",
+   "downstream": [
+    "httpx",
+    "subfinder"
+   ],
+   "bug_classes": [
+    "exposed-admin",
+    "subdomain-takeover"
+   ],
+   "purpose": "IP-to-hostname mapper (reverse DNS at scale); finds sibling hosts, feeds httpx."
+  },
+  {
+   "name": "jsluice",
+   "category": "secrets",
+   "binary": "jsluice",
+   "class": "web-pipeline",
+   "inputs": "staged JS files (scope-guarded fetch first; never remote URLs as args)",
+   "outputs": "secrets.json + endpoints.json",
+   "downstream": [
+    "shikari:validate",
+    "gf"
+   ],
+   "bug_classes": [
+    "secret-exposure",
+    "h16"
+   ],
+   "purpose": "Extracts secrets/endpoints from JS; primary JS secret hunter (needs 64-bit gcc build \u2014 see plan/60)."
+  },
+  {
+   "name": "jsleak",
+   "category": "secrets",
+   "binary": "jsleak",
+   "class": "web-pipeline",
+   "inputs": "js-inventory.json",
+   "outputs": "secrets.json",
+   "downstream": [
+    "shikari:validate"
+   ],
+   "bug_classes": [
+    "secret-exposure"
+   ],
+   "purpose": "JS secret scanner (0xTeles shape: -pattern/-json, stdin URLs). DROP-AUTO: same-name project collision + patterns dep; manual only until identity+fixture pinned by hunter."
+  },
+  {
+   "name": "jsubfinder",
+   "category": "secrets",
+   "binary": "jsubfinder",
+   "class": "web-pipeline",
+   "inputs": "js-inventory.json",
+   "outputs": "subdomains.txt + secrets.json",
+   "downstream": [
+    "dnsx",
+    "httpx",
+    "shikari:validate"
+   ],
+   "bug_classes": [
+    "secret-exposure",
+    "h16"
+   ],
+   "purpose": "JS secrets + hidden endpoints; feeds both secrets and endpoint inventory."
+  },
+  {
+   "name": "secretz",
+   "category": "secrets",
+   "binary": "secretz",
+   "class": "web-pipeline",
+   "inputs": "Travis CI org name + API key (Vault, manual)",
+   "outputs": "fetched CI logs (offline gitleaks scan)",
+   "downstream": [
+    "gitleaks"
+   ],
+   "bug_classes": [
+    "secret-exposure"
+   ],
+   "purpose": "Travis CI org/build/log fetcher (secretz -t <org>, Travis API key in Vault). NOT a JS secret scanner; manual credential-channel only, never auto-hunt. Fetched logs go through gitleaks dir offline."
+  },
+  {
+   "name": "trufflehog",
+   "category": "secrets",
+   "binary": "trufflehog",
+   "class": "web-pipeline",
+   "inputs": "js-inventory.json / repo / live-hosts.txt",
+   "outputs": "secrets.json",
+   "downstream": [
+    "shikari:validate",
+    "gitleaks"
+   ],
+   "bug_classes": [
+    "secret-exposure"
+   ],
+   "purpose": "Secret scanner over staged files; --no-verification PERMANENT, hits unverified, Raw hashed."
+  },
+  {
+   "name": "grype",
+   "category": "web",
+   "binary": "grype",
+   "class": "offline-analysis",
+   "inputs": "syft CycloneDX SBOM (source/date/sha256 recorded)",
+   "outputs": "vuln matches (candidate until reachability+backport check)",
+   "downstream": [],
+   "bug_classes": [],
+   "purpose": "Vulnerability scanner over an SBOM; offline analysis of dependency versions, no live requests. [batch12-16 manual truth: see catalog safe_note + contract manual_note; never auto-run unless contract feeds_hunt with approve gate]"
+  },
+  {
+   "name": "syft",
+   "category": "reporting",
+   "binary": "syft",
+   "class": "offline-analysis",
+   "inputs": "user-supplied image/dir/archive artefact (explicit scheme)",
+   "outputs": "sbom.cdx.json (CycloneDX, feeds grype/trivy manual)",
+   "downstream": [
+    "grype",
+    "trivy"
+   ],
+   "bug_classes": [],
+   "purpose": "SBOM generator; its output feeds grype/trivy \u2014 the fingerprint/SBOM step's dependency inventory. [batch12-16 manual truth: see catalog safe_note + contract manual_note; never auto-run unless contract feeds_hunt with approve gate]"
+  },
+  {
+   "name": "gosec",
+   "category": "web",
+   "binary": "gosec",
+   "class": "offline-analysis",
+   "inputs": "Go source code",
+   "outputs": "vulns.json (static)",
+   "downstream": [],
+   "bug_classes": [],
+   "purpose": "Go static-analysis security scanner; source-code only, no live role. [batch12-16 manual truth: see catalog safe_note + contract manual_note; never auto-run unless contract feeds_hunt with approve gate]"
+  },
+  {
+   "name": "govulncheck",
+   "category": "web",
+   "binary": "govulncheck",
+   "class": "offline-analysis",
+   "inputs": "Go source code / binary",
+   "outputs": "vulns.json (known CVEs)",
+   "downstream": [],
+   "bug_classes": [],
+   "purpose": "Go vulnerability checker against the Go vuln DB; offline, source/binary only. [batch12-16 manual truth: see catalog safe_note + contract manual_note; never auto-run unless contract feeds_hunt with approve gate]"
+  },
+  {
+   "name": "interactsh-client",
+   "category": "ssrf",
+   "binary": "interactsh-client",
+   "class": "web-pipeline",
+   "inputs": "candidate payload (ssrf/xss)",
+   "outputs": "callback-evidence.json",
+   "downstream": [
+    "shikari:validate"
+   ],
+   "bug_classes": [
+    "ssrf",
+    "h16"
+   ],
+   "purpose": "Out-of-band interaction client; proves blind SSRF/XSS by receiving the callback. Evidence, not a scanner."
+  },
+  {
+   "name": "interactsh-server",
+   "category": "ssrf",
+   "binary": "interactsh-server",
+   "class": "catalog-only",
+   "inputs": "interactsh-client config",
+   "outputs": "callback server (self-hosted)",
+   "downstream": [
+    "interactsh-client"
+   ],
+   "bug_classes": [
+    "ssrf"
+   ],
+   "purpose": "MANUAL:infrastructure self-hosted OAST server (batch05): VPS service, readiness-check only; interactsh-client is the feeding lane."
+  },
+  {
+   "name": "pdtm",
+   "category": "reporting",
+   "binary": "pdtm",
+   "class": "catalog-only",
+   "inputs": "catalog.json",
+   "outputs": "installed tools (bin/)",
+   "downstream": [],
+   "bug_classes": [],
+   "purpose": "ProjectDiscovery tool manager; INSTALLS tools. Infrastructure, not a hunter \u2014 it provisions the pipeline, it never runs in it. [batch12-16 manual truth: see catalog safe_note + contract manual_note; never auto-run unless contract feeds_hunt with approve gate]"
+  },
+  {
+   "name": "urlfinder",
+   "category": "crawling",
+   "binary": "urlfinder",
+   "class": "web-pipeline",
+   "inputs": "target domain",
+   "outputs": "urls.txt",
+   "downstream": [
+    "uro",
+    "gf",
+    "arjun"
+   ],
+   "bug_classes": [
+    "h02",
+    "h05",
+    "h06",
+    "h16"
+   ],
+   "purpose": "Passive URL finder (Wayback/CommonCrawl); archived-endpoint source."
+  },
+  {
+   "name": "cloudlist",
+   "category": "cloud",
+   "binary": "cloudlist",
+   "class": "web-pipeline",
+   "inputs": "target domain",
+   "outputs": "cloud-assets.json",
+   "downstream": [
+    "s3scanner",
+    "cloud-enum"
+   ],
+   "bug_classes": [
+    "secret-exposure",
+    "exposed-storage"
+   ],
+   "purpose": "Cloud-asset enumerator (multi-cloud); finds S3/GCP/Azure assets tied to the target."
+  },
+  {
+   "name": "webanalyze",
+   "category": "web",
+   "binary": "webanalyze",
+   "class": "web-pipeline",
+   "inputs": "live-hosts.txt",
+   "outputs": "fingerprint.json (tech stack)",
+   "downstream": [
+    "wpscan",
+    "nuclei",
+    "shikari:correlate"
+   ],
+   "bug_classes": [
+    "h02",
+    "h05",
+    "h06",
+    "known-cve"
+   ],
+   "purpose": "Tech fingerprint (technologies.json dependency; missing file = BLOCKED named skip, never 0 tech; -search=false stops scope widening)"
+  },
+  {
+   "name": "wpprobe",
+   "category": "web",
+   "binary": "wpprobe",
+   "class": "web-pipeline",
+   "inputs": "live-hosts.txt + fingerprint.json (WordPress)",
+   "outputs": "wp-findings.json",
+   "downstream": [
+    "wpscan",
+    "nuclei"
+   ],
+   "bug_classes": [
+    "h02",
+    "h05",
+    "h06",
+    "known-cve"
+   ],
+   "purpose": "WordPress plugin vuln scan (WP-signal + vulnerability DB required; missing DB = BLOCKED, scan without DB is false-clean; vendor rate 50/threads 10 pinned 5/2)"
+  },
+  {
+   "name": "shortscan",
+   "category": "web",
+   "binary": "shortscan",
+   "class": "web-pipeline",
+   "inputs": "live-hosts.txt",
+   "outputs": "IIS short-filename verdict",
+   "downstream": [
+    "shikari:correlate"
+   ],
+   "bug_classes": [
+    "info-disclosure"
+   ],
+   "purpose": "IIS 8.3 short-filename enumeration (IIS-signal only; ~258 method probes incl TRACE/DEBUG even --isvuln, concurrency 2)"
+  },
+  {
+   "name": "favirecon",
+   "category": "recon",
+   "binary": "favirecon",
+   "class": "web-pipeline",
+   "inputs": "live-hosts.txt",
+   "outputs": "fingerprint.json (favicon hash)",
+   "downstream": [
+    "shodan",
+    "censys"
+   ],
+   "bug_classes": [
+    "known-cve",
+    "info-disclosure"
+   ],
+   "purpose": "Favicon-hash fingerprinter; identifies tech (and known CVEs) from a favicon hash."
+  },
+  {
+   "name": "cdnstrip",
+   "category": "recon",
+   "binary": "cdnstrip",
+   "class": "web-pipeline",
+   "inputs": "public IPs of in-scope hosts (dnsx)",
+   "outputs": "origin IPs (context only)",
+   "downstream": [
+    "shikari:correlate"
+   ],
+   "bug_classes": [
+    "exposed-service"
+   ],
+   "purpose": "CDN range check on public IPs of in-scope hosts (stdin IPs, -c 2); non-CDN origin IPs are context only, never probed"
+  },
+  {
+   "name": "s3enum",
+   "category": "cloud",
+   "binary": "s3enum",
+   "class": "web-pipeline",
+   "inputs": "target domain / bucket wordlist",
+   "outputs": "s3-candidates.json",
+   "downstream": [
+    "s3scanner",
+    "shikari:validate"
+   ],
+   "bug_classes": [
+    "exposed-storage"
+   ],
+   "purpose": "S3 bucket enumerator; produces bucket names to test for public read (cf. Bybit Report F pattern)."
+  },
+  {
+   "name": "s3scanner",
+   "category": "cloud",
+   "binary": "s3scanner",
+   "class": "web-pipeline",
+   "inputs": "s3-candidates.json",
+   "outputs": "candidates.json (s3 public-read)",
+   "downstream": [
+    "shikari:validate"
+   ],
+   "bug_classes": [
+    "exposed-storage"
+   ],
+   "purpose": "Tests S3 buckets for public read/write; the hunter for the s3enum output."
+  },
+  {
+   "name": "wafme0w",
+   "category": "web",
+   "binary": "wafme0w",
+   "class": "web-pipeline",
+   "inputs": "live-hosts.txt",
+   "outputs": "fingerprint.json (waf)",
+   "downstream": [
+    "nuclei",
+    "dalfox",
+    "ffuf"
+   ],
+   "bug_classes": [
+    "h02",
+    "h05",
+    "h06"
+   ],
+   "purpose": "WAF fingerprint, baseline mode (1 normal request; vendor default is active XSS/XXE/LFI/SQLi/CMDi probing, rate off)"
+  },
+  {
+   "name": "nosqli",
+   "category": "sqli",
+   "binary": "nosqli",
+   "class": "web-pipeline",
+   "inputs": "endpoints.txt (params.json)",
+   "outputs": "candidates.json (nosql)",
+   "downstream": [
+    "shikari:validate"
+   ],
+   "bug_classes": [
+    "nosql-injection"
+   ],
+   "purpose": "NoSQL injection scanner; hunter for Mongo-style params."
+  },
+  {
+   "name": "afrog",
+   "category": "web",
+   "binary": "afrog",
+   "class": "web-pipeline",
+   "inputs": "live-hosts.txt + endpoints.txt",
+   "outputs": "candidates.json",
+   "downstream": [
+    "shikari:validate"
+   ],
+   "bug_classes": [
+    "h02",
+    "h05",
+    "h06",
+    "known-cve"
+   ],
+   "purpose": "Fast vulnerability scanner; alternate hunter to nuclei."
+  },
+  {
+   "name": "nmap",
+   "category": "ports",
+   "binary": "nmap",
+   "class": "web-pipeline",
+   "inputs": "live-hosts.txt",
+   "outputs": "ports.json",
+   "downstream": [
+    "shikari:fingerprint",
+    "shikari:hunters"
+   ],
+   "bug_classes": [
+    "exposed-admin",
+    "exposed-service"
+   ],
+   "purpose": "Port/service fingerprinting; fallback when naabu yields 0. The only other real port source."
+  },
+  {
+   "name": "ncat",
+   "category": "ports",
+   "binary": "ncat",
+   "class": "network",
+   "inputs": "one host:port from discovery (human-chosen)",
+   "outputs": "raw socket I/O (bounded timeout)",
+   "downstream": [],
+   "bug_classes": [],
+   "purpose": "Netcat (Nmap flavour); manual network plumbing, not a scanner. [batch12-16 manual truth: see catalog safe_note + contract manual_note; never auto-run unless contract feeds_hunt with approve gate]"
+  },
+  {
+   "name": "socat",
+   "category": "ports",
+   "binary": "socat",
+   "class": "network",
+   "inputs": "two bi-addresses (human-chosen, scope-checked)",
+   "outputs": "relayed socket I/O (dumps redacted 0600)",
+   "downstream": [],
+   "bug_classes": [],
+   "purpose": "Socket relay; network plumbing, not a finder. [batch12-16 manual truth: see catalog safe_note + contract manual_note; never auto-run unless contract feeds_hunt with approve gate]"
+  },
+  {
+   "name": "sqlmap",
+   "category": "sqli",
+   "binary": "sqlmap",
+   "class": "web-pipeline",
+   "inputs": "endpoints.txt (params.json)",
+   "outputs": "candidates.json (sqli)",
+   "downstream": [
+    "shikari:validate"
+   ],
+   "bug_classes": [
+    "sqli"
+   ],
+   "purpose": "SQL injection exploitation tool; used here ONLY as a detector with --safe-style flags, and its output must pass validate \u2014 never auto-exploits, never dumps."
+  },
+  {
+   "name": "nikto",
+   "category": "web",
+   "binary": "nikto",
+   "class": "web-pipeline",
+   "inputs": "live-hosts.txt",
+   "outputs": "candidates.json (misconfig)",
+   "downstream": [
+    "shikari:validate",
+    "nuclei"
+   ],
+   "bug_classes": [
+    "h02",
+    "h05",
+    "info-disclosure",
+    "known-cve"
+   ],
+   "purpose": "Web-server misconfiguration scanner; old but useful for headers/server issues."
+  },
+  {
+   "name": "wpscan",
+   "category": "web",
+   "binary": "wpscan",
+   "class": "web-pipeline",
+   "inputs": "live-hosts.txt + fingerprint.json (WordPress)",
+   "outputs": "candidates.json (wp)",
+   "downstream": [
+    "shikari:validate",
+    "nuclei"
+   ],
+   "bug_classes": [
+    "h02",
+    "h05",
+    "h06",
+    "known-cve"
+   ],
+   "purpose": "WordPress vulnerability scanner; runs only on WordPress fingerprint, with version + plugin enumeration."
+  },
+  {
+   "name": "whatweb",
+   "category": "web",
+   "binary": "whatweb",
+   "class": "web-pipeline",
+   "inputs": "live-hosts.txt",
+   "outputs": "fingerprint.json (tech stack)",
+   "downstream": [
+    "webanalyze",
+    "wpscan",
+    "nuclei"
+   ],
+   "bug_classes": [
+    "known-cve"
+   ],
+   "purpose": "Web technology identifier; fingerprint corroboration for webanalyze."
+  },
+  {
+   "name": "wfuzz",
+   "category": "fuzzing",
+   "binary": "wfuzz",
+   "class": "web-pipeline",
+   "inputs": "live-hosts.txt + wordlist",
+   "outputs": "endpoints.txt (found paths)",
+   "downstream": [
+    "gf",
+    "nuclei"
+   ],
+   "bug_classes": [
+    "h02",
+    "h05",
+    "h06"
+   ],
+   "purpose": "Web fuzzer (paths/params/headers); same family as ffuf."
+  },
+  {
+   "name": "feroxbuster",
+   "category": "fuzzing",
+   "binary": "feroxbuster",
+   "class": "web-pipeline",
+   "inputs": "live-hosts.txt + wordlist",
+   "outputs": "endpoints.txt (found paths)",
+   "downstream": [
+    "gf",
+    "nuclei"
+   ],
+   "bug_classes": [
+    "exposed-admin",
+    "info-disclosure"
+   ],
+   "purpose": "Recursive content discovery; same role as ffuf with recursion."
+  },
+  {
+   "name": "joomscan",
+   "category": "web",
+   "binary": "joomscan",
+   "class": "web-pipeline",
+   "inputs": "live-hosts.txt + fingerprint.json (Joomla)",
+   "outputs": "candidates.json (joomla)",
+   "downstream": [
+    "shikari:validate"
+   ],
+   "bug_classes": [
+    "h02",
+    "h05",
+    "h06",
+    "known-cve"
+   ],
+   "purpose": "Joomla scanner; runs only on Joomla fingerprint."
+  },
+  {
+   "name": "dnsrecon",
+   "category": "dns",
+   "binary": "dnsrecon",
+   "class": "network",
+   "inputs": "target domain",
+   "outputs": "dns-records.json",
+   "downstream": [
+    "subfinder",
+    "dnsx"
+   ],
+   "bug_classes": [
+    "info-disclosure"
+   ],
+   "purpose": "DNS enumeration (records, zone transfer, brute force) against the DNS server, not the web app."
+  },
+  {
+   "name": "theharvester",
+   "category": "osint",
+   "binary": "theharvester",
+   "class": "web-pipeline",
+   "inputs": "target domain",
+   "outputs": "subdomains.txt + emails.txt",
+   "downstream": [
+    "httpx",
+    "dnsx"
+   ],
+   "bug_classes": [
+    "subdomain-takeover",
+    "info-disclosure"
+   ],
+   "purpose": "crtsh-only passive subdomain source (batch05 host:ip JSON fixed); emails counted never stored."
+  },
+  {
+   "name": "hashcat",
+   "category": "exploitation-assist",
+   "binary": "hashcat",
+   "class": "offline-analysis",
+   "inputs": "staged hash copy (cap applied to copy actually cracked) + wordlist + mode",
+   "outputs": "candidate per cracked row (hash-only proof, plaintext never stored)",
+   "downstream": [
+    "shikari:validate"
+   ],
+   "bug_classes": [
+    "credential-exposure"
+   ],
+   "purpose": "Offline password-hash cracker; analyses a captured hash file on this machine. No live role, no network traffic. [batch12-16 manual truth: see catalog safe_note + contract manual_note; never auto-run unless contract feeds_hunt with approve gate]"
+  },
+  {
+   "name": "john",
+   "category": "exploitation-assist",
+   "binary": "john",
+   "class": "offline-analysis",
+   "inputs": "staged hash copy + wordlist",
+   "outputs": "candidate per cracked row (hash-only proof, plaintext never stored)",
+   "downstream": [
+    "shikari:validate"
+   ],
+   "bug_classes": [
+    "credential-exposure"
+   ],
+   "purpose": "John the Ripper; same offline role as hashcat. [batch12-16 manual truth: see catalog safe_note + contract manual_note; never auto-run unless contract feeds_hunt with approve gate]"
+  },
+  {
+   "name": "hydra",
+   "category": "exploitation-assist",
+   "binary": "hydra",
+   "class": "catalog-only",
+   "inputs": "live-hosts.txt + credentials",
+   "outputs": "brute-force result",
+   "downstream": [
+    "shikari:validate"
+   ],
+   "bug_classes": [
+    "credential-exposure"
+   ],
+   "purpose": "Online login brute-forcer. FORBIDDEN under --safe: online brute force is out of scope for web hunts and most programs. Catalog-only, never auto-run."
+  },
+  {
+   "name": "hashid",
+   "category": "crypto",
+   "binary": "hashid",
+   "class": "offline-analysis",
+   "inputs": "hash string (captured, redacted in records)",
+   "outputs": "stdout type candidates (manual, ambiguous)",
+   "downstream": [],
+   "bug_classes": [],
+   "purpose": "Hash identifier; offline hash identification. [batch12-16 manual truth: see catalog safe_note + contract manual_note; never auto-run unless contract feeds_hunt with approve gate]"
+  },
+  {
+   "name": "cewl",
+   "category": "wordlists",
+   "binary": "cewl",
+   "class": "offline-analysis",
+   "inputs": "live-hosts.txt (crawled words)",
+   "outputs": "wordlist.txt",
+   "downstream": [
+    "ffuf",
+    "gobuster",
+    "dirsearch"
+   ],
+   "bug_classes": [
+    "h02",
+    "h05",
+    "h06"
+   ],
+   "purpose": "Wordlist generator spidering in-scope bases depth2 (batch05 signal, -m 5 --lowercase); content-discovery input."
+  },
+  {
+   "name": "metasploit",
+   "category": "exploitation-assist",
+   "binary": "msfconsole",
+   "class": "catalog-only",
+   "inputs": "vulnerability + target",
+   "outputs": "exploitation session",
+   "downstream": [],
+   "bug_classes": [],
+   "purpose": "Exploitation framework, WSL Kali apt, DB optional -n. NEVER auto-run: approve:exploit one module + one host, Tier A aux allowlist first, Tier D exploit run never in runner."
+  },
+  {
+   "name": "exploitdb",
+   "category": "exploitation-assist",
+   "binary": "searchsploit",
+   "class": "offline-analysis",
+   "inputs": "service/version string",
+   "outputs": "exploit-references.json",
+   "downstream": [
+    "shikari:correlate"
+   ],
+   "bug_classes": [
+    "known-cve"
+   ],
+   "purpose": "Offline exploit database lookup (searchsploit); maps a fingerprinted version to known exploits \u2014 CORRELATION input, never an instruction to run them."
+  },
+  {
+   "name": "ghidra",
+   "category": "exploitation-assist",
+   "binary": "analyzeHeadless",
+   "class": "offline-analysis",
+   "inputs": "binary file",
+   "outputs": "decompiled-source/",
+   "downstream": [],
+   "bug_classes": [],
+   "purpose": "Reverse-engineering suite; offline binary analysis. No live role. [batch12-16 manual truth: see catalog safe_note + contract manual_note; never auto-run unless contract feeds_hunt with approve gate]"
+  },
+  {
+   "name": "exiftool",
+   "category": "reporting",
+   "binary": "exiftool",
+   "class": "offline-analysis",
+   "inputs": "file (captured offline)",
+   "outputs": "metadata.json",
+   "downstream": [],
+   "bug_classes": [
+    "info-disclosure"
+   ],
+   "purpose": "Metadata reader; offline analysis of captured files/documents. [batch12-16 manual truth: see catalog safe_note + contract manual_note; never auto-run unless contract feeds_hunt with approve gate]"
+  },
+  {
+   "name": "apktool",
+   "category": "mobile",
+   "binary": "apktool",
+   "class": "offline-analysis",
+   "inputs": "APK file (captured offline)",
+   "outputs": "decoded-apk/",
+   "downstream": [
+    "jadx"
+   ],
+   "bug_classes": [],
+   "purpose": "Android APK decoder; offline analysis of an app the user owns. No live web role. [batch12-16 manual truth: see catalog safe_note + contract manual_note; never auto-run unless contract feeds_hunt with approve gate]"
+  },
+  {
+   "name": "jadx",
+   "category": "mobile",
+   "binary": "jadx",
+   "class": "offline-analysis",
+   "inputs": "APK file (captured offline)",
+   "outputs": "java-source/",
+   "downstream": [
+    "gitleaks"
+   ],
+   "bug_classes": [
+    "secret-exposure",
+    "hardcoded-credential"
+   ],
+   "purpose": "Android decompiler; offline source recovery, feeds secret review of the app. [batch12-16 manual truth: see catalog safe_note + contract manual_note; never auto-run unless contract feeds_hunt with approve gate]"
+  },
+  {
+   "name": "adb",
+   "category": "mobile",
+   "binary": "adb",
+   "class": "catalog-only",
+   "inputs": "physical Android device (USB)",
+   "outputs": "device shell / APK pull",
+   "downstream": [
+    "apktool",
+    "jadx"
+   ],
+   "bug_classes": [],
+   "purpose": "Android Debug Bridge; needs a PHYSICAL device attached. No web role; catalog-only. [batch12-16 manual truth: see catalog safe_note + contract manual_note; never auto-run unless contract feeds_hunt with approve gate]"
+  },
+  {
+   "name": "mitmproxy",
+   "category": "proxy",
+   "binary": "mitmproxy",
+   "class": "catalog-only",
+   "inputs": "manual browsing session",
+   "outputs": "traffic-log + modified requests",
+   "downstream": [],
+   "bug_classes": [],
+   "purpose": "Interactive intercepting proxy; MANUAL tool \u2014 a human drives it. No auto pipeline role. [batch12-16 manual truth: see catalog safe_note + contract manual_note; never auto-run unless contract feeds_hunt with approve gate]"
+  },
+  {
+   "name": "zaproxy",
+   "category": "proxy",
+   "binary": "zaproxy",
+   "class": "web-pipeline",
+   "inputs": "live-hosts.txt + endpoints.txt",
+   "outputs": "zap.json (context)",
+   "downstream": [
+    "shikari:validate"
+   ],
+   "bug_classes": [
+    "h02",
+    "h05",
+    "h06",
+    "h16",
+    "sqli"
+   ],
+   "purpose": "OWASP ZAP DAST scanner; automated web scanner, a legitimate hunter \u2014 but heavy, so opt-in, not in the default DAG."
+  },
+  {
+   "name": "burpsuite",
+   "category": "proxy",
+   "binary": "burpsuite",
+   "class": "catalog-only",
+   "inputs": "manual browsing session",
+   "outputs": "traffic-log + repeater evidence",
+   "downstream": [],
+   "bug_classes": [],
+   "purpose": "Interactive web proxy (Burp); MANUAL \u2014 the human's workbench. SHIKARI never auto-runs Burp; Burp MCP on the laptop is a separate, user-driven lane. [batch12-16 manual truth: see catalog safe_note + contract manual_note; never auto-run unless contract feeds_hunt with approve gate]"
+  },
+  {
+   "name": "testssl",
+   "category": "crypto",
+   "binary": "testssl",
+   "class": "web-pipeline",
+   "inputs": "live-hosts.txt",
+   "outputs": "testssl.json (context)",
+   "downstream": [
+    "shikari:correlate",
+    "sslyze"
+   ],
+   "bug_classes": [
+    "h05",
+    "known-cve"
+   ],
+   "purpose": "TLS/SSL tester; detailed TLS findings feed fingerprint + correlation."
+  },
+  {
+   "name": "sslscan",
+   "category": "crypto",
+   "binary": "sslscan",
+   "class": "web-pipeline",
+   "inputs": "live-hosts.txt",
+   "outputs": "sslscan.json (context)",
+   "downstream": [
+    "testssl"
+   ],
+   "bug_classes": [
+    "h05",
+    "known-cve"
+   ],
+   "purpose": "SSL/TLS scanner; same role as testssl, lighter."
+  },
+  {
+   "name": "sslyze",
+   "category": "crypto",
+   "binary": "sslyze",
+   "class": "web-pipeline",
+   "inputs": "live-hosts.txt",
+   "outputs": "fingerprint.json (tls detail)",
+   "downstream": [
+    "testssl"
+   ],
+   "bug_classes": [
+    "h05",
+    "known-cve"
+   ],
+   "purpose": "TLS configuration analyser; same role as testssl."
+  },
+  {
+   "name": "commix",
+   "category": "exploitation-assist",
+   "binary": "commix",
+   "class": "catalog-only",
+   "inputs": "endpoints.txt (params.json)",
+   "outputs": "candidates.json (command-injection)",
+   "downstream": [
+    "shikari:validate"
+   ],
+   "bug_classes": [
+    "h02"
+   ],
+   "purpose": "Command-injection EXPLOITATION tool. Detection belongs to SHIKARI's own H02 hunters with validate; commix's exploitation mode is manual-only, catalog-only in the pipeline."
+  },
+  {
+   "name": "xsser",
+   "category": "xss",
+   "binary": "xsser",
+   "class": "web-pipeline",
+   "inputs": "endpoints.txt",
+   "outputs": "candidates.json (xss)",
+   "downstream": [
+    "shikari:validate"
+   ],
+   "bug_classes": [
+    "h16"
+   ],
+   "purpose": "Classic XSS detection/exploitation framework; manual follow-up, not auto-run (exploitation mode)."
+  },
+  {
+   "name": "wireshark",
+   "category": "ports",
+   "binary": "wireshark",
+   "class": "network",
+   "inputs": "allowlisted iface + BPF + duration/filesize caps",
+   "outputs": "pcapng manual sensitive 0600 (excluded from bundle)",
+   "downstream": [],
+   "bug_classes": [],
+   "purpose": "Packet analyser (GUI); needs a LOCAL capture \u2014 you cannot capture a remote web target's traffic. Network forensics, not web recon. [batch12-16 manual truth: see catalog safe_note + contract manual_note; never auto-run unless contract feeds_hunt with approve gate]"
+  },
+  {
+   "name": "tshark",
+   "category": "ports",
+   "binary": "tshark",
+   "class": "network",
+   "inputs": "pcap/pcapng own/in-scope (offline -r) or approved capture",
+   "outputs": "field-extract counts (credential fields denied)",
+   "downstream": [],
+   "bug_classes": [],
+   "purpose": "Packet analyser (CLI); same honesty as wireshark \u2014 local captures only. [batch12-16 manual truth: see catalog safe_note + contract manual_note; never auto-run unless contract feeds_hunt with approve gate]"
+  },
+  {
+   "name": "tcpdump",
+   "category": "ports",
+   "binary": "tcpdump",
+   "class": "network",
+   "inputs": "local iface + BPF filter host/port pinned + caps",
+   "outputs": "capture.pcap 0600 (hash recorded, raw excluded from bundle)",
+   "downstream": [],
+   "bug_classes": [],
+   "purpose": "Packet capturer; needs a LOCAL interface. Cannot sniff a remote target; network forensics only. [batch12-16 manual truth: see catalog safe_note + contract manual_note; never auto-run unless contract feeds_hunt with approve gate]"
+  },
+  {
+   "name": "curl",
+   "category": "web",
+   "binary": "curl",
+   "class": "web-pipeline",
+   "inputs": "any URL",
+   "outputs": "raw HTTP response",
+   "downstream": [
+    "shikari:validate"
+   ],
+   "bug_classes": [
+    "h02",
+    "h05",
+    "h06",
+    "h13",
+    "h14",
+    "h15",
+    "h16"
+   ],
+   "purpose": "MANUAL:infrastructure validator transport (batch05): manual PoC replay only, native HTTP validates, never auto-run."
+  },
+  {
+   "name": "wget",
+   "category": "web",
+   "binary": "wget",
+   "class": "catalog-only",
+   "inputs": "one scope-checked URL (redirect hops checked)",
+   "outputs": "quarantined artifact (sha256, size capped)",
+   "downstream": [],
+   "bug_classes": [],
+   "purpose": "File downloader; plumbing for fetching JS/.git artifacts. Generic tool, no hunting logic of its own. [batch12-16 manual truth: see catalog safe_note + contract manual_note; never auto-run unless contract feeds_hunt with approve gate]"
+  },
+  {
+   "name": "jq",
+   "category": "reporting",
+   "binary": "jq",
+   "class": "catalog-only",
+   "inputs": "any .json artifact",
+   "outputs": "filtered .json artifact",
+   "downstream": [],
+   "bug_classes": [],
+   "purpose": "JSON processor; transforms artifacts between steps (filtering, reshaping). Plumbing, but it IS the glue that makes one tool's output the next tool's input. [batch12-16 manual truth: see catalog safe_note + contract manual_note; never auto-run unless contract feeds_hunt with approve gate]"
+  },
+  {
+   "name": "git",
+   "category": "recon",
+   "binary": "git",
+   "class": "catalog-only",
+   "inputs": "scope-checked repo URL, credential-isolated quarantine",
+   "outputs": "quarantined tree (HEAD sha recorded, secrets scan manual)",
+   "downstream": [
+    "gitleaks",
+    "trufflehog"
+   ],
+   "bug_classes": [],
+   "purpose": "Version control CLI; plumbing that fetches a repo (or an exposed .git) so gitleaks/trufflehog can scan it. No hunting logic of its own. [batch12-16 manual truth: see catalog safe_note + contract manual_note; never auto-run unless contract feeds_hunt with approve gate]"
+  },
+  {
+   "name": "whois",
+   "category": "recon",
+   "binary": "whois",
+   "class": "catalog-only",
+   "inputs": "target domain / IP",
+   "outputs": "whois.txt",
+   "downstream": [
+    "asnmap",
+    "theharvester"
+   ],
+   "bug_classes": [
+    "info-disclosure"
+   ],
+   "purpose": "Registration lookup; context (owner, registrar, ASN) \u2014 feeds asnmap, never a finding."
+  },
+  {
+   "name": "dig",
+   "category": "dns",
+   "binary": "dig",
+   "class": "network",
+   "inputs": "target domain",
+   "outputs": "dns-records.json",
+   "downstream": [
+    "dnsx",
+    "puredns"
+   ],
+   "bug_classes": [
+    "info-disclosure"
+   ],
+   "purpose": "DNS lookup CLI; manual DNS checks, same data as dnsx but one query at a time."
+  },
+  {
+   "name": "traceroute",
+   "category": "recon",
+   "binary": "traceroute",
+   "class": "network",
+   "inputs": "live-hosts.txt",
+   "outputs": "route.txt",
+   "downstream": [],
+   "bug_classes": [],
+   "purpose": "Network path tracer; diagnostic, no web output. [batch12-16 manual truth: see catalog safe_note + contract manual_note; never auto-run unless contract feeds_hunt with approve gate]"
+  },
+  {
+   "name": "fping",
+   "category": "ports",
+   "binary": "fping",
+   "class": "network",
+   "inputs": "live-hosts.txt",
+   "outputs": "live-ips.txt",
+   "downstream": [],
+   "bug_classes": [],
+   "purpose": "ICMP prober; liveness check at the network layer (many hosts block ICMP \u2014 httpx is the web liveness test). [batch12-16 manual truth: see catalog safe_note + contract manual_note; never auto-run unless contract feeds_hunt with approve gate]"
+  },
+  {
+   "name": "p0f",
+   "category": "ports",
+   "binary": "p0f",
+   "class": "network",
+   "inputs": "packet capture (local)",
+   "outputs": "os-fingerprint.txt",
+   "downstream": [],
+   "bug_classes": [],
+   "purpose": "Passive OS fingerprinter; needs local packet visibility, no web role. [batch12-16 manual truth: see catalog safe_note + contract manual_note; never auto-run unless contract feeds_hunt with approve gate]"
+  },
+  {
+   "name": "lbd",
+   "category": "web",
+   "binary": "lbd",
+   "class": "web-pipeline",
+   "inputs": "live-hosts.txt",
+   "outputs": "fingerprint.json (load-balancer)",
+   "downstream": [
+    "cdncheck"
+   ],
+   "bug_classes": [
+    "info-disclosure"
+   ],
+   "purpose": "Load-balancer detector; tells whether the target hides behind LB/CDN."
+  },
+  {
+   "name": "urlcrazy",
+   "category": "recon",
+   "binary": "urlcrazy",
+   "class": "web-pipeline",
+   "inputs": "target domain",
+   "outputs": "typosquat-domains.txt",
+   "downstream": [],
+   "bug_classes": [
+    "brand-lookalike"
+   ],
+   "purpose": "Typo-squat domain generator; lookalike domains can be in scope (or out \u2014 scope check first) and feed subdomain enumeration. [batch12-16 manual truth: see catalog safe_note + contract manual_note; never auto-run unless contract feeds_hunt with approve gate]"
+  },
+  {
+   "name": "swaks",
+   "category": "recon",
+   "binary": "swaks",
+   "class": "network",
+   "inputs": "live-hosts.txt (SMTP)",
+   "outputs": "smtp-test.txt",
+   "downstream": [
+    "shikari:validate"
+   ],
+   "bug_classes": [
+    "info-disclosure"
+   ],
+   "purpose": "SMTP transaction tester; manual mail-server diagnostic, no web role."
+  },
+  {
+   "name": "httpie",
+   "category": "web",
+   "binary": "http",
+   "class": "web-pipeline",
+   "inputs": "any URL",
+   "outputs": "raw HTTP response",
+   "downstream": [
+    "shikari:validate"
+   ],
+   "bug_classes": [
+    "h02",
+    "h05",
+    "h06"
+   ],
+   "purpose": "MANUAL:infrastructure validator transport (batch06): apt package httpie provides http/https binaries (no httpie binary); manual PoC replay only, never auto-run."
+  },
+  {
+   "name": "gitleaks",
+   "category": "secrets",
+   "binary": "gitleaks",
+   "class": "web-pipeline",
+   "inputs": ".git exposure / repo clone",
+   "outputs": "secrets.json",
+   "downstream": [
+    "shikari:validate",
+    "trufflehog"
+   ],
+   "bug_classes": [
+    "secret-exposure"
+   ],
+   "purpose": "Git-history secret scanner; runs on an exposed .git directory or a cloned repo, never on a live site directly."
+  },
+  {
+   "name": "massdns",
+   "category": "dns",
+   "binary": "massdns",
+   "class": "web-pipeline",
+   "inputs": "subdomains.txt",
+   "outputs": "dns-records.json (resolved)",
+   "downstream": [
+    "puredns",
+    "shuffledns"
+   ],
+   "bug_classes": [],
+   "purpose": "Stub resolver for very large subdomain lists; same role as puredns. [batch12-16 manual truth: see catalog safe_note + contract manual_note; never auto-run unless contract feeds_hunt with approve gate]"
+  },
+  {
+   "name": "openssl",
+   "category": "crypto",
+   "binary": "openssl",
+   "class": "catalog-only",
+   "inputs": "certificates / keys (captured)",
+   "outputs": "cert-info.txt",
+   "downstream": [
+    "testssl"
+   ],
+   "bug_classes": [
+    "h05"
+   ],
+   "purpose": "Generic crypto CLI; plumbing (cert inspection, s_client probes). No hunting logic of its own."
+  },
+  {
+   "name": "gpg",
+   "category": "crypto",
+   "binary": "gpg",
+   "class": "catalog-only",
+   "inputs": "files / keys (captured)",
+   "outputs": "verified/decrypted files",
+   "downstream": [],
+   "bug_classes": [],
+   "purpose": "Encryption/signing CLI; plumbing for handling captured material. No hunting logic. [batch12-16 manual truth: see catalog safe_note + contract manual_note; never auto-run unless contract feeds_hunt with approve gate]"
+  },
+  {
+   "name": "dirsearch",
+   "category": "fuzzing",
+   "binary": "dirsearch",
+   "class": "web-pipeline",
+   "inputs": "live-hosts.txt + wordlist",
+   "outputs": "endpoints.txt (found paths)",
+   "downstream": [
+    "gf",
+    "nuclei"
+   ],
+   "bug_classes": [
+    "exposed-admin",
+    "info-disclosure"
+   ],
+   "purpose": "Directory brute-forcer; same role as ffuf/gobuster."
+  },
+  {
+   "name": "arjun",
+   "category": "fuzzing",
+   "binary": "arjun",
+   "class": "web-pipeline",
+   "inputs": "endpoints.txt",
+   "outputs": "params.json",
+   "downstream": [
+    "qsreplace",
+    "dalfox",
+    "sqlmap",
+    "nuclei"
+   ],
+   "bug_classes": [
+    "h02",
+    "h05",
+    "h06",
+    "a01"
+   ],
+   "purpose": "HTTP parameter discovery; found params feed injection hunters."
+  },
+  {
+   "name": "ghauri",
+   "category": "sqli",
+   "binary": "ghauri",
+   "class": "web-pipeline",
+   "inputs": "endpoints.txt (params.json)",
+   "outputs": "candidates.json (sqli)",
+   "downstream": [
+    "shikari:validate"
+   ],
+   "bug_classes": [
+    "sqli"
+   ],
+   "purpose": "SQLi detector (boolean/time-based); alternate hunter to sqlmap."
+  },
+  {
+   "name": "shodan",
+   "category": "osint",
+   "binary": "shodan",
+   "class": "network",
+   "inputs": "target domain / IP",
+   "outputs": "exposed-services.json",
+   "downstream": [
+    "nmap",
+    "naabu"
+   ],
+   "bug_classes": [
+    "exposed-service",
+    "known-cve"
+   ],
+   "purpose": "Internet-exposure search engine; external intel on open ports/services \u2014 corroborates the ports step, never replaces a live scan."
+  },
+  {
+   "name": "censys",
+   "category": "osint",
+   "binary": "censys",
+   "class": "network",
+   "inputs": "target domain / IP",
+   "outputs": "exposed-services.json",
+   "downstream": [
+    "nmap",
+    "naabu"
+   ],
+   "bug_classes": [
+    "exposed-service",
+    "known-cve"
+   ],
+   "purpose": "Internet-exposure search engine; same role as shodan."
+  },
+  {
+   "name": "cloud-enum",
+   "category": "cloud",
+   "binary": "cloud_enum",
+   "class": "web-pipeline",
+   "inputs": "target domain / keywords",
+   "outputs": "cloud-assets.json",
+   "downstream": [
+    "s3scanner"
+   ],
+   "bug_classes": [
+    "exposed-storage"
+   ],
+   "purpose": "Keyless public cloud-resource enum from keyword label (batch05 -qs -t 1, WSL lane); names feed s3scanner, never findings."
+  },
+  {
+   "name": "bandit",
+   "category": "web",
+   "binary": "bandit",
+   "class": "offline-analysis",
+   "inputs": "Python source code",
+   "outputs": "vulns.json (static)",
+   "downstream": [],
+   "bug_classes": [],
+   "purpose": "Python static-analysis scanner; source-code only, no live role. [batch12-16 manual truth: see catalog safe_note + contract manual_note; never auto-run unless contract feeds_hunt with approve gate]"
+  },
+  {
+   "name": "trivy",
+   "category": "web",
+   "binary": "trivy",
+   "class": "offline-analysis",
+   "inputs": "SBOM/image/fs/IaC artefact (own/authorized)",
+   "outputs": "vuln/secret/misconfig JSON (secret matches hash-only)",
+   "downstream": [],
+   "bug_classes": [],
+   "purpose": "Vulnerability scanner for images/filesystems/SBOM; offline analysis, corroborates grype. [batch12-16 manual truth: see catalog safe_note + contract manual_note; never auto-run unless contract feeds_hunt with approve gate]"
+  },
+  {
+   "name": "findomain",
+   "category": "subdomains",
+   "binary": "findomain",
+   "class": "web-pipeline",
+   "inputs": "target domain",
+   "outputs": "subdomains.txt",
+   "downstream": [
+    "httpx",
+    "dnsx"
+   ],
+   "bug_classes": [
+    "subdomain-takeover"
+   ],
+   "purpose": "Fast multi-source subdomain enumerator; cross-check for subfinder."
+  },
+  {
+   "name": "graphw00f",
+   "category": "web",
+   "binary": "graphw00f",
+   "class": "web-pipeline",
+   "inputs": "GraphQL endpoint",
+   "outputs": "engine fingerprint",
+   "downstream": [
+    "shikari:validate"
+   ],
+   "bug_classes": [
+    "h06"
+   ],
+   "purpose": "GraphQL engine fingerprint before h06 probes."
+  },
+  {
+   "name": "corsy",
+   "category": "web",
+   "binary": "corsy",
+   "class": "web-pipeline",
+   "inputs": "live URLs",
+   "outputs": "CORS candidates",
+   "downstream": [
+    "shikari:validate"
+   ],
+   "bug_classes": [
+    "h05"
+   ],
+   "purpose": "CORS misconfiguration audit (origin reflection + credentials)."
+  },
+  {
+   "name": "graphql-cop",
+   "category": "web",
+   "binary": "graphql-cop",
+   "class": "web-pipeline",
+   "inputs": "GraphQL endpoint",
+   "outputs": "misconfig checklist",
+   "downstream": [
+    "shikari:validate"
+   ],
+   "bug_classes": [
+    "h06"
+   ],
+   "purpose": "GraphQL misconfiguration audit; DoS checks gated."
+  },
+  {
+   "name": "paramspider",
+   "category": "recon",
+   "binary": "paramspider",
+   "class": "web-pipeline",
+   "inputs": "target domain",
+   "outputs": "param URLs",
+   "downstream": [
+    "arjun",
+    "httpx"
+   ],
+   "bug_classes": [
+    "h02"
+   ],
+   "purpose": "Passive archive parameter mining."
+  },
+  {
+   "name": "wafw00f",
+   "category": "web",
+   "binary": "wafw00f",
+   "class": "web-pipeline",
+   "inputs": "live host",
+   "outputs": "WAF fingerprint",
+   "downstream": [
+    "dalfox",
+    "nuclei"
+   ],
+   "bug_classes": [
+    "h05"
+   ],
+   "purpose": "WAF fingerprint shaping payload choice."
+  },
+  {
+   "name": "retire",
+   "category": "web",
+   "binary": "retire",
+   "class": "web-pipeline",
+   "inputs": "staged JS files",
+   "outputs": "library CVE rows",
+   "downstream": [
+    "shikari:validate"
+   ],
+   "bug_classes": [
+    "known-cve"
+   ],
+   "purpose": "Known-vulnerable JS library detection, offline."
+  },
+  {
+   "name": "xnlinkfinder",
+   "category": "crawling",
+   "binary": "xnLinkFinder",
+   "class": "web-pipeline",
+   "inputs": "staged JS / URL",
+   "outputs": "endpoints+params",
+   "downstream": [
+    "httpx",
+    "arjun"
+   ],
+   "bug_classes": [
+    "h02",
+    "secret-exposure"
+   ],
+   "purpose": "JS endpoint, parameter and wordlist extraction."
+  },
+  {
+   "name": "schemathesis",
+   "category": "fuzzing",
+   "binary": "schemathesis",
+   "class": "web-pipeline",
+   "inputs": "OpenAPI/GraphQL schema",
+   "outputs": "API candidates",
+   "downstream": [
+    "shikari:validate"
+   ],
+   "bug_classes": [
+    "h06",
+    "sqli"
+   ],
+   "purpose": "Schema-driven API fuzzing, approve-gated."
+  },
+  {
+   "name": "clairvoyance",
+   "category": "web",
+   "binary": "clairvoyance",
+   "class": "web-pipeline",
+   "inputs": "GraphQL endpoint",
+   "outputs": "schema.json",
+   "downstream": [
+    "graphql-cop"
+   ],
+   "bug_classes": [
+    "h06"
+   ],
+   "purpose": "GraphQL schema reconstruction via field suggestions."
+  },
+  {
+   "name": "jwt_tool",
+   "category": "crypto",
+   "binary": "jwt_tool",
+   "class": "web-pipeline",
+   "inputs": "own test JWT",
+   "outputs": "JWT candidates",
+   "downstream": [
+    "shikari:validate"
+   ],
+   "bug_classes": [
+    "h08"
+   ],
+   "purpose": "JWT attack toolkit, own token only."
+  },
+  {
+   "name": "crlfuzz",
+   "category": "web",
+   "binary": "crlfuzz",
+   "class": "web-pipeline",
+   "inputs": "URL list",
+   "outputs": "CRLF candidates",
+   "downstream": [
+    "shikari:validate"
+   ],
+   "bug_classes": [
+    "h05"
+   ],
+   "purpose": "CRLF injection detection, approve-gated."
+  },
+  {
+   "name": "xsstrike",
+   "category": "xss",
+   "binary": "xsstrike",
+   "class": "web-pipeline",
+   "inputs": "URL with param",
+   "outputs": "XSS candidates",
+   "downstream": [
+    "shikari:validate"
+   ],
+   "bug_classes": [
+    "h16"
+   ],
+   "purpose": "Context-aware XSS second engine, approve-gated."
+  },
+  {
+   "name": "titus",
+   "category": "secrets",
+   "binary": "titus",
+   "class": "web-pipeline",
+   "inputs": "staged files",
+   "outputs": "secret rows hash-only",
+   "downstream": [
+    "shikari:validate"
+   ],
+   "bug_classes": [
+    "secret-exposure"
+   ],
+   "purpose": "Secret scanning third engine, validation hard-off."
+  },
+  {
+   "name": "smuggler",
+   "category": "web",
+   "binary": "smuggler",
+   "class": "web-pipeline",
+   "inputs": "live host",
+   "outputs": "desync candidates",
+   "downstream": [
+    "shikari:validate"
+   ],
+   "bug_classes": [
+    "h05"
+   ],
+   "purpose": "HTTP request smuggling check, sakht approve gate."
+  }
+ ]
+}

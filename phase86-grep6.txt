@@ -1,0 +1,142 @@
+﻿=== RunPorts/RunSubdomains/RunEndpoints callers ===
+D:\tools\shikari-src\main.go:1089: portResults, portTools := discovery.RunPorts(s, bus, filepath.Join(out, "discovery"))
+D:\tools\shikari-src\main.go:1092: subResults, subTools := discovery.RunSubdomains(s, bus, filepath.Join(out, "discovery"))
+D:\tools\shikari-src\main.go:1095: inv, err := discovery.RunEndpoints(c, s, bus, out)
+D:\tools\shikari-src\discovery\endpoints.go:28: func RunEndpoints(c *core.Client, s *core.Scope, bus *core.Bus, outDir string) (Inventory, error) {
+=== raw/ in discovery tests ===
+D:\tools\shikari-src\discovery\katana_test.go:48: URLsCrawled: 3, EndpointsAdded: 1,
+D:\tools\shikari-src\discovery\katana_test.go:59: if sum.URLsCrawled != 3 || sum.EndpointsAdded != 1 || len(sum.URLs) != 3 {
+=== subdomains.go head + RunSubdomains sig ===
+package discovery
+
+import (
+	"fmt"
+	"strings"
+
+	"shikari/core"
+	"shikari/tools"
+)
+
+// SubdomainResult is one row of discovery/subdomains.json.
+type SubdomainResult struct {
+	Name   string `json:"name"`
+	Live   bool   `json:"live"`
+	Status int    `json:"status"`
+}
+
+// RunSubdomains runs the enum â†’ resolve â†’ probe chain with live parsing:
+// subfinder -json â†’ dnsx -json â†’ httpx -json. Missing tools are logged,
+// not faked. The target itself is always recorded as the seed subdomain.
+//
+// Plan/67: the enum step walks the pipeline's empty-output fallback
+// chain from tools/pipelines.json (subfinder -> amass -> assetfinder
+// -> seed-target-only), resolving each step's argv from the pipeline
+// definition instead of hardcoding it twice. It stops at the first
+// tool that yields names; every attempt is recorded in statuses.
+func RunSubdomains(s *core.Scope, bus *core.Bus, outDir string) ([]SubdomainResult, []ToolStatus) {
+	var statuses []ToolStatus
+	names := map[string]bool{s.Target: true}
+
+	statuses = append(statuses, runSubdomainChain(s, outDir, names)...)
+
+	if out, st := runToolStdin("dnsx", 300, namesList(names), "-silent", "-json"); st.Found {
+		st.Ran = true
+		if parsed, err := ParseDNSXJSON(out); err == nil {
+			for _, r := range parsed {
+				names[r.Host] = true
+			}
+		} else {
+			st.Note = "parse failed, raw output kept in discovery/raw/dnsx.out: " + err.Error()
+			_ = WriteRaw(outDir, "dnsx.out", out)
+		}
+		statuses = append(statuses, st)
+	} else {
+		statuses = append(statuses, st)
+	}
+
+	results := []SubdomainResult{{Name: s.Target, Live: true, Status: 0}}
+	seen := map[string]bool{s.Target: true}
+	if out, st := runToolStdin("httpx", 300, namesList(names), "-silent", "-json"); st.Found {
+		st.Ran = true
+		if parsed, err := ParseHttpxJSONL(out); err == nil {
+			for _, r := range parsed {
+				if !seen[r.Host] {
+					seen[r.Host] = true
+					results = append(results, SubdomainResult{Name: r.Host, Live: true, Status: r.StatusCode})
+				}
+			}
+		} else {
+			st.Note = "parse failed, raw output kept in discovery/raw/httpx.out: " + err.Error()
+=== endpoints.go runTool context ===
+	URLsCrawled    int      `json:"urls_crawled"`
+	EndpointsAdded int      `json:"endpoints_added"`
+	URLs           []string `json:"urls,omitempty"`
+	URLsCapped     bool     `json:"urls_capped"`
+	Generated      string   `json:"generated"`
+}
+
+func writeKatanaSummary(outDir string, s KatanaSummary) {
+	if s.Generated == "" {
+		s.Generated = time.Now().UTC().Format(time.RFC3339)
+	}
+	_ = WriteJSON(outDir, "katana.json", s)
+}
+
+// RunKatana runs katana -jsonl when present and adds crawled URLs to
+// the inventory. Missing katana is logged, not faked. The run is
+// always recorded in <outDir>/katana.json (see KatanaSummary).
+// It returns the tool status so cmdDiscover can count katana in
+// coverage (plan/50: it used to run but never counted).
+func RunKatana(c *core.Client, s *core.Scope, bus *core.Bus, inv *Inventory, outDir string) ToolStatus {
+	out, st := runTool("katana", 300, "-u", "https://"+s.Target, "-jsonl", "-silent", "-d", "3")
+	_ = c
+	if !st.Found {
+		writeKatanaSummary(outDir, KatanaSummary{Tool: "katana", Found: false, Ran: false, Note: st.Note})
+		bus.Publish(core.Event{Kind: "discovery.katana", Summary: "katana not on PATH; step skipped"})
+		return st
+	}
+	urls, err := ParseKatanaJSONL(out)
+	if err != nil {
+		_ = WriteRaw("discovery", "katana.out", out)
+		st = ToolStatus{Tool: "katana", Found: true, Ran: true, Note: "parse failed: " + err.Error()}
+		writeKatanaSummary(outDir, KatanaSummary{Tool: "katana", Found: true, Ran: true,
+			Note: "parse failed: " + err.Error()})
+		bus.Publish(core.Event{Kind: "discovery.katana", Summary: "katana output parse failed: " + err.Error()})
+		return st
+	}
+	added := 0
+	for _, u := range urls {
+		if addURL(inv, "GET", u, "katana") {
+			added++
+=== external.go imports ===
+// Package external runs the installed external scanners (nuclei,
+// dalfox) as a hunt phase and turns their findings into candidates.
+// A scanner that is not installed is a skip with a reason, never a
+// hunt failure â€” the hunt must not fail because a tool is missing.
+// Nuclei runs in every hunt (its bundled templates are read-only
+// GET checks); dalfox sends XSS probes, so it runs only when
+// payloads are armed. Both emit tool_start/tool_done events, so
+// the TUI tools window shows argv + exit.
+package external
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"net/url"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"sort"
+	"strings"
+	"time"
+
+	"shikari/core"
+	"shikari/core/events"
+	"shikari/discovery"
+	"shikari/tools"
+)
+
+=== tui imports of modules/external anywhere ===

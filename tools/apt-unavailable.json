@@ -1,0 +1,5 @@
+{
+ "generated": "2026-11-23",
+ "note": "Apt catalog packages with NO candidate in any configured source. Currently none; repair reports unavailable honestly, never faked as installed.",
+ "unavailable": []
+}

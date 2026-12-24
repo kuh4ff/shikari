@@ -1,0 +1,78 @@
+﻿=== ToolStart/ToolDone emit sites ===
+D:\tools\shikari-src\discovery\ports.go:194: events.Emit(events.ToolStart(argv))
+D:\tools\shikari-src\discovery\ports.go:208: events.Emit(events.ToolDone(argv, exit, time.Since(start).Milliseconds(), note))
+D:\tools\shikari-src\discovery\ports.go:223: events.Emit(events.ToolStart(argv))
+D:\tools\shikari-src\discovery\ports.go:238: events.Emit(events.ToolDone(argv, exit, time.Since(start).Milliseconds(), note))
+D:\tools\shikari-src\tui\live83_test.go:25: events.Emit(events.ToolStart([]string{"katana", "-u", "https://example.test"}))
+D:\tools\shikari-src\tui\live83_test.go:26: events.Emit(events.ToolDone([]string{"katana", "-u", "https://example.test"}, exit, 142, ""))
+D:\tools\shikari-src\tui\live83_test.go:27: events.Emit(events.ToolStart([]string{"nmap", "-sV", "example.test"}))
+D:\tools\shikari-src\tui\live83_test.go:28: events.Emit(events.ToolDone([]string{"nmap", "-sV", "example.test"}, exit, 900, ""))
+=== Payload emit sites ===
+D:\tools\shikari-src\tui\live83_test.go:31: events.Emit(events.Payload("sqli", "q", "magic:sqli", "magic", "https://example.test/api/search?q=marker", 200, 45))
+=== HunterStart/HunterDone emit sites ===
+D:\tools\shikari-src\main.go:1604: events.Emit(events.HunterStart(mod))
+D:\tools\shikari-src\main.go:1774: events.Emit(events.HunterResult(h.Meta().ID, 0, false, 0, "environment missing: "+err.Error()))
+D:\tools\shikari-src\main.go:1779: events.Emit(events.HunterStart(h.Meta().ID))
+D:\tools\shikari-src\main.go:1785: events.Emit(events.HunterResult(h.Meta().ID, len(got), true, time.Since(slugStart).Milliseconds(), strings.Join(sk, "; ")))
+D:\tools\shikari-src\main.go:1826: events.Emit(events.HunterDone(mod, len(cands)-before, ran, time.Since(modStart).Milliseconds()))
+D:\tools\shikari-src\tui\live83_test.go:29: events.Emit(events.HunterStart("a01"))
+D:\tools\shikari-src\tui\live83_test.go:30: events.Emit(events.HunterDone("a01", 1, true, 120))
+D:\tools\shikari-src\tui\live84_test.go:45: events.Emit(events.HunterStart("H01"))
+D:\tools\shikari-src\tui\live84_test.go:46: events.Emit(events.HunterResult("H01", 2, true, 120, ""))
+D:\tools\shikari-src\tui\live84_test.go:47: events.Emit(events.HunterStart("H07"))
+D:\tools\shikari-src\tui\live84_test.go:48: events.Emit(events.HunterResult("H07", 0, false, 0, "no collaborator configured - sink stays Info"))
+D:\tools\shikari-src\tui\live84_test.go:49: events.Emit(events.HunterStart("BC01"))
+D:\tools\shikari-src\tui\live84_test.go:50: events.Emit(events.HunterResult("BC01", 0, true, 40, ""))
+D:\tools\shikari-src\tui\live84_test.go:51: events.Emit(events.HunterStart("bugclasses"))
+D:\tools\shikari-src\tui\live84_test.go:52: events.Emit(events.HunterDone("bugclasses", 0, true, 900))
+D:\tools\shikari-src\tui\live84_test.go:53: events.Emit(events.HunterStart("H17"))
+D:\tools\shikari-src\tui\live84_test.go:152: line := formatEvent(events.HunterResult("H07", 0, false, 0, "no collaborator"))
+D:\tools\shikari-src\tui\live84_test.go:159: line = formatEvent(events.HunterDone("a01", 1, true, 120))
+=== exec.Command tool runners ===
+D:\tools\shikari-src\cmd_update.go:186: cmd := exec.CommandContext(ctx, name, args...)
+D:\tools\shikari-src\cmd_update.go:189: out, err := cmd.CombinedOutput()
+D:\tools\shikari-src\cmd_update.go:906: cmd := exec.CommandContext(ctx2, goBin, "build", "-trimpath", "-ldflags", "-s -w", "-o", filepath.Join("dist", "shikari.exe"), ".")
+D:\tools\shikari-src\cmd_update.go:909: out2, err := cmd.CombinedOutput()
+D:\tools\shikari-src\cmd_update_test.go:315: cmd := exec.Command(prog, "60")
+D:\tools\shikari-src\detach_unix.go:21: cmd := exec.Command(exe, args...)
+D:\tools\shikari-src\detach_windows.go:22: cmd := exec.Command(exe, args...)
+D:\tools\shikari-src\main.go:2354: cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
+D:\tools\shikari-src\serve.go:129: cmd := exec.CommandContext(ctx, exe, args...)
+D:\tools\shikari-src\serve.go:134: out, err := cmd.CombinedOutput()
+D:\tools\shikari-src\serve_test.go:488: if out, err := exec.Command(node, "--check", f.Name()).CombinedOutput(); err != nil {
+D:\tools\shikari-src\discovery\ports.go:197: cmd := exec.CommandContext(ctx, path, args...)
+D:\tools\shikari-src\discovery\ports.go:226: cmd := exec.CommandContext(ctx, path, args...)
+D:\tools\shikari-src\tools\aptpersist.go:277: cmd := exec.CommandContext(ctx, aptGet, "update")
+D:\tools\shikari-src\tools\aptpersist.go:279: out, err := cmd.CombinedOutput()
+D:\tools\shikari-src\tools\aptpersist.go:393: cmd := exec.CommandContext(ctx, aptCache, "depends", "--recurse",
+D:\tools\shikari-src\tools\aptpersist.go:397: out, err := cmd.CombinedOutput()
+D:\tools\shikari-src\tools\aptpersist.go:437: cmd := exec.CommandContext(ctx, aptGet, args...)
+D:\tools\shikari-src\tools\aptpersist.go:440: out, err := cmd.CombinedOutput()
+D:\tools\shikari-src\tools\aptpersist.go:534: dpkg := exec.CommandContext(ctx, dpkgDeb, "--fsys-tarfile", debPath)
+D:\tools\shikari-src\tools\aptpersist.go:536: tarCmd := exec.CommandContext(ctx, tarBin, "--no-same-owner", "-xf", "-", "-C", root)
+D:\tools\shikari-src\tools\aptpersist_test.go:137: cmd := exec.Command(dest, "--version")
+D:\tools\shikari-src\tools\aptpersist_test.go:138: out, err := cmd.CombinedOutput()
+D:\tools\shikari-src\tools\install.go:79: cmd := exec.CommandContext(ctx, name, args...)
+D:\tools\shikari-src\tools\install.go:86: out, err := cmd.CombinedOutput()
+D:\tools\shikari-src\tools\install.go:138: cmd := exec.CommandContext(ctx, goBin, "install", pkg)
+D:\tools\shikari-src\tools\repair_test.go:232: cmd := exec.Command(dpkgDeb, "--build", pkgDir, out)
+D:\tools\shikari-src\tools\repair_test.go:236: if ob, err := cmd.CombinedOutput(); err != nil {
+D:\tools\shikari-src\tools\repair_test.go:291: out, err := exec.Command(filepath.Join(bundled, "dig"), "--version").CombinedOutput()
+D:\tools\shikari-src\tools\verify.go:63: cmd := exec.CommandContext(ctx, path, arg)
+D:\tools\shikari-src\tools\verify.go:64: out, err := cmd.CombinedOutput()
+D:\tools\shikari-src\tools\verify_test.go:201: cmd := exec.Command("go", "build", "-o", out, src)
+D:\tools\shikari-src\tools\verify_test.go:203: if raw, err := cmd.CombinedOutput(); err != nil {
+=== brains.json keys ===
+hunters count: 121
+{"id":"H01","slug":"a01","name":"BOLA Hunter","family":"H","cwe":"CWE-639","ceiling":"High","mode":"probe","module":"a01","impl":"modules/a01_access","summary":"Object IDs -\u003e cross-account replay candidate (own test accounts only).","steps":["Select auth-gated inventory endpoints (admin, /api/user, /api/account, dashboard, escrow, deal, order, settings, profile).","Phase 0 guest probe: GET each gated path unauthenticated; a 200 is a candidate only, never a finding.","Extract object IDs from inventory responses first (extract-first); never guess IDs.","Deep replay: with TWO live, non-expired test sessions, replay each candidate object with the other session\u0027s cookie.","Compare the replayed response field-by-field against the owner\u0027s response; a cross-account read is the candidate."],"env":[{"kind":"inventory","name":"inventory.json","detail":"Discovery inventory (endpoints, params, protocols) from `shikari discover`","optional":false},{"kind":"session","name":"config/sessions.json:role-a","detail":"Live test-account session A (own test account)","optional":false},{"kind":"session","name":"config/sessions.json:role-b","detail":"Live test-account session B (own test account, different user)","optional":false},{"kind":"twin-route","name":"twin /api/user/me + object routes","detail":"Seeded twin routes for the twin-gate replay","optional":true}],"payloads":{"generator":null,"encodings":[],"approval":null,"mutation":"none â€” no payloads for this hunter","detector_wired":false},"validation":{"method":"control + re-probe: fetch an unprobed baseline for the same point, send the probe, then re-send the identical probe once; a candidate needs the same diff twice","control":"unprobed baseline of the same endpoint/parameter","independent":true,"note":"The detector is a different code path from the prober (a05_injection detectors vs pack probers; spec.Reconfirm vs Hunter.Run) â€” a hunter never confirms its own output. H13/BC20 lesson: a detector that re-reads its own candidate is a false positive."},"skips":[{"code":"no-two-live-sessions","reason":"Fewer than 2 live sessions passed the /api/user/me live check â€” DeepReplay is skipped, never faked; the guest probe still runs."},{"code":"no-surface","reason":"No auth-gated path in the inventory."},{"code":"backend-down","reason":"Backend unreachable (e.g. Azure \u0027Web App - Unavailable\u0027) â€” sessions and BOLA cannot proceed."}]}
+{"id":"H02","slug":"h02","name":"Bundle Miner Pro","family":"H","cwe":"CWE-862","ceiling":"Medium","mode":"probe","module":"h02","impl":"modules/h02_bundle","summary":"JS chunks -\u003e hidden endpoints (live + unauth 200 only).","steps":["Take the deep-JS inventory slice: endpoints found only via JS chunks or katana, never via crawl.","GET each JS-only endpoint as guest.","A 200 is a candidate (hidden endpoint, live, unauthenticated); anything else is dropped silently."],"env":[{"kind":"inventory","name":"inventory.json","detail":"Discovery inventory (endpoints, params, protocols) from `shikari discover`","optional":false},{"kind":"external-tool","name":"katana","detail":"JS/API discovery (optional â€” JS-chunk path runs without it)","optional":true}],"payloads":{"generator":null,"encodings":[],"approval":null,"mutation":"none â€” no payloads for this hunter","detector_wired":false},"validation":{"method":"control + re-probe: fetch an unprobed baseline for the same point, send the probe, then re-send the identical probe once; a candidate needs the same diff twice","control":"unprobed baseline of the same endpoint/parameter","independent":true,"note":"The detector is a different code path from the prober (a05_injection detectors vs pack probers; spec.Reconfirm vs Hunter.Run) â€” a hunter never confirms its own output. H13/BC20 lesson: a detector that re-reads its own candidate is a false positive."},"skips":[{"code":"no-surface","reason":"No js-chunk/katana-sourced endpoint in the inventory."},{"code":"tool-missing","reason":"katana absent â€” deep-JS slice is smaller; the hunter still runs on JS chunks."}]}
+{"id":"H03","slug":"burp-otp","name":"OTPwn","family":"H","cwe":"CWE-384","ceiling":"Medium","mode":"pipeline","module":"burp-otp","impl":"burp/otp_flow.go","summary":"OTP flow -\u003e state-machine logic candidate (HAR model only, no guessing).","steps":["Read a user-provided HAR trace; model OTP flow states (requested/sent/verified/failed/locked) from requests whose URL mentions \u0027otp\u0027.","Flag state-machine anomalies (e.g. verified without sent, no lockout after failures) as candidates.","Live OTP verification with a user-supplied code stays manual â€” never automated."],"env":[{"kind":"config-file","name":"trace.har","detail":"User-provided HAR trace of the OTP flow (passed with --har)","optional":false},{"kind":"human","name":"otp-code","detail":"A live OTP code, supplied by the user for a manual check only","optional":true}],"payloads":{"generator":null,"encodings":[],"approval":null,"mutation":"none â€” no payloads for this hunter","detector_wired":false},"validation":{"method":"control + re-probe: fetch an unprobed baseline for the same point, send the probe, then re-send the identical probe once; a candidate needs the same diff twice","control":"unprobed baseline of the same endpoint/parameter","independent":true,"note":"The detector is a different code path from the prober (a05_injection detectors vs pack probers; spec.Reconfirm vs Hunter.Run) â€” a hunter never confirms its own output. H13/BC20 lesson: a detector that re-reads its own candidate is a false positive."},"skips":[{"code":"config-missing","reason":"No HAR trace provided â€” OTP flow cannot be modelled."},{"code":"needs-human","reason":"Live OTP verification needs a user-supplied code and a manual step."}]}
+=== top-level keys ===
+version, schema, truth_total, counts, sources, skip_taxonomy, hunters
+=== go.mod bubbles ===
+
+	charm.land/bubbles/v2 v2.2.2
+	charm.land/bubbletea/v2 v2.1.2
+	charm.land/lipgloss/v2 v2.1.1
+
+

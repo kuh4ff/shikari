@@ -1,0 +1,2156 @@
+{
+ "version": 1,
+ "generated": "2026-11-22",
+ "sources": [
+  "https://www.kali.org/tools/kali-meta/",
+  "https://www.kali.org/tools/hydra/",
+  "https://projectdiscovery.io/open-source",
+  "https://github.com/ibrahimatix0x01/hackingskills/blob/HEAD/skills/bb-recon/references/projectdiscovery-tools.md",
+  "https://owasp-amass.github.io/docs/",
+  "https://trickest.com/tools/amass",
+  "https://github.com/threadsecurity/KingOfBugBountyTips/blob/HEAD/Readme.md",
+  "https://nikhilsec.com/blog/bug-bounty-toolkit-and-workflow",
+  "https://github.com/5h4d0wn1k/cybersecurity-framework/blob/HEAD/tree/web.md",
+  "https://github.com/5h4d0wn1k/cybersecurity-framework/blob/HEAD/tree/vuln-scan.md",
+  "https://github.com/5h4d0wn1k/cybersecurity-framework/blob/HEAD/tree/cloud.md",
+  "https://github.com/furqanahmad34/security-templates/blob/HEAD/offline/SOURCES.md",
+  "https://github.com/nullthrix/BugBounty-Methodology/blob/main/Tools.txt",
+  "https://github.com/mahabub122003/Cyber_Security_Payload/blob/HEAD/ALL_In_One_Manual_Test/bug-bounty-pentest-manual-test-a-to-z.md",
+  "https://docs.cyrion.ai/resources/tools/max",
+  "https://docs.cyrion.ai/resources/tools/lite",
+  "https://docs.gatecheck.dev/bootstrap.html",
+  "https://github.com/scf13/pentestai",
+  "https://exegol.readthedocs.io/en/dev-images/exegol-image/tools.html",
+  "https://github.com/DonatoReis/Secbuild",
+  "https://github.com/tinmarino/vimfiles/blob/HEAD/dotfile/opencode/skills/bugbounty/bugbounty-asset-monitoring/SKILL.md",
+  "https://github.com/zaakirio/reconductor/blob/HEAD/recon-methodology-research.md",
+  "https://github.com/mdma777/antigravity-pentest-skills/blob/HEAD/pentest-recon-osint/references/osint-tools.md",
+  "https://github.com/mtjikuzu/hermes-osint-skill/blob/HEAD/references/tool-catalog.md",
+  "https://github.com/gpheheise/AzureSecurity/blob/HEAD/Hermes%20Skill%20for%20cloud-offensive-security/05-tooling/README.md",
+  "https://github.com/f5-sales-demo/marketplace/blob/HEAD/plugins/osint-framework/skills/cloud-recon/SKILL.md",
+  "https://github.com/sensepost/gowitness/wiki/Installation/545b5a442692198eea19d0bbdc3f587f328f7c40",
+  "https://en.wikipedia.org/wiki/Nmap",
+  "https://www.darknet.org.uk/2006/03/jtr-password-cracking-john-the-ripper-17-released-finally/",
+  "https://blog.rottenwifi.com/best-password-crackers/",
+  "https://vmheaven.io/blog/guides/kali-linux-vps",
+  "https://computingforgeeks.com/upgrade-kali-linux/",
+  "https://www.fosslinux.com/163155/kali-linux-2026-3-released-new-tools-upgrade.htm",
+  "https://www.hackingdream.net/2026/07/web-application-penetration-testing-enum-cheatsheet-checklist.html",
+  "https://github.com/authorss81/llops-android/blob/HEAD/docs/pentest-plan.md",
+  "https://github.com/DragonJAR/Android-Pentesting-Skill/blob/HEAD/references/tool-installation.md",
+  "https://stinger.io/mobile/setup/Linux/",
+  "https://github.com/paulobernardo90/Drake-X/blob/HEAD/docs/kali-setup.md",
+  "https://github.com/alephbeth-ai/htb-skills-kit",
+  "https://www.overflowmybuffers.com/notes/oscp-metasploit-cheatsheet/",
+  "https://secvulnhub.github.io/Documentations/secV/index.html",
+  "https://github.com/aw-junaid/bug-bounty/blob/HEAD/tools/README.md",
+  "https://github.com/kingdonhere-spec/claudeos/blob/HEAD/agents/xss-hunter/CLAUDE.md",
+  "https://gist.github.com/ACK-J/b211d3878a3082ac3b80fc8e4c43238e",
+  "https://github.com/diegochiza/redamon/blob/HEAD/THIRD-PARTY-LICENSES.md",
+  "https://github.com/itssamarth/specter/blob/HEAD/specter/skills/specialized/pentest-tools/references/tools-reference-13-web-penetration.md",
+  "https://github.com/guan4tou2/bug-bounty-vault-framework/blob/HEAD/09%20-%20Knowledge%20Base/Tool%20-%20Arsenal%20Index.md",
+  "https://github.com/Pnwcomputers/ULTIMATE-CYBERSECURITY-MASTER-GUIDE/blob/main/OSINT/OSINT_GUIDE.md",
+  "https://github.com/philfesters/Termux-Security-Tools-Collection/blob/main/TOOLS_INDEX.md",
+  "https://www.devopskit.in/blog/open-source-security-scanners-complete-guide/",
+  "https://claudeskills.club/skills/security-scan-by-cosmix",
+  "https://cloudcaptain.apexforge360.com/docs/tools/devsecops/cheatsheet",
+  "https://www.cmdnf.com/zmap-command-not-found/",
+  "https://hackernoon.com/lite/hack-your-app-before-hackers-do-2025s-mobile-pentesting-playbook",
+  "https://gitmemories.com/ivan-sincek/android-penetration-testing-cheat-sheet",
+  "https://motasem-notes.net/wiki/android-pentesting-notes/",
+  "https://hackwiki.com/02-reconnaissance/enum-web/http.html",
+  "https://awesome.hagicode.com/awesome/awesome-web-hacking/",
+  "https://wiki.altyence.com/ffuf-gobuster-cheatsheet",
+  "https://www.hackingloops.com/gobuster-ffuf-cheat-sheet/",
+  "https://parrotlinux.org/gobuster-ffuf-parrot-linux/",
+  "https://www.makeuseof.com/best-linux-tools-for-directory-bursting/",
+  "https://medium.com/@tanvir.infosec/subdomain-takeover-a-complete-guide-from-beginner-to-advanced-a76958502dfa",
+  "https://bunyaminc0210.github.io/Bug-Bounty-Recon-Methodology-A-to-Z/",
+  "https://shubhamrooter.medium.com/deep-subdomains-enumeration-methodology-da606be0c4c3",
+  "https://thecybertrack.com/subdomain-enumeration-passive-recon-methodology/",
+  "https://www.peachcyber.com/published/1-rto/1-3-clouds/1-3-2-attack-cloud/0-2-2-aws/skills/skills/",
+  "https://www.kayssel.com/newsletter/issue-28/",
+  "https://www.redfoxsec.com/blog/best-practices-for-conducting-aws-penetration-tests",
+  "https://www.davidalvarezp.com/en/projects/websec-audit/",
+  "https://hackkalitools.netlify.app/",
+  "https://www.ifraaz.com/?p=681",
+  "https://rushichaudhari.github.io/posts/2020-05-14-docker-vnc/",
+  "https://gist.github.com/damienstanton/bc6bcda98272acea0eaafea70122c3b9",
+  "https://raw.githubusercontent.com/ghostwond3r/ghostpack/main/ghostpack.sh",
+  "https://github.com/iblu23/iblu_kaligptwithmcp/blob/HEAD/ADVANCED_TOOLS_GUIDE.md",
+  "https://codelabs.cs.pdx.edu/labs/W7.4_exploit1/index.html",
+  "https://www.rawrso.me/ethical-hacking/cheat-sheets",
+  "https://www.thelinuxvault.net/blog/how-to-install-and-use-hydra-in-linux/",
+  "https://en.hackita.it/articoli/amass/",
+  "https://www.footholdosint.com/blog/owasp-amass-deep-dive-for-security-professionals/",
+  "https://medium.com/@felixmelvinchitechi/gau-for-recon-91f8b331293d",
+  "https://gitlab.fbk.eu/lcanello/opencode-base-container",
+  "https://vulnex.vercel.app/tools/gowitness",
+  "https://securitycipher.com/links/all/gowitness/",
+  "https://defektive.github.io/_print/docs/pentest-handbook/",
+  "https://games.aidebatehub.com/programs/apps/network/nmap.html",
+  "https://gist.github.com/y0y0911/f39cc19058719cb473ecfa0482d23862",
+  "https://gl0bal01.com/intel-codex/CTF/CTF_Tools",
+  "http://xhacka.github.io/posts/kali_setup",
+  "https://medium.com/@yamin21/bug-bounty-ready-kali-linux-setup-wsl-e476f38438cd",
+  "https://nirajkharel.com.np/posts/web-pentest-recon/",
+  "https://github.com/mazen7771/d3fault-death/blob/HEAD/INSTALLATION.md",
+  "https://github.com/timmy6942025/osint-agent/blob/HEAD/README.md",
+  "https://github.com/dollspace-gay/codescanner/blob/HEAD/README.md",
+  "https://pypi.org/project/frida-tools/",
+  "https://pypi.org/project/objection/",
+  "https://pypi.org/project/waybackpy/",
+  "https://www.kali.org/tools/cloud-enum/",
+  "https://github.com/ticarpi/jwt_tool",
+  "https://www.cybercheatsheets.org/en/tools/jwt-tool",
+  "https://pypi.org/project/ScoutSuite/"
+ ],
+ "tools": [
+  {
+   "name": "subfinder",
+   "category": "subdomains",
+   "binary": "subfinder",
+   "method": "go",
+   "source": "https://github.com/projectdiscovery/subfinder",
+   "platforms": [
+    "linux/amd64",
+    "windows/amd64",
+    "darwin/arm64"
+   ],
+   "safe_note": "Passive-first enumeration; active brute-force only where the program allows it.",
+   "package": "github.com/projectdiscovery/subfinder/v2/cmd/subfinder@latest"
+  },
+  {
+   "name": "amass",
+   "category": "subdomains",
+   "binary": "amass",
+   "method": "go",
+   "source": "https://github.com/owasp-amass/amass",
+   "platforms": [
+    "linux/amd64",
+    "windows/amd64",
+    "darwin/arm64"
+   ],
+   "safe_note": "Amass v5 (major pinned by /v5 package path): enum is passive by default, engine+asset DB, names via subs readback; -active touches target, approve-gated only.",
+   "package": "github.com/owasp-amass/amass/v5/cmd/amass@latest"
+  },
+  {
+   "name": "assetfinder",
+   "category": "subdomains",
+   "binary": "assetfinder",
+   "method": "go",
+   "source": "https://github.com/tomnomnom/assetfinder",
+   "platforms": [
+    "linux/amd64",
+    "windows/amd64",
+    "darwin/arm64"
+   ],
+   "safe_note": "Passive-first enumeration; active brute-force only where the program allows it.",
+   "package": "github.com/tomnomnom/assetfinder@latest"
+  },
+  {
+   "name": "chaos",
+   "category": "subdomains",
+   "binary": "chaos",
+   "method": "go",
+   "source": "https://github.com/projectdiscovery/chaos-client",
+   "platforms": [
+    "linux/amd64",
+    "windows/amd64",
+    "darwin/arm64"
+   ],
+   "safe_note": "Passive-first enumeration; active brute-force only where the program allows it.",
+   "package": "github.com/projectdiscovery/chaos-client/cmd/chaos@latest"
+  },
+  {
+   "name": "uncover",
+   "category": "recon",
+   "binary": "uncover",
+   "method": "go",
+   "source": "https://github.com/projectdiscovery/uncover",
+   "platforms": [
+    "linux/amd64",
+    "windows/amd64",
+    "darwin/arm64"
+   ],
+   "safe_note": "Read-only reconnaissance; run only against in-scope targets.",
+   "package": "github.com/projectdiscovery/uncover/cmd/uncover@latest"
+  },
+  {
+   "name": "asnmap",
+   "category": "recon",
+   "binary": "asnmap",
+   "method": "go",
+   "source": "https://github.com/projectdiscovery/asnmap",
+   "platforms": [
+    "linux/amd64",
+    "windows/amd64",
+    "darwin/arm64"
+   ],
+   "safe_note": "Read-only reconnaissance; run only against in-scope targets.",
+   "package": "github.com/projectdiscovery/asnmap/cmd/asnmap@latest"
+  },
+  {
+   "name": "alterx",
+   "category": "subdomains",
+   "binary": "alterx",
+   "method": "go",
+   "source": "https://github.com/projectdiscovery/alterx",
+   "platforms": [
+    "linux/amd64",
+    "windows/amd64",
+    "darwin/arm64"
+   ],
+   "safe_note": "Passive-first enumeration; active brute-force only where the program allows it.",
+   "package": "github.com/projectdiscovery/alterx/cmd/alterx@latest"
+  },
+  {
+   "name": "gotator",
+   "category": "subdomains",
+   "binary": "gotator",
+   "method": "go",
+   "source": "https://github.com/Josue87/gotator",
+   "platforms": [
+    "linux/amd64",
+    "windows/amd64",
+    "darwin/arm64"
+   ],
+   "safe_note": "Passive-first enumeration; active brute-force only where the program allows it.",
+   "package": "github.com/Josue87/gotator@latest"
+  },
+  {
+   "name": "puredns",
+   "category": "dns",
+   "binary": "puredns",
+   "method": "go",
+   "source": "https://github.com/d3mondev/puredns",
+   "platforms": [
+    "linux/amd64",
+    "windows/amd64",
+    "darwin/arm64"
+   ],
+   "safe_note": "DNS queries only; no traffic to the target web service itself.",
+   "package": "github.com/d3mondev/puredns/v2@latest"
+  },
+  {
+   "name": "shuffledns",
+   "category": "dns",
+   "binary": "shuffledns",
+   "method": "go",
+   "source": "https://github.com/projectdiscovery/shuffledns",
+   "platforms": [
+    "linux/amd64",
+    "windows/amd64",
+    "darwin/arm64"
+   ],
+   "safe_note": "DNS queries only; no traffic to the target web service itself.",
+   "package": "github.com/projectdiscovery/shuffledns/cmd/shuffledns@latest"
+  },
+  {
+   "name": "github-subdomains",
+   "category": "subdomains",
+   "binary": "github-subdomains",
+   "method": "go",
+   "source": "https://github.com/gwen001/github-subdomains",
+   "platforms": [
+    "linux/amd64",
+    "windows/amd64",
+    "darwin/arm64"
+   ],
+   "safe_note": "Passive-first enumeration; active brute-force only where the program allows it.",
+   "package": "github.com/gwen001/github-subdomains@latest"
+  },
+  {
+   "name": "gitlab-subdomains",
+   "category": "subdomains",
+   "binary": "gitlab-subdomains",
+   "method": "go",
+   "source": "https://github.com/gwen001/gitlab-subdomains",
+   "platforms": [
+    "linux/amd64",
+    "windows/amd64",
+    "darwin/arm64"
+   ],
+   "safe_note": "Passive-first enumeration; active brute-force only where the program allows it.",
+   "package": "github.com/gwen001/gitlab-subdomains@latest"
+  },
+  {
+   "name": "nextr4y",
+   "category": "web",
+   "binary": "nextr4y",
+   "method": "go",
+   "source": "https://github.com/rodrigopv/nextr4y",
+   "platforms": [
+    "linux/amd64",
+    "windows/amd64",
+    "darwin/arm64"
+   ],
+   "safe_note": "Passive-first enumeration; active brute-force only where the program allows it.",
+   "package": "github.com/rodrigopv/nextr4y/cmd/nextr4y@latest"
+  },
+  {
+   "name": "subEX",
+   "category": "subdomains",
+   "binary": "subEX",
+   "method": "go",
+   "source": "https://github.com/shafiqaimanx/subEX",
+   "platforms": [
+    "linux/amd64",
+    "windows/amd64",
+    "darwin/arm64"
+   ],
+   "safe_note": "Passive-first enumeration; active brute-force only where the program allows it.",
+   "package": "github.com/shafiqaimanx/subEX@latest"
+  },
+  {
+   "name": "sigsubs",
+   "category": "subdomains",
+   "binary": "sigsubs",
+   "method": "go",
+   "source": "https://github.com/drsigned/sigsubs",
+   "platforms": [
+    "linux/amd64",
+    "windows/amd64",
+    "darwin/arm64"
+   ],
+   "safe_note": "Passive-first enumeration; active brute-force only where the program allows it.",
+   "package": "github.com/drsigned/sigsubs/cmd/sigsubs@latest"
+  },
+  {
+   "name": "sdlookup",
+   "category": "subdomains",
+   "binary": "sdlookup",
+   "method": "go",
+   "source": "https://github.com/j3ssie/sdlookup",
+   "platforms": [
+    "linux/amd64",
+    "windows/amd64",
+    "darwin/arm64"
+   ],
+   "safe_note": "Passive-first enumeration; active brute-force only where the program allows it.",
+   "package": "github.com/j3ssie/sdlookup@latest"
+  },
+  {
+   "name": "subjack",
+   "category": "subdomains",
+   "binary": "subjack",
+   "method": "go",
+   "source": "https://github.com/haccer/subjack",
+   "platforms": [
+    "linux/amd64",
+    "windows/amd64",
+    "darwin/arm64"
+   ],
+   "safe_note": "Passive-first enumeration; active brute-force only where the program allows it.",
+   "package": "github.com/haccer/subjack@latest"
+  },
+  {
+   "name": "subzy",
+   "category": "subdomains",
+   "binary": "subzy",
+   "method": "go",
+   "source": "https://github.com/PentestPad/subzy",
+   "platforms": [
+    "linux/amd64",
+    "windows/amd64",
+    "darwin/arm64"
+   ],
+   "safe_note": "Passive-first enumeration; active brute-force only where the program allows it.",
+   "package": "github.com/PentestPad/subzy@latest"
+  },
+  {
+   "name": "SubOver",
+   "category": "subdomains",
+   "binary": "SubOver",
+   "method": "go",
+   "source": "https://github.com/Ice3man543/SubOver",
+   "platforms": [
+    "linux/amd64",
+    "windows/amd64",
+    "darwin/arm64"
+   ],
+   "safe_note": "Passive-first enumeration; active brute-force only where the program allows it.",
+   "package": "github.com/Ice3man543/SubOver@latest"
+  },
+  {
+   "name": "dnsx",
+   "category": "dns",
+   "binary": "dnsx",
+   "method": "go",
+   "source": "https://github.com/projectdiscovery/dnsx",
+   "platforms": [
+    "linux/amd64",
+    "windows/amd64",
+    "darwin/arm64"
+   ],
+   "safe_note": "DNS queries only; no traffic to the target web service itself.",
+   "package": "github.com/projectdiscovery/dnsx/cmd/dnsx@latest"
+  },
+  {
+   "name": "tlsx",
+   "category": "crypto",
+   "binary": "tlsx",
+   "method": "go",
+   "source": "https://github.com/projectdiscovery/tlsx",
+   "platforms": [
+    "linux/amd64",
+    "windows/amd64",
+    "darwin/arm64"
+   ],
+   "safe_note": "Audits TLS/hashes on authorized targets; offline cracking only on hashes you own.",
+   "package": "github.com/projectdiscovery/tlsx/cmd/tlsx@latest"
+  },
+  {
+   "name": "cdncheck",
+   "category": "recon",
+   "binary": "cdncheck",
+   "method": "go",
+   "source": "https://github.com/projectdiscovery/cdncheck",
+   "platforms": [
+    "linux/amd64",
+    "windows/amd64",
+    "darwin/arm64"
+   ],
+   "safe_note": "Read-only reconnaissance; run only against in-scope targets.",
+   "package": "github.com/projectdiscovery/cdncheck/cmd/cdncheck@latest"
+  },
+  {
+   "name": "mapcidr",
+   "category": "recon",
+   "binary": "mapcidr",
+   "method": "go",
+   "source": "https://github.com/projectdiscovery/mapcidr",
+   "platforms": [
+    "linux/amd64",
+    "windows/amd64",
+    "darwin/arm64"
+   ],
+   "safe_note": "Offline CIDR expansion, scope CIDRs only; IPs are inventory context, never auto-probed.",
+   "package": "github.com/projectdiscovery/mapcidr/cmd/mapcidr@latest"
+  },
+  {
+   "name": "httpx",
+   "category": "recon",
+   "binary": "httpx",
+   "method": "go",
+   "source": "https://github.com/projectdiscovery/httpx",
+   "platforms": [
+    "linux/amd64",
+    "windows/amd64",
+    "darwin/arm64"
+   ],
+   "safe_note": "Read-only reconnaissance; run only against in-scope targets.",
+   "package": "github.com/projectdiscovery/httpx/cmd/httpx@latest"
+  },
+  {
+   "name": "katana",
+   "category": "crawling",
+   "binary": "katana",
+   "method": "go",
+   "source": "https://github.com/projectdiscovery/katana",
+   "platforms": [
+    "linux/amd64",
+    "windows/amd64",
+    "darwin/arm64"
+   ],
+   "safe_note": "Crawls in-scope URLs only; respect rate limits and scope rules.",
+   "package": "github.com/projectdiscovery/katana/cmd/katana@latest"
+  },
+  {
+   "name": "gospider",
+   "category": "crawling",
+   "binary": "gospider",
+   "method": "go",
+   "source": "https://github.com/jaeles-project/gospider",
+   "platforms": [
+    "linux/amd64",
+    "windows/amd64",
+    "darwin/arm64"
+   ],
+   "safe_note": "Crawls in-scope URLs only; respect rate limits and scope rules.",
+   "package": "github.com/jaeles-project/gospider@latest"
+  },
+  {
+   "name": "hakrawler",
+   "category": "crawling",
+   "binary": "hakrawler",
+   "method": "go",
+   "source": "https://github.com/hakluke/hakrawler",
+   "platforms": [
+    "linux/amd64",
+    "windows/amd64",
+    "darwin/arm64"
+   ],
+   "safe_note": "Crawls in-scope URLs only; respect rate limits and scope rules.",
+   "package": "github.com/hakluke/hakrawler@latest"
+  },
+  {
+   "name": "cariddi",
+   "category": "crawling",
+   "binary": "cariddi",
+   "method": "go",
+   "source": "https://github.com/edoardottt/cariddi",
+   "platforms": [
+    "linux/amd64",
+    "windows/amd64",
+    "darwin/arm64"
+   ],
+   "safe_note": "Crawls in-scope URLs only; respect rate limits and scope rules.",
+   "package": "github.com/edoardottt/cariddi/cmd/cariddi@latest"
+  },
+  {
+   "name": "gau",
+   "category": "crawling",
+   "binary": "gau",
+   "method": "go",
+   "source": "https://github.com/lc/gau",
+   "platforms": [
+    "linux/amd64",
+    "windows/amd64",
+    "darwin/arm64"
+   ],
+   "safe_note": "Crawls in-scope URLs only; respect rate limits and scope rules.",
+   "package": "github.com/lc/gau/v2/cmd/gau@latest"
+  },
+  {
+   "name": "waybackurls",
+   "category": "crawling",
+   "binary": "waybackurls",
+   "method": "go",
+   "source": "https://github.com/tomnomnom/waybackurls",
+   "platforms": [
+    "linux/amd64",
+    "windows/amd64",
+    "darwin/arm64"
+   ],
+   "safe_note": "Crawls in-scope URLs only; respect rate limits and scope rules.",
+   "package": "github.com/tomnomnom/waybackurls@latest"
+  },
+  {
+   "name": "subjs",
+   "category": "crawling",
+   "binary": "subjs",
+   "method": "go",
+   "source": "https://github.com/lc/subjs",
+   "platforms": [
+    "linux/amd64",
+    "windows/amd64",
+    "darwin/arm64"
+   ],
+   "safe_note": "Crawls in-scope URLs only; respect rate limits and scope rules.",
+   "package": "github.com/lc/subjs@latest"
+  },
+  {
+   "name": "getJS",
+   "category": "crawling",
+   "binary": "getJS",
+   "method": "go",
+   "source": "https://github.com/003random/getJS",
+   "platforms": [
+    "linux/amd64",
+    "windows/amd64",
+    "darwin/arm64"
+   ],
+   "safe_note": "PINNED v1 grammar (--input/--complete/--output, --timeout int; installed binary help-verified 16 Dec). Catalog previously named /v2 whose flags differ (-input/-threads/-timeout duration): installing v2 would break every wired argv. Migrate to v2 only with argv+fixture change together.",
+   "package": "github.com/003random/getJS@latest"
+  },
+  {
+   "name": "sourcemapper",
+   "category": "crawling",
+   "binary": "sourcemapper",
+   "method": "go",
+   "source": "https://github.com/denandz/sourcemapper",
+   "platforms": [
+    "linux/amd64",
+    "windows/amd64",
+    "darwin/arm64"
+   ],
+   "safe_note": "In-scope JS only (-jsurl; -url for direct .map); reconstructed sources are secret-bearing evidence.",
+   "package": "github.com/denandz/sourcemapper@latest"
+  },
+  {
+   "name": "page-fetch",
+   "category": "crawling",
+   "binary": "page-fetch",
+   "method": "go",
+   "source": "https://github.com/detectify/page-fetch",
+   "platforms": [
+    "linux/amd64",
+    "windows/amd64",
+    "darwin/arm64"
+   ],
+   "safe_note": "Headless Chrome executes page JS on in-scope pages; third-party resources fetched, scope-dropped at merge.",
+   "package": "github.com/detectify/page-fetch@latest"
+  },
+  {
+   "name": "naabu",
+   "category": "ports",
+   "binary": "naabu",
+   "method": "go",
+   "source": "https://github.com/projectdiscovery/naabu",
+   "platforms": [
+    "linux/amd64",
+    "windows/amd64",
+    "darwin/arm64"
+   ],
+   "safe_note": "Port scanning is active and noisy; use only on in-scope hosts with rate limits.",
+   "package": "github.com/projectdiscovery/naabu/v2/cmd/naabu@latest"
+  },
+  {
+   "name": "nuclei",
+   "category": "nuclei",
+   "binary": "nuclei",
+   "method": "go",
+   "source": "https://github.com/projectdiscovery/nuclei",
+   "platforms": [
+    "linux/amd64",
+    "windows/amd64",
+    "darwin/arm64"
+   ],
+   "safe_note": "Template scan; verify every hit manually before reporting.",
+   "package": "github.com/projectdiscovery/nuclei/v3/cmd/nuclei@latest"
+  },
+  {
+   "name": "ffuf",
+   "category": "fuzzing",
+   "binary": "ffuf",
+   "method": "go",
+   "source": "https://github.com/ffuf/ffuf",
+   "platforms": [
+    "linux/amd64",
+    "windows/amd64",
+    "darwin/arm64"
+   ],
+   "safe_note": "Sends many requests; use only on authorized targets and throttle to avoid DoS.",
+   "package": "github.com/ffuf/ffuf/v2@latest"
+  },
+  {
+   "name": "gobuster",
+   "category": "fuzzing",
+   "binary": "gobuster",
+   "method": "go",
+   "source": "https://github.com/OJ/gobuster",
+   "platforms": [
+    "linux/amd64",
+    "windows/amd64",
+    "darwin/arm64"
+   ],
+   "safe_note": "Sends many requests; use only on authorized targets and throttle to avoid DoS.",
+   "package": "github.com/OJ/gobuster/v3@latest"
+  },
+  {
+   "name": "kiterunner",
+   "category": "fuzzing",
+   "binary": "kr",
+   "method": "go",
+   "source": "https://github.com/assetnote/kiterunner",
+   "platforms": [
+    "linux/amd64",
+    "windows/amd64",
+    "darwin/arm64"
+   ],
+   "safe_note": "Assetnote kiterunner (binary kr, AGPL-3.0 download-only, never bundle). Signal-triggered API route discovery; routes dataset is a declared dep (~40MB compressed, warn before download); -x/-j pinned -x 3 -j 1 under global limiter, never -x 20/-j 10.",
+   "package": "github.com/assetnote/kiterunner/cmd/kiterunner@latest"
+  },
+  {
+   "name": "x8",
+   "category": "fuzzing",
+   "binary": "x8",
+   "method": "github-release",
+   "source": "https://github.com/Sh1Yo/x8",
+   "platforms": [
+    "linux/amd64",
+    "windows/amd64"
+   ],
+   "safe_note": "Sends many requests; use only on authorized targets and throttle to avoid DoS.",
+   "repo": "Sh1Yo/x8",
+   "asset": "x86_64-linux-x8.gz",
+   "asset_windows": "x86-windown-x8.zip"
+  },
+  {
+   "name": "dalfox",
+   "category": "xss",
+   "binary": "dalfox",
+   "method": "go",
+   "source": "https://github.com/hahwul/dalfox",
+   "platforms": [
+    "linux/amd64",
+    "windows/amd64",
+    "darwin/arm64"
+   ],
+   "safe_note": "PINNED Go v2 (package path /v2); upstream current is Rust v3 with renamed flags - v3 docs do not describe this binary. XSS only on authorized targets, benign canary, reflection alone is not a finding.",
+   "package": "github.com/hahwul/dalfox/v2@latest"
+  },
+  {
+   "name": "kxss",
+   "category": "xss",
+   "binary": "kxss",
+   "method": "go",
+   "source": "https://github.com/Emoe/kxss",
+   "platforms": [
+    "linux/amd64",
+    "windows/amd64",
+    "darwin/arm64"
+   ],
+   "safe_note": "XSS testing only on authorized targets; use benign canary payloads, never exfiltrate real data.",
+   "package": "github.com/Emoe/kxss@latest",
+   "probe": "stdin"
+  },
+  {
+   "name": "gxss",
+   "category": "xss",
+   "binary": "gxss",
+   "method": "go",
+   "source": "https://github.com/KathanP19/Gxss",
+   "platforms": [
+    "linux/amd64",
+    "windows/amd64",
+    "darwin/arm64"
+   ],
+   "safe_note": "XSS testing only on authorized targets; use benign canary payloads, never exfiltrate real data.",
+   "package": "github.com/KathanP19/Gxss@latest"
+  },
+  {
+   "name": "airixss",
+   "category": "xss",
+   "binary": "airixss",
+   "method": "go",
+   "source": "https://github.com/ferreiraklet/airixss",
+   "platforms": [
+    "linux/amd64",
+    "windows/amd64",
+    "darwin/arm64"
+   ],
+   "safe_note": "XSS testing only on authorized targets; use benign canary payloads, never exfiltrate real data.",
+   "package": "github.com/ferreiraklet/airixss@latest"
+  },
+  {
+   "name": "bxss",
+   "category": "xss",
+   "binary": "bxss",
+   "method": "go",
+   "source": "https://github.com/ethicalhackingplayground/bxss",
+   "platforms": [
+    "linux/amd64",
+    "windows/amd64",
+    "darwin/arm64"
+   ],
+   "safe_note": "Payload+OAST gated, GET pinned; callback is evidence, stdout is not; benign canary only.",
+   "package": "github.com/ethicalhackingplayground/bxss/v2/cmd/bxss@latest"
+  },
+  {
+   "name": "gowitness",
+   "category": "reporting",
+   "binary": "gowitness",
+   "method": "go",
+   "source": "https://github.com/sensepost/gowitness",
+   "platforms": [
+    "linux/amd64",
+    "windows/amd64",
+    "darwin/arm64"
+   ],
+   "safe_note": "Evidence only, active headless-Chrome loads of in-scope live URLs. One screenshotter per session, threads pinned, screenshots dir 0700 with sha256 manifest, OOS final-URL shots dropped+flagged.",
+   "package": "github.com/sensepost/gowitness@latest"
+  },
+  {
+   "name": "qsreplace",
+   "category": "fuzzing",
+   "binary": "qsreplace",
+   "method": "go",
+   "source": "https://github.com/tomnomnom/qsreplace",
+   "platforms": [
+    "linux/amd64",
+    "windows/amd64",
+    "darwin/arm64"
+   ],
+   "safe_note": "Offline stdin URL transform; sends no requests. Output is a payload probe list (--payloads gate).",
+   "package": "github.com/tomnomnom/qsreplace@latest"
+  },
+  {
+   "name": "unfurl",
+   "category": "recon",
+   "binary": "unfurl",
+   "method": "go",
+   "source": "https://github.com/tomnomnom/unfurl",
+   "platforms": [
+    "linux/amd64",
+    "windows/amd64",
+    "darwin/arm64"
+   ],
+   "safe_note": "Read-only reconnaissance; run only against in-scope targets.",
+   "package": "github.com/tomnomnom/unfurl@latest"
+  },
+  {
+   "name": "uro",
+   "category": "recon",
+   "binary": "uro",
+   "method": "pip",
+   "source": "https://github.com/s0md3v/uro",
+   "platforms": [
+    "linux/amd64",
+    "windows/amd64",
+    "darwin/arm64"
+   ],
+   "safe_note": "Offline URL dedup/normaliser on captured URL lists; output is a hygiene view, originals kept flagged superseded, never silently deleted. Query values redacted in samples, counts+drop reasons recorded, filters pinned+recorded.",
+   "package": "uro"
+  },
+  {
+   "name": "unew",
+   "category": "recon",
+   "binary": "unew",
+   "method": "go",
+   "source": "https://github.com/dwisiswant0/unew",
+   "platforms": [
+    "linux/amd64",
+    "windows/amd64",
+    "darwin/arm64"
+   ],
+   "safe_note": "Canonical dedup-append utility. 0 new lines is success, not failure.",
+   "package": "github.com/dwisiswant0/unew@latest"
+  },
+  {
+   "name": "gf",
+   "category": "fuzzing",
+   "binary": "gf",
+   "method": "go",
+   "source": "https://github.com/tomnomnom/gf",
+   "platforms": [
+    "linux/amd64",
+    "windows/amd64",
+    "darwin/arm64"
+   ],
+   "safe_note": "Sends many requests; use only on authorized targets and throttle to avoid DoS.",
+   "package": "github.com/tomnomnom/gf@latest"
+  },
+  {
+   "name": "hakrevdns",
+   "category": "dns",
+   "binary": "hakrevdns",
+   "method": "go",
+   "source": "https://github.com/hakluke/hakrevdns",
+   "platforms": [
+    "linux/amd64",
+    "windows/amd64",
+    "darwin/arm64"
+   ],
+   "safe_note": "DNS queries only; no traffic to the target web service itself.",
+   "package": "github.com/hakluke/hakrevdns@latest"
+  },
+  {
+   "name": "hakip2host",
+   "category": "recon",
+   "binary": "hakip2host",
+   "method": "go",
+   "source": "https://github.com/hakluke/hakip2host",
+   "platforms": [
+    "linux/amd64",
+    "windows/amd64",
+    "darwin/arm64"
+   ],
+   "safe_note": "Read-only reconnaissance; run only against in-scope targets.",
+   "package": "github.com/hakluke/hakip2host@latest"
+  },
+  {
+   "name": "jsluice",
+   "category": "secrets",
+   "binary": "jsluice",
+   "method": "go",
+   "source": "https://github.com/BishopFox/jsluice",
+   "platforms": [
+    "linux/amd64",
+    "windows/amd64",
+    "darwin/arm64"
+   ],
+   "safe_note": "Staged in-scope JS only, never remote URLs as args; secret values hashed, never stored or verified.",
+   "package": "github.com/BishopFox/jsluice/cmd/jsluice@latest"
+  },
+  {
+   "name": "jsleak",
+   "category": "secrets",
+   "binary": "jsleak",
+   "method": "go",
+   "source": "https://github.com/0xTeles/jsleak",
+   "platforms": [
+    "linux/amd64",
+    "windows/amd64",
+    "darwin/arm64"
+   ],
+   "safe_note": "BLOCKED provenance unverified (same-name projects); do not auto-run until catalog repo contract + output fixture verified.",
+   "package": "github.com/0xTeles/jsleak/v2/jsleak@latest"
+  },
+  {
+   "name": "jsubfinder",
+   "category": "secrets",
+   "binary": "jsubfinder",
+   "method": "go",
+   "source": "https://github.com/ThreatUnknown/jsubfinder",
+   "platforms": [
+    "linux/amd64",
+    "windows/amd64",
+    "darwin/arm64"
+   ],
+   "safe_note": "Install path keeps upstream ThreatUnkown spelling (do not correct). Primary output subdomains from JS + secrets secondary; secrets need ~/.jsf_signatures.yaml dep (declared) or secret mode silently finds nothing. search subcommand required.",
+   "package": "github.com/ThreatUnkown/jsubfinder@latest"
+  },
+  {
+   "name": "secretz",
+   "category": "secrets",
+   "binary": "secretz",
+   "method": "go",
+   "source": "https://github.com/lc/secretz",
+   "platforms": [
+    "linux/amd64",
+    "windows/amd64",
+    "darwin/arm64"
+   ],
+   "safe_note": "Travis CI org/build/log fetcher, needs Travis API key in Vault; manual credential-channel only, never auto-hunt.",
+   "package": "github.com/lc/secretz@latest"
+  },
+  {
+   "name": "trufflehog",
+   "category": "secrets",
+   "binary": "trufflehog",
+   "method": "go",
+   "source": "https://github.com/trufflesecurity/trufflehog",
+   "platforms": [
+    "linux/amd64",
+    "windows/amd64",
+    "darwin/arm64"
+   ],
+   "safe_note": "Staged files only; --no-verification PERMANENT (never test a found secret); Raw hashed, hits unverified.",
+   "package": "github.com/trufflesecurity/trufflehog/v3@latest"
+  },
+  {
+   "name": "grype",
+   "category": "web",
+   "binary": "grype",
+   "method": "go",
+   "source": "https://github.com/anchore/grype",
+   "platforms": [
+    "linux/amd64",
+    "windows/amd64",
+    "darwin/arm64"
+   ],
+   "safe_note": "Offline SBOM vuln matcher on user-supplied artefact. DB auto-update is network egress - disable for offline. Match is not exploitable; zero = no known CVE in DB of that date, never safe.",
+   "package": "github.com/anchore/grype/cmd/grype@latest"
+  },
+  {
+   "name": "syft",
+   "category": "reporting",
+   "binary": "syft",
+   "method": "go",
+   "source": "https://github.com/anchore/syft",
+   "platforms": [
+    "linux/amd64",
+    "windows/amd64",
+    "darwin/arm64"
+   ],
+   "safe_note": "Manual offline SBOM generation from user-supplied image/dir/archive artefact only; registry pull is network egress with creds - explicit artefact scheme required. CycloneDX output feeds grype/trivy manual review; 0 packages = wrong/empty artefact, say which.",
+   "package": "github.com/anchore/syft/cmd/syft@latest"
+  },
+  {
+   "name": "gosec",
+   "category": "web",
+   "binary": "gosec",
+   "method": "go",
+   "source": "https://github.com/securego/gosec",
+   "platforms": [
+    "linux/amd64",
+    "windows/amd64",
+    "darwin/arm64"
+   ],
+   "safe_note": "Offline scan of captured Go source only, GOPROXY=off, no module fetch; hits are candidates, prove live before reporting. Zero files scanned = coverage FAILED, never clean.",
+   "package": "github.com/securego/gosec/v2/cmd/gosec@latest"
+  },
+  {
+   "name": "govulncheck",
+   "category": "web",
+   "binary": "govulncheck",
+   "method": "go",
+   "source": "https://pkg.go.dev/golang.org/x/vuln/cmd/govulncheck",
+   "platforms": [
+    "linux/amd64",
+    "windows/amd64",
+    "darwin/arm64"
+   ],
+   "safe_note": "Dependency reachability check on captured Go source/binary. Vulnerability DB fetch is network egress - snapshot mode preferred, live DB only on explicit approve; GOPROXY=off for source mode. Only symbol-level hits are candidates.",
+   "package": "golang.org/x/vuln/cmd/govulncheck@latest"
+  },
+  {
+   "name": "interactsh-client",
+   "category": "ssrf",
+   "binary": "interactsh-client",
+   "method": "go",
+   "source": "https://github.com/projectdiscovery/interactsh",
+   "platforms": [
+    "linux/amd64",
+    "windows/amd64",
+    "darwin/arm64"
+   ],
+   "safe_note": "Out-of-band callbacks to your own server only; never target internal metadata endpoints outside scope.",
+   "package": "github.com/projectdiscovery/interactsh/cmd/interactsh-client@latest"
+  },
+  {
+   "name": "interactsh-server",
+   "category": "ssrf",
+   "binary": "interactsh-server",
+   "method": "go",
+   "source": "https://github.com/projectdiscovery/interactsh",
+   "platforms": [
+    "linux/amd64",
+    "windows/amd64",
+    "darwin/arm64"
+   ],
+   "safe_note": "Out-of-band callbacks to your own server only; never target internal metadata endpoints outside scope.",
+   "package": "github.com/projectdiscovery/interactsh/cmd/interactsh-server@latest"
+  },
+  {
+   "name": "pdtm",
+   "category": "reporting",
+   "binary": "pdtm",
+   "method": "go",
+   "source": "https://github.com/projectdiscovery/pdtm",
+   "platforms": [
+    "linux/amd64",
+    "windows/amd64",
+    "darwin/arm64"
+   ],
+   "safe_note": "Supply-chain mutation tool: installs/updates/removes ProjectDiscovery binaries, no target. Manual approve first, one tool at a time, record version+sha256; -ia/-ra mass install/remove forbidden in recipes, no PATH edits.",
+   "package": "github.com/projectdiscovery/pdtm/cmd/pdtm@latest"
+  },
+  {
+   "name": "urlfinder",
+   "category": "crawling",
+   "binary": "urlfinder",
+   "method": "go",
+   "source": "https://github.com/projectdiscovery/urlfinder",
+   "platforms": [
+    "linux/amd64",
+    "windows/amd64",
+    "darwin/arm64"
+   ],
+   "safe_note": "Crawls in-scope URLs only; respect rate limits and scope rules.",
+   "package": "github.com/projectdiscovery/urlfinder/cmd/urlfinder@latest"
+  },
+  {
+   "name": "cloudlist",
+   "category": "cloud",
+   "binary": "cloudlist",
+   "method": "go",
+   "source": "https://github.com/projectdiscovery/cloudlist",
+   "platforms": [
+    "linux/amd64",
+    "windows/amd64",
+    "darwin/arm64"
+   ],
+   "safe_note": "Read-only audit against your own cloud accounts unless explicitly authorized.",
+   "package": "github.com/projectdiscovery/cloudlist/cmd/cloudlist@latest"
+  },
+  {
+   "name": "webanalyze",
+   "category": "web",
+   "binary": "webanalyze",
+   "method": "go",
+   "source": "https://github.com/rverton/webanalyze",
+   "platforms": [
+    "linux/amd64",
+    "windows/amd64",
+    "darwin/arm64"
+   ],
+   "safe_note": "Web testing only on authorized targets; confirm findings manually before reporting.",
+   "package": "github.com/rverton/webanalyze/cmd/webanalyze@latest"
+  },
+  {
+   "name": "wpprobe",
+   "category": "web",
+   "binary": "wpprobe",
+   "method": "go",
+   "source": "https://github.com/Chocapikk/wpprobe",
+   "platforms": [
+    "linux/amd64",
+    "windows/amd64",
+    "darwin/arm64"
+   ],
+   "safe_note": "Web testing only on authorized targets; confirm findings manually before reporting.",
+   "package": "github.com/Chocapikk/wpprobe@latest"
+  },
+  {
+   "name": "shortscan",
+   "category": "web",
+   "binary": "shortscan",
+   "method": "go",
+   "source": "https://github.com/bitquark/shortscan",
+   "platforms": [
+    "linux/amd64",
+    "windows/amd64",
+    "darwin/arm64"
+   ],
+   "safe_note": "Web testing only on authorized targets; confirm findings manually before reporting.",
+   "package": "github.com/bitquark/shortscan/cmd/shortscan@latest"
+  },
+  {
+   "name": "favirecon",
+   "category": "recon",
+   "binary": "favirecon",
+   "method": "go",
+   "source": "https://github.com/edoardottt/favirecon",
+   "platforms": [
+    "linux/amd64",
+    "windows/amd64",
+    "darwin/arm64"
+   ],
+   "safe_note": "Read-only reconnaissance; run only against in-scope targets.",
+   "package": "github.com/edoardottt/favirecon/cmd/favirecon@latest"
+  },
+  {
+   "name": "cdnstrip",
+   "category": "recon",
+   "binary": "cdnstrip",
+   "method": "go",
+   "source": "https://github.com/j3ssie/cdnstrip",
+   "platforms": [
+    "linux/amd64",
+    "windows/amd64",
+    "darwin/arm64"
+   ],
+   "safe_note": "Read-only reconnaissance; run only against in-scope targets.",
+   "package": "github.com/j3ssie/cdnstrip@latest"
+  },
+  {
+   "name": "s3enum",
+   "category": "cloud",
+   "binary": "s3enum",
+   "method": "go",
+   "source": "https://github.com/koenrh/s3enum",
+   "platforms": [
+    "linux/amd64",
+    "windows/amd64",
+    "darwin/arm64"
+   ],
+   "safe_note": "DNS bucket-existence candidates only, not public-read; s3scanner tests read.",
+   "package": "github.com/koenrh/s3enum@latest"
+  },
+  {
+   "name": "s3scanner",
+   "category": "cloud",
+   "binary": "s3scanner",
+   "method": "go",
+   "source": "https://github.com/sa7mon/s3scanner",
+   "platforms": [
+    "linux/amd64",
+    "windows/amd64",
+    "darwin/arm64"
+   ],
+   "safe_note": "Read-only audit against your own cloud accounts unless explicitly authorized.",
+   "package": "github.com/sa7mon/s3scanner@latest"
+  },
+  {
+   "name": "wafme0w",
+   "category": "web",
+   "binary": "wafme0w",
+   "method": "go",
+   "source": "https://github.com/Lu1sDV/wafme0w",
+   "platforms": [
+    "linux/amd64",
+    "windows/amd64",
+    "darwin/arm64"
+   ],
+   "safe_note": "Web testing only on authorized targets; confirm findings manually before reporting.",
+   "package": "github.com/Lu1sDV/wafme0w/cmd/wafme0w@latest"
+  },
+  {
+   "name": "nosqli",
+   "category": "sqli",
+   "binary": "nosqli",
+   "method": "go",
+   "source": "https://github.com/Charlie-belmer/nosqli",
+   "platforms": [
+    "linux/amd64",
+    "windows/amd64",
+    "darwin/arm64"
+   ],
+   "safe_note": "Injection testing only on authorized targets; use non-destructive options and never dump real user data.",
+   "package": "github.com/Charlie-belmer/nosqli@latest"
+  },
+  {
+   "name": "afrog",
+   "category": "web",
+   "binary": "afrog",
+   "method": "go",
+   "source": "https://github.com/zan8in/afrog",
+   "platforms": [
+    "linux/amd64",
+    "windows/amd64",
+    "darwin/arm64"
+   ],
+   "safe_note": "Payload-gated PoC scanner (JS PoCs execute upstream); brute disabled, HTML/DB off; heavy at rl5.",
+   "package": "github.com/zan8in/afrog/v3/cmd/afrog@latest"
+  },
+  {
+   "name": "nmap",
+   "category": "ports",
+   "binary": "nmap",
+   "method": "apt",
+   "source": "https://github.com/nmap/nmap",
+   "platforms": [
+    "linux/amd64"
+   ],
+   "safe_note": "Native Windows install (D:\\tools\\nmap) or WSL apt; service scan -sV -oX only on naabu-open ports, --max-rate from limiter, in scope only.",
+   "package": "nmap"
+  },
+  {
+   "name": "ncat",
+   "category": "ports",
+   "binary": "ncat",
+   "method": "apt",
+   "source": "https://nmap.org/ncat/",
+   "platforms": [
+    "linux/amd64"
+   ],
+   "safe_note": "Manual socket tool. Connect/banner = read probe, in-scope only. Listen/exec/broker/chat = explicit approve, loopback/allowlist, time-boxed. Never public shell. Proxy-auth via env, SSL verify state recorded, UDP is not open proof.",
+   "package": "ncat"
+  },
+  {
+   "name": "socat",
+   "category": "ports",
+   "binary": "socat",
+   "method": "apt",
+   "source": "http://www.dest-unreach.org/socat/",
+   "platforms": [
+    "linux/amd64"
+   ],
+   "safe_note": "Manual relay. Connect/banner = read probe in-scope. EXEC/SYSTEM/OPEN/listen/forward = explicit approve, loopback/bind+range allowlist, time-boxed, destination scope-checked. Never public shell/pivot. Dumps redacted 0600 deleted; UDP is not open proof.",
+   "package": "socat"
+  },
+  {
+   "name": "sqlmap",
+   "category": "sqli",
+   "binary": "sqlmap",
+   "method": "pip",
+   "source": "https://github.com/sqlmapproject/sqlmap",
+   "platforms": [
+    "linux/amd64",
+    "windows/amd64"
+   ],
+   "safe_note": "Automated SQLi detection; use --batch --safe, never dump real user data.",
+   "package": "sqlmap"
+  },
+  {
+   "name": "nikto",
+   "category": "web",
+   "binary": "nikto",
+   "method": "apt",
+   "source": "https://github.com/sullo/nikto",
+   "platforms": [
+    "linux/amd64"
+   ],
+   "safe_note": "Web testing only on authorized targets; confirm findings manually before reporting.",
+   "package": "nikto"
+  },
+  {
+   "name": "wpscan",
+   "category": "web",
+   "binary": "wpscan",
+   "method": "apt",
+   "source": "https://github.com/wpscanteam/wpscan",
+   "platforms": [
+    "linux/amd64"
+   ],
+   "safe_note": "Web testing only on authorized targets; confirm findings manually before reporting.",
+   "package": "wpscan"
+  },
+  {
+   "name": "whatweb",
+   "category": "web",
+   "binary": "whatweb",
+   "method": "apt",
+   "source": "https://github.com/urbanadventurer/WhatWeb",
+   "platforms": [
+    "linux/amd64"
+   ],
+   "safe_note": "Web testing only on authorized targets; confirm findings manually before reporting.",
+   "package": "whatweb"
+  },
+  {
+   "name": "wfuzz",
+   "category": "fuzzing",
+   "binary": "wfuzz",
+   "method": "apt",
+   "source": "https://github.com/xmendez/wfuzz",
+   "platforms": [
+    "linux/amd64"
+   ],
+   "safe_note": "Sends many requests; use only on authorized targets and throttle to avoid DoS.",
+   "package": "wfuzz"
+  },
+  {
+   "name": "feroxbuster",
+   "category": "fuzzing",
+   "binary": "feroxbuster",
+   "method": "github-release",
+   "source": "https://github.com/epi052/feroxbuster",
+   "platforms": [
+    "linux/amd64",
+    "windows/amd64"
+   ],
+   "safe_note": "Recursive content discovery. Official Windows x86_64 release + WSL apt (either lane). --rate-limit is PER-DIRECTORY: pin -L 1 so per-directory equals the global per-host budget; defaults (50 threads, depth 4) never run. Authorized targets only.",
+   "repo": "epi052/feroxbuster",
+   "asset": "x86_64-linux-feroxbuster.tar.gz",
+   "asset_windows": "x86_64-windows-feroxbuster.exe.zip"
+  },
+  {
+   "name": "joomscan",
+   "category": "web",
+   "binary": "joomscan",
+   "method": "apt",
+   "source": "https://github.com/OWASP/joomscan",
+   "platforms": [
+    "linux/amd64"
+   ],
+   "safe_note": "Web testing only on authorized targets; confirm findings manually before reporting.",
+   "package": "joomscan"
+  },
+  {
+   "name": "dnsrecon",
+   "category": "dns",
+   "binary": "dnsrecon",
+   "method": "apt",
+   "source": "https://github.com/darkoperator/dnsrecon",
+   "platforms": [
+    "linux/amd64"
+   ],
+   "safe_note": "DNS queries only; no traffic to the target web service itself.",
+   "package": "dnsrecon"
+  },
+  {
+   "name": "theharvester",
+   "category": "osint",
+   "binary": "theharvester",
+   "method": "apt",
+   "source": "https://github.com/laramies/theHarvester",
+   "platforms": [
+    "linux/amd64"
+   ],
+   "safe_note": "Public sources only; never use to harass, stalk or dox individuals.",
+   "package": "theharvester"
+  },
+  {
+   "name": "hashcat",
+   "category": "exploitation-assist",
+   "binary": "hashcat",
+   "method": "apt",
+   "source": "https://github.com/hashcat/hashcat",
+   "platforms": [
+    "linux/amd64"
+   ],
+   "safe_note": "Offline hash auditing only, on hashes you own/are authorized to test, approve crack gate. Cap applies to the staged copy actually cracked, never bypass via original file. Cracked plaintext never logged/stored - hash-only proof, error tails redacted, mode allowlist, runtime cap.",
+   "package": "hashcat"
+  },
+  {
+   "name": "john",
+   "category": "exploitation-assist",
+   "binary": "john",
+   "method": "apt",
+   "source": "https://github.com/openwall/john",
+   "platforms": [
+    "linux/amd64"
+   ],
+   "safe_note": "Offline hash auditing only, on hashes you own/are authorized to test, approve crack gate. Cracked plaintext never in logs/error tails/proof - hash-only proof; session/pot 0600 in session dir, shredded after book written.",
+   "package": "john"
+  },
+  {
+   "name": "hydra",
+   "category": "exploitation-assist",
+   "binary": "hydra",
+   "method": "apt",
+   "source": "https://github.com/vanhauser-thc/thc-hydra",
+   "platforms": [
+    "linux/amd64"
+   ],
+   "safe_note": "Online login guessing; use only on authorized logins, low thread count, stop on first hit.",
+   "package": "hydra"
+  },
+  {
+   "name": "hashid",
+   "category": "crypto",
+   "binary": "hashid",
+   "method": "apt",
+   "source": "https://github.com/psypanda/hashid",
+   "platforms": [
+    "linux/amd64"
+   ],
+   "safe_note": "Manual hash-type identification, canonical identifier; output is ambiguous candidates, human picks mode - never auto-select hashcat mode. Hash values sensitive - redact.",
+   "package": "hashid"
+  },
+  {
+   "name": "cewl",
+   "category": "wordlists",
+   "binary": "cewl",
+   "method": "apt",
+   "source": "https://github.com/Digininja/CeWL",
+   "platforms": [
+    "linux/amd64"
+   ],
+   "safe_note": "Wordlist generation only; feeds other tools and sends no traffic itself.",
+   "package": "cewl"
+  },
+  {
+   "name": "metasploit",
+   "category": "exploitation-assist",
+   "binary": "msfconsole",
+   "method": "apt",
+   "source": "https://github.com/rapid7/metasploit-framework",
+   "platforms": [
+    "linux/amd64"
+   ],
+   "safe_note": "Manual tiered approve-gated exploitation framework; authorized targets only, never exploits against production without approval, never post/* auto. Scanner tier port-gated; auth tier own test creds + lockout budget; exploit tier check-first fail-closed, lab/local session proof. Password via env/prompt/vault, never argv. Own valid login is context, not a finding. WSL Kali apt route only; DB optional (-n default); runner approve:exploit + allowlist only, Tier D never in runner.",
+   "package": "metasploit-framework"
+  },
+  {
+   "name": "exploitdb",
+   "category": "exploitation-assist",
+   "binary": "searchsploit",
+   "method": "apt",
+   "source": "https://gitlab.com/exploit-database/exploitdb",
+   "platforms": [
+    "linux/amd64"
+   ],
+   "safe_note": "Authorized testing only; never use against systems outside scope.",
+   "package": "exploitdb"
+  },
+  {
+   "name": "ghidra",
+   "category": "exploitation-assist",
+   "binary": "analyzeHeadless",
+   "method": "apt",
+   "source": "https://github.com/NationalSecurityAgency/ghidra",
+   "platforms": [
+    "linux/amd64"
+   ],
+   "safe_note": "Offline analysis of captured binaries only; never run/debug/emulate the artefact. Allowlisted headless scripts only, quarantine dir, network off, pinned JDK major. Decompiler output is candidate-grade, disassembly check required.",
+   "package": "ghidra"
+  },
+  {
+   "name": "exiftool",
+   "category": "reporting",
+   "binary": "exiftool",
+   "method": "apt",
+   "source": "https://exiftool.org",
+   "platforms": [
+    "linux/amd64"
+   ],
+   "safe_note": "Offline read-only on captured files only; GPS/author/serial are PII - redact/hash. Untrusted files: keep exiftool current (>=12.24), read-only flag allowlist, write tags rejected, size/timeout caps.",
+   "package": "libimage-exiftool-perl"
+  },
+  {
+   "name": "apktool",
+   "category": "mobile",
+   "binary": "apktool",
+   "method": "apt",
+   "source": "https://github.com/iBotPeaches/Apktool",
+   "platforms": [
+    "linux/amd64"
+   ],
+   "safe_note": "Manual only. Own/authorized APK only; record sha256+provenance; decoded output may contain secrets - redact. Rebuild/sign/install is approve-gated, signing keys never archived.",
+   "package": "apktool"
+  },
+  {
+   "name": "jadx",
+   "category": "mobile",
+   "binary": "jadx",
+   "method": "apt",
+   "source": "https://github.com/skylot/jadx",
+   "platforms": [
+    "linux/amd64"
+   ],
+   "safe_note": "Manual static decompiler only (no hooks), own/authorized APK. Decompiled code approximate; crafted APKs can carry traversal entries, plugins execute code. Record APK sha256, error-method count; secrets in output redacted, URL literals scope-checked before any candidate.",
+   "package": "jadx"
+  },
+  {
+   "name": "adb",
+   "category": "mobile",
+   "binary": "adb",
+   "method": "apt",
+   "source": "https://developer.android.com/tools/adb",
+   "platforms": [
+    "linux/amd64"
+   ],
+   "safe_note": "Manual only. Own/lab Android device only, pin -s <serial>; shell/pull/logcat can expose tokens/PII - redact serials, never adb connect to a device you did not pair. Install/root/remount/tcpip = explicit approve.",
+   "package": "adb"
+  },
+  {
+   "name": "mitmproxy",
+   "category": "proxy",
+   "binary": "mitmproxy",
+   "method": "pip",
+   "source": "https://github.com/mitmproxy/mitmproxy",
+   "platforms": [
+    "linux/amd64",
+    "windows/amd64"
+   ],
+   "safe_note": "Manual proxy workbench, own traffic only; SHIKARI built-in intercept is hunt default. Loopback bind default, LAN/transparent/reverse/socks5 = approve+attest. Captures encrypted/redacted, CA per-engagement, cert-only export, addons pinned/reviewed only.",
+   "package": "mitmproxy"
+  },
+  {
+   "name": "zaproxy",
+   "category": "proxy",
+   "binary": "zaproxy",
+   "method": "apt",
+   "source": "https://github.com/zaproxy/zaproxy",
+   "platforms": [
+    "linux/amd64"
+   ],
+   "safe_note": "Intercept only your own traffic on authorized targets; never capture third-party credentials.",
+   "package": "zaproxy"
+  },
+  {
+   "name": "burpsuite",
+   "category": "proxy",
+   "binary": "burpsuite",
+   "method": "apt",
+   "source": "https://portswigger.net/burp",
+   "platforms": [
+    "linux/amd64"
+   ],
+   "safe_note": "Manual proxy, own traffic on authorized targets only; never capture third-party credentials. Loopback MCP only unless explicit remote approve. HAR/history import scope-filtered, cookie values hashed.",
+   "package": "burpsuite"
+  },
+  {
+   "name": "testssl",
+   "category": "crypto",
+   "binary": "testssl.sh",
+   "method": "apt",
+   "source": "https://github.com/drwetter/testssl.sh",
+   "platforms": [
+    "linux/amd64"
+   ],
+   "safe_note": "Audits TLS/hashes on authorized targets; offline cracking only on hashes you own.",
+   "package": "testssl.sh"
+  },
+  {
+   "name": "sslscan",
+   "category": "crypto",
+   "binary": "sslscan",
+   "method": "apt",
+   "source": "https://github.com/rbsec/sslscan",
+   "platforms": [
+    "linux/amd64"
+   ],
+   "safe_note": "Audits TLS/hashes on authorized targets; offline cracking only on hashes you own.",
+   "package": "sslscan"
+  },
+  {
+   "name": "sslyze",
+   "category": "crypto",
+   "binary": "sslyze",
+   "method": "apt",
+   "source": "https://github.com/nabla-c0d3/sslyze",
+   "platforms": [
+    "linux/amd64"
+   ],
+   "safe_note": "Audits TLS/hashes on authorized targets; offline cracking only on hashes you own.",
+   "package": "sslyze"
+  },
+  {
+   "name": "commix",
+   "category": "exploitation-assist",
+   "binary": "commix",
+   "method": "apt",
+   "source": "https://github.com/commixproject/commix",
+   "platforms": [
+    "linux/amd64"
+   ],
+   "safe_note": "Authorized testing only; never use against systems outside scope.",
+   "package": "commix"
+  },
+  {
+   "name": "xsser",
+   "category": "xss",
+   "binary": "xsser",
+   "method": "apt",
+   "source": "https://github.com/epsylon/xsser",
+   "platforms": [
+    "linux/amd64"
+   ],
+   "safe_note": "XSS testing only on authorized targets; use benign canary payloads, never exfiltrate real data.",
+   "package": "xsser"
+  },
+  {
+   "name": "wireshark",
+   "category": "ports",
+   "binary": "wireshark",
+   "method": "apt",
+   "source": "https://github.com/wireshark/wireshark",
+   "platforms": [
+    "linux/amd64"
+   ],
+   "safe_note": "Manual GUI/forensics on own interface/lab traffic only; capture records third-party payloads, never run GUI/dissectors as root. Capture via dumpcap allowlisted iface+BPF+duration/filesize caps, promiscuous only with approval. Pcapng 0600 excluded from bundles/book, key logs never archived, untrusted pcap sandbox only.",
+   "package": "wireshark"
+  },
+  {
+   "name": "tshark",
+   "category": "ports",
+   "binary": "tshark",
+   "method": "apt",
+   "source": "https://github.com/wireshark/wireshark",
+   "platforms": [
+    "linux/amd64"
+   ],
+   "safe_note": "Manual packet analysis: offline -r read of own/in-scope pcap is read-only; live capture (-i) = approve, duration+BPF scope filter+iface allowlist. Field allowlist only, credential fields denied by default; cleartext candidate only on verified proof. Untrusted pcap parsed unprivileged/sandbox.",
+   "package": "tshark"
+  },
+  {
+   "name": "tcpdump",
+   "category": "ports",
+   "binary": "tcpdump",
+   "method": "apt",
+   "source": "https://www.tcpdump.org",
+   "platforms": [
+    "linux/amd64"
+   ],
+   "safe_note": "Manual capture of YOUR interface only (root/CAP_NET_RAW; WSL sees guest NIC only). BPF filter pinned to hunt hosts/ports, count+seconds+bytes caps. Pcap may contain cleartext secrets - 0600, hash recorded, raw pcap excluded from book/bundle, redacted extract only.",
+   "package": "tcpdump"
+  },
+  {
+   "name": "curl",
+   "category": "web",
+   "binary": "curl",
+   "method": "apt",
+   "source": "https://curl.se",
+   "platforms": [
+    "linux/amd64"
+   ],
+   "safe_note": "Web testing only on authorized targets; confirm findings manually before reporting.",
+   "package": "curl"
+  },
+  {
+   "name": "wget",
+   "category": "web",
+   "binary": "wget",
+   "method": "apt",
+   "source": "https://www.gnu.org/software/wget/",
+   "platforms": [
+    "linux/amd64"
+   ],
+   "safe_note": "Manual single-file fetch only: scope-check URL + every redirect hop (max-redirect 0, hop loop), OOS hop recorded not fetched, size cap, sha256, quarantine before analysis. Recursive mode separate approve with domain allowlist+quota. Headers/cookies via 0600 config deleted after, never argv; TLS failure never auto-retried insecure.",
+   "package": "wget"
+  },
+  {
+   "name": "jq",
+   "category": "reporting",
+   "binary": "jq",
+   "method": "github-release",
+   "source": "https://github.com/jqlang/jq",
+   "platforms": [
+    "linux/amd64",
+    "windows/amd64"
+   ],
+   "safe_note": "JSON filter utility, manual only. Filters are code: --rawfile/$ENV read local files - forbidden in recipes. -r output can inject lines into host lists - re-validate scope after. Size cap, no slurp on large input.",
+   "repo": "jqlang/jq",
+   "asset": "jq-linux-amd64",
+   "asset_windows": "jq-windows-amd64.exe"
+  },
+  {
+   "name": "git",
+   "category": "recon",
+   "binary": "git",
+   "method": "apt",
+   "source": "https://git-scm.com",
+   "platforms": [
+    "linux/amd64"
+   ],
+   "safe_note": "Plumbing only. Clone is code-adjacent: quarantined, credential-isolated, never offer operator tokens to a target remote. No submodules/hooks/fsmonitor, depth+blob caps, scope-checked URL; exposed-.git reconstruction bounded via global limiter.",
+   "package": "git"
+  },
+  {
+   "name": "whois",
+   "category": "recon",
+   "binary": "whois",
+   "method": "apt",
+   "source": "https://github.com/rfc1036/whois",
+   "platforms": [
+    "linux/amd64"
+   ],
+   "safe_note": "Read-only reconnaissance; run only against in-scope targets.",
+   "package": "whois"
+  },
+  {
+   "name": "dig",
+   "category": "dns",
+   "binary": "dig",
+   "method": "apt",
+   "source": "https://www.isc.org/bind/",
+   "platforms": [
+    "linux/amd64"
+   ],
+   "safe_note": "DNS queries only; no traffic to the target web service itself.",
+   "package": "dnsutils"
+  },
+  {
+   "name": "traceroute",
+   "category": "recon",
+   "binary": "traceroute",
+   "method": "apt",
+   "source": "https://www.kali.org/tools/traceroute/",
+   "platforms": [
+    "linux/amd64"
+   ],
+   "safe_note": "Manual/context route probe to in-scope hosts only, hops capped, dedup by resolved IP. UDP default in unprivileged lane; ICMP/TCP modes need capability probe, EPERM is skip reason never silent. Last responding hop is not reached proof unless IP matches target.",
+   "package": "traceroute"
+  },
+  {
+   "name": "fping",
+   "category": "ports",
+   "binary": "fping",
+   "method": "apt",
+   "source": "https://github.com/schweikert/fping",
+   "platforms": [
+    "linux/amd64"
+   ],
+   "safe_note": "Manual active ICMP probing, LAN/internal liveness only; replies prove ICMP only, never prune web hosts on ICMP silence. Scope-check every target; -g/-l mass-probe forbidden unless CIDR engagement scope. Shared/CDN IPs are not the vhost.",
+   "package": "fping"
+  },
+  {
+   "name": "p0f",
+   "category": "ports",
+   "binary": "p0f",
+   "method": "apt",
+   "source": "https://lcamtuf.coredump.cx/p0f3/",
+   "platforms": [
+    "linux/amd64"
+   ],
+   "safe_note": "Manual passive fingerprinting. Offline pcap (-r) = read; live/promiscuous (-i -p) = approve, BPF filter pinned to in-scope hosts. OS guess is candidate until corroborated; UA/host hashed in book.",
+   "package": "p0f"
+  },
+  {
+   "name": "lbd",
+   "category": "web",
+   "binary": "lbd",
+   "method": "apt",
+   "source": "https://www.kali.org/tools/lbd/",
+   "platforms": [
+    "linux/amd64"
+   ],
+   "safe_note": "Web testing only on authorized targets; confirm findings manually before reporting.",
+   "package": "lbd"
+  },
+  {
+   "name": "urlcrazy",
+   "category": "recon",
+   "binary": "urlcrazy",
+   "method": "apt",
+   "source": "https://github.com/urbanadventurer/urlcrazy",
+   "platforms": [
+    "linux/amd64"
+   ],
+   "safe_note": "Manual brand-lookalike context: generates typosquat domains + DNS lookups for in-scope apex only, context only, never probe lookalikes. Roots capped, resolving+MX prioritised, dropped count recorded; timeout still writes summary.",
+   "package": "urlcrazy"
+  },
+  {
+   "name": "swaks",
+   "category": "recon",
+   "binary": "swaks",
+   "method": "apt",
+   "source": "https://github.com/jetmore/swaks",
+   "platforms": [
+    "linux/amd64"
+   ],
+   "safe_note": "Read-only reconnaissance; run only against in-scope targets.",
+   "package": "swaks"
+  },
+  {
+   "name": "httpie",
+   "category": "web",
+   "binary": "http",
+   "method": "pip",
+   "source": "https://github.com/httpie/httpie",
+   "platforms": [
+    "linux/amd64",
+    "windows/amd64"
+   ],
+   "safe_note": "MANUAL:infrastructure (batch06): manual validator transport only, never auto-run; apt httpie package provides http/https binaries.",
+   "package": "httpie"
+  },
+  {
+   "name": "gitleaks",
+   "category": "secrets",
+   "binary": "gitleaks",
+   "method": "github-release",
+   "source": "https://github.com/gitleaks/gitleaks",
+   "platforms": [
+    "linux/amd64",
+    "windows/amd64"
+   ],
+   "safe_note": "Secret scanner, feature-complete upstream (pin version). Official Windows x64 zip + WSL apt (either lane; native 8.30.1 verified). Verbs: git (history) / dir (files) / stdin; detect/protect deprecated since 8.19, never emit. Exit 1 = findings, not failure. Own repos/files only; found secrets are leads, rotate, never use.",
+   "repo": "gitleaks/gitleaks",
+   "asset": "gitleaks_{version}_linux_x64.tar.gz",
+   "asset_windows": "gitleaks_{version}_windows_x64.zip"
+  },
+  {
+   "name": "massdns",
+   "category": "dns",
+   "binary": "massdns",
+   "method": "apt",
+   "source": "https://github.com/blechschmidt/massdns",
+   "platforms": [
+    "linux/amd64"
+   ],
+   "safe_note": "Infrastructure engine only: dependency of puredns/shuffledns, wrappers own scope+wildcard filtering and parsing. Standalone use manual only with vetted resolvers, capped concurrency/retries, scope-filtered input. Resolution is plumbing, not takeover proof.",
+   "package": "massdns"
+  },
+  {
+   "name": "openssl",
+   "category": "crypto",
+   "binary": "openssl",
+   "method": "apt",
+   "source": "https://www.openssl.org",
+   "platforms": [
+    "linux/amd64"
+   ],
+   "safe_note": "Audits TLS/hashes on authorized targets; offline cracking only on hashes you own.",
+   "package": "openssl"
+  },
+  {
+   "name": "gpg",
+   "category": "crypto",
+   "binary": "gpg",
+   "method": "apt",
+   "source": "https://gnupg.org",
+   "platforms": [
+    "linux/amd64"
+   ],
+   "safe_note": "OpenPGP verify/decrypt plumbing only. Isolated keyring, pin signer fingerprint, passphrase via agent/fd, never argv/book. Decrypt only user-supplied own-key files, output 0600, plaintext never logged.",
+   "package": "gnupg"
+  },
+  {
+   "name": "dirsearch",
+   "category": "fuzzing",
+   "binary": "dirsearch",
+   "method": "pip",
+   "source": "https://github.com/maurosoria/dirsearch",
+   "platforms": [
+    "linux/amd64",
+    "windows/amd64",
+    "darwin/arm64"
+   ],
+   "safe_note": "Sends many requests; use only on authorized targets and throttle to avoid DoS.",
+   "package": "dirsearch"
+  },
+  {
+   "name": "arjun",
+   "category": "fuzzing",
+   "binary": "arjun",
+   "method": "pip",
+   "source": "https://github.com/s0md3v/Arjun",
+   "platforms": [
+    "linux/amd64",
+    "windows/amd64",
+    "darwin/arm64"
+   ],
+   "safe_note": "Sends many requests; use only on authorized targets and throttle to avoid DoS.",
+   "package": "arjun"
+  },
+  {
+   "name": "ghauri",
+   "category": "sqli",
+   "binary": "ghauri",
+   "method": "pip",
+   "source": "https://github.com/r0oth3x49/ghauri",
+   "platforms": [
+    "linux/amd64",
+    "windows/amd64",
+    "darwin/arm64"
+   ],
+   "safe_note": "Injection testing only on authorized targets; use non-destructive options and never dump real user data.",
+   "package": "git+https://github.com/r0oth3x49/ghauri.git",
+   "module": "ghauri"
+  },
+  {
+   "name": "shodan",
+   "category": "osint",
+   "binary": "shodan",
+   "method": "pip",
+   "source": "https://github.com/achillean/shodan-python",
+   "platforms": [
+    "linux/amd64",
+    "windows/amd64",
+    "darwin/arm64"
+   ],
+   "safe_note": "Public sources only; never use to harass, stalk or dox individuals.",
+   "package": "shodan"
+  },
+  {
+   "name": "censys",
+   "category": "osint",
+   "binary": "censys",
+   "method": "pip",
+   "source": "https://github.com/censys/censys-python",
+   "platforms": [
+    "linux/amd64",
+    "windows/amd64",
+    "darwin/arm64"
+   ],
+   "safe_note": "Public sources only; never use to harass, stalk or dox individuals.",
+   "package": "censys"
+  },
+  {
+   "name": "cloud-enum",
+   "category": "cloud",
+   "binary": "cloud_enum",
+   "method": "apt",
+   "source": "https://www.kali.org/tools/cloud-enum/",
+   "platforms": [
+    "linux/amd64"
+   ],
+   "safe_note": "Passive public-cloud resource enumeration; only keywords you own or are authorized to test.",
+   "package": "cloud-enum"
+  },
+  {
+   "name": "bandit",
+   "category": "web",
+   "binary": "bandit",
+   "method": "pip",
+   "source": "https://github.com/PyCQA/bandit",
+   "platforms": [
+    "linux/amd64",
+    "windows/amd64",
+    "darwin/arm64"
+   ],
+   "safe_note": "Offline scan of captured Python source only; hits are candidates, prove live before reporting. Zero files scanned = coverage FAILED, never clean.",
+   "package": "bandit"
+  },
+  {
+   "name": "trivy",
+   "category": "web",
+   "binary": "trivy",
+   "method": "github-release",
+   "source": "https://github.com/aquasecurity/trivy",
+   "platforms": [
+    "linux/amd64",
+    "windows/amd64"
+   ],
+   "safe_note": "Manual offline artefact scanner (image/fs/SBOM/IaC you own or are authorized to review); DB download on first run is egress, stale-DB warning if skipped. Secret findings hash-only (rule+file+sha256, never raw match). Parse JSON regardless of exit code.",
+   "repo": "aquasecurity/trivy",
+   "asset": "trivy_{version}_Linux-64bit.tar.gz",
+   "asset_windows": "trivy_{version}_windows-64bit.zip"
+  },
+  {
+   "name": "findomain",
+   "category": "subdomains",
+   "binary": "findomain",
+   "method": "github-release",
+   "source": "https://github.com/findomain/findomain",
+   "platforms": [
+    "linux/amd64",
+    "windows/amd64"
+   ],
+   "safe_note": "Passive-first enumeration; active brute-force only where the program allows it.",
+   "repo": "findomain/findomain",
+   "asset": "findomain-{os}.zip"
+  },
+  {
+   "name": "graphw00f",
+   "category": "web",
+   "binary": "graphw00f",
+   "method": "git",
+   "package": "https://github.com/dolevf/graphw00f",
+   "source": "https://github.com/dolevf/graphw00f",
+   "platforms": [
+    "windows/amd64",
+    "linux/amd64"
+   ],
+   "safe_note": "GraphQL engine fingerprint, auto rate-capped; engine name is likely-only until hunter confirms. BSD-3-Clause, download-on-install pinned commit.",
+   "commit": "4901f824140a2da168876412593c213afbdd75fb",
+   "entry": "main.py"
+  },
+  {
+   "name": "corsy",
+   "category": "web",
+   "binary": "corsy",
+   "method": "git",
+   "package": "https://github.com/s0md3v/Corsy",
+   "source": "https://github.com/s0md3v/Corsy",
+   "platforms": [
+    "windows/amd64",
+    "linux/amd64"
+   ],
+   "safe_note": "CORS misconfiguration audit, auto light Origin probes, own test session only. GPL-3.0 download-on-install only, never bundled.",
+   "commit": "2985ae24da524ba6905d36bfbadca7fe71a9f199",
+   "entry": "corsy.py"
+  },
+  {
+   "name": "graphql-cop",
+   "category": "web",
+   "binary": "graphql-cop",
+   "method": "git",
+   "package": "https://github.com/dolevf/graphql-cop",
+   "source": "https://github.com/dolevf/graphql-cop",
+   "platforms": [
+    "windows/amd64",
+    "linux/amd64"
+   ],
+   "safe_note": "GraphQL misconfig audit; light checks auto, DoS-class batching/alias checks approve:payloads only. MIT, download-on-install pinned commit; PyPI name not trusted.",
+   "commit": "2b7e086efae672f28b419c7fcdfe6b48d846c9dc",
+   "entry": "graphql-cop.py"
+  },
+  {
+   "name": "paramspider",
+   "category": "recon",
+   "binary": "paramspider",
+   "method": "git",
+   "package": "https://github.com/devanshbatham/ParamSpider",
+   "source": "https://github.com/devanshbatham/ParamSpider",
+   "platforms": [
+    "windows/amd64",
+    "linux/amd64"
+   ],
+   "safe_note": "Passive archive parameter mining; target not contacted, output scope-filtered, live=unknown until probed. MIT, download-on-install pinned commit.",
+   "commit": "c44bdaae54789b237028e309b603d1aa5ad52e5e",
+   "entry": "paramspider/main.py"
+  },
+  {
+   "name": "wafw00f",
+   "category": "web",
+   "binary": "wafw00f",
+   "method": "pip",
+   "package": "wafw00f==2.4.2",
+   "source": "https://github.com/EnableSecurity/wafw00f",
+   "platforms": [
+    "windows/amd64",
+    "linux/amd64"
+   ],
+   "safe_note": "WAF fingerprint auto one host rate-capped; findall approve-gated. CDN is not a WAF block. BSD-3-Clause.",
+   "module": "wafw00f"
+  },
+  {
+   "name": "retire",
+   "category": "web",
+   "binary": "retire",
+   "method": "npm",
+   "package": "retire@6.1.3",
+   "source": "https://github.com/RetireJS/retire.js",
+   "platforms": [
+    "windows/amd64",
+    "linux/amd64"
+   ],
+   "safe_note": "Vulnerable JS library scan on staged files, offline; library CVE alone is not a finding. Exit 13=findings. Apache-2.0."
+  },
+  {
+   "name": "xnlinkfinder",
+   "category": "crawling",
+   "binary": "xnLinkFinder",
+   "method": "pip",
+   "package": "xnLinkFinder==8.2",
+   "source": "https://github.com/xnl-h4ck3r/xnLinkFinder",
+   "platforms": [
+    "windows/amd64",
+    "linux/amd64"
+   ],
+   "safe_note": "JS endpoint/param/wordlist extraction; local auto, crawl depth-1 rate-capped, secrets hash-only. License treated GPL-3.0: download-on-install only, never bundled.",
+   "module": "xnLinkFinder"
+  },
+  {
+   "name": "schemathesis",
+   "category": "fuzzing",
+   "binary": "schemathesis",
+   "method": "pip",
+   "package": "schemathesis==4.35.1",
+   "source": "https://github.com/schemathesis/schemathesis",
+   "platforms": [
+    "windows/amd64",
+    "linux/amd64"
+   ],
+   "safe_note": "Schema-driven API fuzzing approve:payloads only, DELETE excluded, rate/example/time capped, sanitize on; no schema = blocked:no-surface. MIT.",
+   "module": "schemathesis"
+  },
+  {
+   "name": "clairvoyance",
+   "category": "web",
+   "binary": "clairvoyance",
+   "method": "pip",
+   "package": "clairvoyance==2.5.2",
+   "source": "https://github.com/nikitastupin/clairvoyance",
+   "platforms": [
+    "windows/amd64",
+    "linux/amd64"
+   ],
+   "safe_note": "GraphQL schema reconstruction approve:payloads, wordlist+rate capped, own test token hash-only. Apache-2.0.",
+   "module": "clairvoyance"
+  },
+  {
+   "name": "jwt_tool",
+   "category": "crypto",
+   "binary": "jwt_tool",
+   "method": "git",
+   "package": "https://github.com/ticarpi/jwt_tool",
+   "source": "https://github.com/ticarpi/jwt_tool",
+   "platforms": [
+    "windows/amd64",
+    "linux/amd64"
+   ],
+   "safe_note": "JWT audit: offline own-token auto, live playbook approve:exploit, token/secret hash-only in reports. GPL-3.0 download-on-install only, never bundled.",
+   "commit": "3bc7407cf2222d6a821dcc19c776e5a1b1cb9a9b",
+   "entry": "jwt_tool.py"
+  },
+  {
+   "name": "crlfuzz",
+   "category": "web",
+   "binary": "crlfuzz",
+   "method": "go",
+   "package": "github.com/dwisiswant0/crlfuzz/cmd/crlfuzz@latest",
+   "source": "https://github.com/dwisiswant0/crlfuzz",
+   "platforms": [
+    "windows/amd64",
+    "linux/amd64"
+   ],
+   "safe_note": "CRLF injection approve:payloads, concurrency capped, canary header proof required. MIT."
+  },
+  {
+   "name": "xsstrike",
+   "category": "xss",
+   "binary": "xsstrike",
+   "method": "git",
+   "package": "https://github.com/s0md3v/XSStrike",
+   "source": "https://github.com/s0md3v/XSStrike",
+   "platforms": [
+    "windows/amd64",
+    "linux/amd64"
+   ],
+   "safe_note": "Context-aware XSS approve:payloads, single URL, crawl/blind never auto, canary confirm required. GPL-3.0 download-on-install only, never bundled.",
+   "commit": "ab27955d367432f944d8f29897e09c15356e76f7",
+   "entry": "xsstrike.py"
+  },
+  {
+   "name": "titus",
+   "category": "secrets",
+   "binary": "titus",
+   "method": "github-release",
+   "package": "",
+   "source": "https://github.com/praetorian-inc/titus",
+   "platforms": [
+    "windows/amd64",
+    "linux/amd64"
+   ],
+   "safe_note": "Secret scan staged files offline, hash-only; --validate/--score-scope default hard-off, separate approve:secret-validation. Apache-2.0.",
+   "repo": "praetorian-inc/titus",
+   "asset": "titus-{os}-{arch}",
+   "asset_windows": "titus-windows-amd64.exe",
+   "asset_linux": "titus-linux-amd64"
+  },
+  {
+   "name": "smuggler",
+   "category": "web",
+   "binary": "smuggler",
+   "method": "git",
+   "package": "https://github.com/defparam/smuggler",
+   "source": "https://github.com/defparam/smuggler",
+   "platforms": [
+    "windows/amd64",
+    "linux/amd64"
+   ],
+   "safe_note": "HTTP desync approve:exploit per-host only, twin proof + program-rule check required, never auto-scheduled, CDN false-positive warning. MIT, download-on-install pinned commit.",
+   "commit": "2be871e6151ce85167a277fab21c74c851d8b20b",
+   "entry": "smuggler.py"
+  }
+ ]
+}

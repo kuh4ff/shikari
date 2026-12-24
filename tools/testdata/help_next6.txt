@@ -1,0 +1,56 @@
+SHIKARI next6 help-excerpt fixture (23 Dec 2026, VM binaries).
+Verbatim relevant lines only, ANSI colour stripped. Each pipelines.json
+flip below rests on the exact argv shape appearing here; nikto did
+NOT match and stays flags_verified=false (named in its section).
+
+== nikto 2.1.5 -- `nikto -Help` (VM, 23 Dec 2026) -- NOT flipped: -Format has no json, -Tuning letters a/b/c/x only (argv wants 123bde), target is -host+ (argv -h not listed) ==
+       -ask+               Whether to ask about submitting updates
+                               no    Don't ask, don't send
+        -Format+           Save file (-o) format:
+                               csv   Comma-separated-value
+                               htm   HTML Format
+                               msf+  Log to Metasploit
+                               nbe   Nessus NBE format
+                               txt   Plain text
+                               xml   XML Format
+       -host+             Target host
+       -nointeractive     Disables interactive features
+       -output+           Write output to this file ('.' for auto-name)
+       -Pause+            Pause between tests (seconds, integer or float)
+       -Tuning+           Scan tuning:
+                               1     Interesting File / Seen in logs
+                               2     Misconfiguration / Default File
+                               3     Information Disclosure
+                               4     Injection (XSS/Script/HTML)
+                               b     Software Identification
+                               c     Remote Source Inclusion
+                               x     Reverse Tuning Options (i.e., include all except specified)
+
+== wfuzz 3.1.0 -- `wfuzz --help` + `wfuzz --version` (VM, 23 Dec 2026) ==
+Usage:	wfuzz [options] -z payload,params <url>
+	FUZZ, ..., FUZnZ  wherever you put these keywords wfuzz will replace them with the values of the specified payload.
+	-z payload                : Specify a payload for each FUZZ keyword used in the form of name[,parameter][,encoder].
+	-w wordlist               : Specify a wordlist file (alias for -z file,wordlist).
+
+== testssl 3.2rc3 -- `testssl --help` + `testssl --version` (VM, 23 Dec 2026) ==
+     "testssl [options] <URI>"    or    "testssl <options>"
+"testssl [options] <URI>", where <URI> is:
+     --jsonfile|-oj <jsonfile>     additional output to the specified flat JSON file or directory, similar to --logfile
+     --quiet                       don't output the banner. By doing this you acknowledge usage terms normally appearing in the banner
+     --warnings <batch|off>        "batch" doesn't continue when a testing error is encountered, off continues and skips warnings
+
+== whatweb 0.5.5 -- `whatweb --help` + `whatweb --version` (VM, 23 Dec 2026) ==
+  --aggression, -a=LEVEL	Set the aggression level. Default: 1.
+  --max-threads, -t		Number of simultaneous threads. Default: 25.
+  --log-json=FILE		Log JSON format.
+  --quiet, -q			Do not display brief logging to STDOUT.
+  --no-errors			Suppress error messages.
+  whatweb --no-errors 192.168.0.0/24
+  whatweb --no-errors --url-prefix https:// 192.168.0.0/24
+  ./whatweb example.com
+
+== sslscan 2.1.2 -- `sslscan --help` + `sslscan --version` (VM, 23 Dec 2026) ==
+  --xml=<file>         Output results to an XML file. Use - for STDOUT.
+  --no-colour          Disable coloured output
+  --sleep=<msec>       Pause between connection request. Default is disabled
+  sslscan 127.0.0.1

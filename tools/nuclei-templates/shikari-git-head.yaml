@@ -1,0 +1,22 @@
+id: shikari-git-head
+
+info:
+  name: Exposed Git HEAD
+  author: shikari
+  severity: low
+  description: The /.git/HEAD file is publicly accessible. It discloses the checked-out branch name; combined with other .git/ exposures it can leak commit history.
+  classification:
+    cwe-id:
+      - CWE-200
+  tags: exposure,git,misconfig
+
+http:
+  - method: GET
+    path:
+      - "{{BaseURL}}/.git/HEAD"
+
+    matchers:
+      - type: word
+        words:
+          - "ref:"
+        condition: and

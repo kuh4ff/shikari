@@ -1,0 +1,135 @@
+﻿=== runTool call sites ===
+D:\tools\shikari-src\discovery\endpoints.go:161: out, st := runTool("katana", 300, "-u", "https://"+s.Target, "-jsonl", "-silent", "-d", "3")
+D:\tools\shikari-src\discovery\ports.go:85: if out, st := runTool("naabu", 120, "-host", s.Target, "-top-ports", "1000", "-rate", "500", "-silent", "-json"); st.Found {
+D:\tools\shikari-src\discovery\ports.go:97: if out, st := runTool("nmap", 300, "-oG", "-", "--top-ports", "20", s.Target); st.Found {
+D:\tools\shikari-src\discovery\ports.go:183: func runTool(name string, timeoutSec int, args ...string) ([]byte, ToolStatus) {
+D:\tools\shikari-src\discovery\ports.go:214: func runToolStdin(name string, timeoutSec int, stdin string, args ...string) ([]byte, ToolStatus) {
+D:\tools\shikari-src\discovery\subdomains.go:33: if out, st := runToolStdin("dnsx", 300, namesList(names), "-silent", "-json"); st.Found {
+D:\tools\shikari-src\discovery\subdomains.go:50: if out, st := runToolStdin("httpx", 300, namesList(names), "-silent", "-json"); st.Found {
+D:\tools\shikari-src\discovery\subdomains.go:97: if out, st := runTool("subfinder", 300, "-d", s.Target, "-silent", "-json"); st.Found {
+D:\tools\shikari-src\discovery\subdomains.go:131: out, st := runTool(tool, 300, argv...)
+=== external templates ===
+=== viewport funcs ===
+func (m Model) Init() tea.Cmd {
+func (m Model) Height() int {
+func (m Model) Width() int {
+func (m Model) AtTop() bool {
+func (m Model) AtBottom() bool {
+func (m Model) PastBottom() bool {
+func (m Model) ScrollPercent() float64 {
+func (m Model) HorizontalScrollPercent() float64 {
+func (m Model) GetContent() string {
+func (m Model) calculateLine(yoffset int) (total, ridx, voffset int) {
+func (m Model) maxYOffset() int {
+func (m Model) maxXOffset() int {
+func (m Model) maxWidth() int {
+func (m Model) maxHeight() int {
+func (m Model) visibleLines() (lines []string) {
+func (m Model) styleLines(lines []string, offset int) []string {
+func (m Model) highlightLines(lines []string, offset int) []string {
+func (m Model) softWrap(lines []string, maxWidth, maxHeight, total, ridx, voffset int) []string {
+func (m Model) setupGutter(lines []string, total, ridx int) []string {
+func (m Model) TotalLineCount() int {
+func (m Model) VisibleLineCount() int {
+func (m Model) findNearestMatch() int {
+func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
+func (m Model) updateAsModel(msg tea.Msg) Model {
+func (m Model) View() string {
+=== viewport fields ===
+	width  int
+	height int
+	KeyMap KeyMap
+
+	// Whether or not to wrap text. If false, it'll allow horizontal scrolling
+	// instead.
+	SoftWrap bool
+
+	// Whether or not to fill to the height of the viewport with empty lines.
+	FillHeight bool
+
+	// Whether or not to respond to the mouse. The mouse must be enabled in
+	// Bubble Tea for this to work. For details, see the Bubble Tea docs.
+	MouseWheelEnabled bool
+
+	// The number of lines the mouse wheel will scroll. By default, this is 3.
+	MouseWheelDelta int
+
+	// yOffset is the vertical scroll position.
+	yOffset int
+
+	// xOffset is the horizontal scroll position.
+	xOffset int
+
+	// horizontalStep is the number of columns we move left or right during a
+=== progress options ===
+func WithDefaultBlend() Option {
+func WithColors(colors ...color.Color) Option {
+func WithColorFunc(fn ColorFunc) Option {
+func WithFillCharacters(full rune, empty rune) Option {
+func WithoutPercentage() Option {
+func WithWidth(w int) Option {
+func WithSpringOptions(frequency, damping float64) Option {
+func WithScaled(enabled bool) Option {
+=== stopwatch options ===
+func WithInterval(interval time.Duration) Option {
+=== Candidate struct ===
+package core
+
+import "strings"
+
+// Candidate is the single output format of every hunter (H01â€“H60).
+// A candidate is NOT a finding: it must pass 3-pass validation (L8)
+// before it reaches findings/ or a report. See plan/04-TEST-ENGINE.md.
+type Candidate struct {
+	ID         string `json:"id"`
+	Module     string `json:"module"`
+	Title      string `json:"title"`
+	URL        string `json:"url"`
+	Severity   string `json:"severity"`   // Info, Low, Medium, High, Critical
+	Confidence string `json:"confidence"` // Low, Medium, High
+	OWASP      string `json:"owasp"`
+	CWE        string `json:"cwe"`
+	Proof      string `json:"proof"` // redacted evidence summary, never raw secrets
+}
+
+// IsLabelledCandidate reports whether a candidate carries its own
+// "still a candidate" label: "(candidate)" in the title or proof,
+// or an h16_payload entry whose proof says verbatim reflection is
+// not exploitation. Such a row must NEVER be stored or shown as a
+// confirmed finding â€” not by validate, not by the store, not by
+// the TUI, not by serve /api/status (plan/81). The 14 EV-H16-001..
+// 014 reflected-input echoes were withdrawn as false positives in
+// Wave 6 (verbatim echo is NOT XSS proof; a live DOM trace is
+// required) and are labelled exactly this way, so this guard is
+// what keeps them demoted even if a stale findings.json or store
+// row still holds them.
+func IsLabelledCandidate(c Candidate) bool {
+	title := strings.ToLower(c.Title)
+	proof := strings.ToLower(c.Proof)
+	if strings.Contains(title, "(candidate)") || strings.Contains(proof, "(candidate)") {
+		return true
+	}
+	if c.Module == "h16_payload" && strings.Contains(proof, "reflection is not exploitation") {
+		return true
+	}
+	return false
+}
+
+// StripCandidateLabel removes the "(candidate)" marker from a
+// candidate validate has just confirmed. A confirmed finding must
+// not carry the label: the TUI/store safety net (plan/81) demotes
+// ANY labelled row, so a confirmed finding that keeps the label is
+// undercounted everywhere (twin run: 29 shown vs 39 confirmed â€”
+// the 10 demoted rows were the two BOLA leaks, BC41, LDAP, SSI x3,
+// NoSQL x2 and H13). The net stays for genuinely stale files; only
+// validate's confirm path strips, and only on confirm.
+func StripCandidateLabel(c Candidate) Candidate {
+	strip := func(s string) string {
+		s = strings.ReplaceAll(s, "(candidate)", "")
+		for strings.Contains(s, "  ") {
+			s = strings.ReplaceAll(s, "  ", " ")
+		}
+		return strings.TrimSpace(s)
+	}
+	c.Title = strip(c.Title)
+	c.Proof = strip(c.Proof)

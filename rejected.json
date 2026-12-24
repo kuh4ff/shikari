@@ -1,0 +1,62 @@
+[
+  {
+    "id": "EV-A01-001",
+    "reason": "a01: guest 200 alone cannot confirm \u2014 SPA shells return 200 by design; needs L8 validation / cross-account replay with sessions"
+  },
+  {
+    "id": "EV-H16-001",
+    "reason": "demoted plan/81: verbatim reflection labelled (candidate) \u2014 not XSS proof, needs live DOM trace (Wave 6 withdrawal)"
+  },
+  {
+    "id": "EV-H16-002",
+    "reason": "demoted plan/81: verbatim reflection labelled (candidate) \u2014 not XSS proof, needs live DOM trace (Wave 6 withdrawal)"
+  },
+  {
+    "id": "EV-H16-003",
+    "reason": "demoted plan/81: verbatim reflection labelled (candidate) \u2014 not XSS proof, needs live DOM trace (Wave 6 withdrawal)"
+  },
+  {
+    "id": "EV-H16-004",
+    "reason": "demoted plan/81: verbatim reflection labelled (candidate) \u2014 not XSS proof, needs live DOM trace (Wave 6 withdrawal)"
+  },
+  {
+    "id": "EV-H16-005",
+    "reason": "demoted plan/81: verbatim reflection labelled (candidate) \u2014 not XSS proof, needs live DOM trace (Wave 6 withdrawal)"
+  },
+  {
+    "id": "EV-H16-006",
+    "reason": "demoted plan/81: verbatim reflection labelled (candidate) \u2014 not XSS proof, needs live DOM trace (Wave 6 withdrawal)"
+  },
+  {
+    "id": "EV-H16-007",
+    "reason": "demoted plan/81: verbatim reflection labelled (candidate) \u2014 not XSS proof, needs live DOM trace (Wave 6 withdrawal)"
+  },
+  {
+    "id": "EV-H16-008",
+    "reason": "demoted plan/81: verbatim reflection labelled (candidate) \u2014 not XSS proof, needs live DOM trace (Wave 6 withdrawal)"
+  },
+  {
+    "id": "EV-H16-009",
+    "reason": "demoted plan/81: verbatim reflection labelled (candidate) \u2014 not XSS proof, needs live DOM trace (Wave 6 withdrawal)"
+  },
+  {
+    "id": "EV-H16-010",
+    "reason": "demoted plan/81: verbatim reflection labelled (candidate) \u2014 not XSS proof, needs live DOM trace (Wave 6 withdrawal)"
+  },
+  {
+    "id": "EV-H16-011",
+    "reason": "demoted plan/81: verbatim reflection labelled (candidate) \u2014 not XSS proof, needs live DOM trace (Wave 6 withdrawal)"
+  },
+  {
+    "id": "EV-H16-012",
+    "reason": "demoted plan/81: verbatim reflection labelled (candidate) \u2014 not XSS proof, needs live DOM trace (Wave 6 withdrawal)"
+  },
+  {
+    "id": "EV-H16-013",
+    "reason": "demoted plan/81: verbatim reflection labelled (candidate) \u2014 not XSS proof, needs live DOM trace (Wave 6 withdrawal)"
+  },
+  {
+    "id": "EV-H16-014",
+    "reason": "demoted plan/81: verbatim reflection labelled (candidate) \u2014 not XSS proof, needs live DOM trace (Wave 6 withdrawal)"
+  }
+]

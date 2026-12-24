@@ -1,0 +1,83 @@
+﻿=== viewport all funcs ===
+func WithWidth(w int) Option {
+func WithHeight(h int) Option {
+func New(opts ...Option) (m Model) {
+func (m *Model) setInitialValues() {
+func (m Model) Init() tea.Cmd {
+func (m Model) Height() int {
+func (m *Model) SetHeight(h int) {
+func (m Model) Width() int {
+func (m *Model) SetWidth(w int) {
+func (m Model) AtTop() bool {
+func (m Model) AtBottom() bool {
+func (m Model) PastBottom() bool {
+func (m Model) ScrollPercent() float64 {
+func (m Model) HorizontalScrollPercent() float64 {
+func (m *Model) SetContent(s string) {
+func (m *Model) SetContentLines(lines []string) {
+func (m Model) GetContent() string {
+func (m Model) calculateLine(yoffset int) (total, ridx, voffset int) {
+func (m Model) maxYOffset() int {
+func (m Model) maxXOffset() int {
+func (m Model) maxWidth() int {
+func (m Model) maxHeight() int {
+func (m Model) visibleLines() (lines []string) {
+func (m Model) styleLines(lines []string, offset int) []string {
+func (m Model) highlightLines(lines []string, offset int) []string {
+func (m Model) softWrap(lines []string, maxWidth, maxHeight, total, ridx, voffset int) []string {
+func (m Model) setupGutter(lines []string, total, ridx int) []string {
+func (m *Model) SetYOffset(n int) {
+func (m *Model) YOffset() int { return m.yOffset }
+func (m *Model) EnsureVisible(line, colstart, colend int) {
+func (m *Model) PageDown() {
+func (m *Model) PageUp() {
+func (m *Model) HalfPageDown() {
+func (m *Model) HalfPageUp() {
+func (m *Model) ScrollDown(n int) {
+func (m *Model) ScrollUp(n int) {
+func (m *Model) SetHorizontalStep(n int) {
+func (m *Model) XOffset() int { return m.xOffset }
+func (m *Model) SetXOffset(n int) {
+func (m *Model) ScrollLeft(n int) {
+func (m *Model) ScrollRight(n int) {
+func (m Model) TotalLineCount() int {
+func (m Model) VisibleLineCount() int {
+func (m *Model) GotoTop() (lines []string) {
+func (m *Model) GotoBottom() (lines []string) {
+func (m *Model) SetHighlights(matches [][]int) {
+func (m *Model) ClearHighlights() {
+func (m *Model) showHighlight() {
+func (m *Model) HighlightNext() {
+func (m *Model) HighlightPrevious() {
+func (m Model) findNearestMatch() int {
+func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
+func (m Model) updateAsModel(msg tea.Msg) Model {
+func (m Model) View() string {
+func clamp[T cmp.Ordered](v, low, high T) T {
+func maxLineWidth(lines []string) int {
+=== viewport options ===
+func WithWidth(w int) Option {
+func WithHeight(h int) Option {
+=== spinner MiniDot frames ===
+MiniDot = Spinner{
+		Frames: []string{"⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"},
+		FPS:    time.Second / 12, //nolint:mnd
+	}
+=== ResolveTemplatesDir definition ===
+D:\tools\shikari-src\modules\external\external.go:49
+=== main.go external import ===
+=== discovery WriteRaw ===
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	return os.WriteFile(filepath.Join(dir, name), data, 0o644)
+}
+
+// WriteRaw keeps unparseable tool stdout under dir/raw/ for debugging.
+func WriteRaw(dir, name string, data []byte) error {
+	rawDir := filepath.Join(dir, "raw")
+	if err := os.MkdirAll(rawDir, 0o755); err != nil {
+		return err
+	}
+	return os.WriteFile(filepath.Join(rawDir, name), data, 0o644)
+}
