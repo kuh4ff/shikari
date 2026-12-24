@@ -1,0 +1,837 @@
+{
+  "target": "kuashal.tech",
+  "generated": "2026-11-23T05:39:56Z",
+  "endpoints": [
+    {
+      "subdomain": "kuashal.tech",
+      "method": "GET",
+      "path": "/",
+      "url": "https://kuashal.tech/",
+      "params": null,
+      "auth_required": false,
+      "source": "crawl-homepage",
+      "first_seen": "phase0",
+      "protocol": "rest",
+      "kind": "route"
+    },
+    {
+      "subdomain": "kuashal.tech",
+      "method": "GET",
+      "path": "/_next/static/chunks/ec6a5f2f3d9e2cff.css",
+      "url": "https://kuashal.tech/_next/static/chunks/ec6a5f2f3d9e2cff.css",
+      "params": null,
+      "auth_required": false,
+      "source": "crawl-link",
+      "first_seen": "phase0",
+      "protocol": "rest",
+      "kind": "static"
+    },
+    {
+      "subdomain": "kuashal.tech",
+      "method": "GET",
+      "path": "/_next/static/chunks/f79e35d5593cd0f9.css",
+      "url": "https://kuashal.tech/_next/static/chunks/f79e35d5593cd0f9.css",
+      "params": null,
+      "auth_required": false,
+      "source": "crawl-link",
+      "first_seen": "phase0",
+      "protocol": "rest",
+      "kind": "static"
+    },
+    {
+      "subdomain": "kuashal.tech",
+      "method": "GET",
+      "path": "/_next/static/chunks/62e07677720e7cbc.js",
+      "url": "https://kuashal.tech/_next/static/chunks/62e07677720e7cbc.js",
+      "params": null,
+      "auth_required": false,
+      "source": "crawl-link",
+      "first_seen": "phase0",
+      "protocol": "rest",
+      "kind": "static"
+    },
+    {
+      "subdomain": "kuashal.tech",
+      "method": "GET",
+      "path": "/_next/static/chunks/f93d4cf71175bede.js",
+      "url": "https://kuashal.tech/_next/static/chunks/f93d4cf71175bede.js",
+      "params": null,
+      "auth_required": false,
+      "source": "crawl-link",
+      "first_seen": "phase0",
+      "protocol": "rest",
+      "kind": "static"
+    },
+    {
+      "subdomain": "kuashal.tech",
+      "method": "GET",
+      "path": "/_next/static/chunks/9b3d33d465410600.js",
+      "url": "https://kuashal.tech/_next/static/chunks/9b3d33d465410600.js",
+      "params": null,
+      "auth_required": false,
+      "source": "crawl-link",
+      "first_seen": "phase0",
+      "protocol": "rest",
+      "kind": "static"
+    },
+    {
+      "subdomain": "kuashal.tech",
+      "method": "GET",
+      "path": "/_next/static/chunks/2b604b56a24377da.js",
+      "url": "https://kuashal.tech/_next/static/chunks/2b604b56a24377da.js",
+      "params": null,
+      "auth_required": false,
+      "source": "crawl-link",
+      "first_seen": "phase0",
+      "protocol": "rest",
+      "kind": "static"
+    },
+    {
+      "subdomain": "kuashal.tech",
+      "method": "GET",
+      "path": "/_next/static/chunks/045c8af2a00836a2.js",
+      "url": "https://kuashal.tech/_next/static/chunks/045c8af2a00836a2.js",
+      "params": null,
+      "auth_required": false,
+      "source": "crawl-link",
+      "first_seen": "phase0",
+      "protocol": "rest",
+      "kind": "static"
+    },
+    {
+      "subdomain": "kuashal.tech",
+      "method": "GET",
+      "path": "/_next/static/chunks/turbopack-874b8a38ce07db7c.js",
+      "url": "https://kuashal.tech/_next/static/chunks/turbopack-874b8a38ce07db7c.js",
+      "params": null,
+      "auth_required": false,
+      "source": "crawl-link",
+      "first_seen": "phase0",
+      "protocol": "rest",
+      "kind": "static"
+    },
+    {
+      "subdomain": "kuashal.tech",
+      "method": "GET",
+      "path": "/_next/static/chunks/7f6494dc23e51867.js",
+      "url": "https://kuashal.tech/_next/static/chunks/7f6494dc23e51867.js",
+      "params": null,
+      "auth_required": false,
+      "source": "crawl-link",
+      "first_seen": "phase0",
+      "protocol": "rest",
+      "kind": "static"
+    },
+    {
+      "subdomain": "kuashal.tech",
+      "method": "GET",
+      "path": "/_next/static/chunks/9c46b6c4b5331235.js",
+      "url": "https://kuashal.tech/_next/static/chunks/9c46b6c4b5331235.js",
+      "params": null,
+      "auth_required": false,
+      "source": "crawl-link",
+      "first_seen": "phase0",
+      "protocol": "rest",
+      "kind": "static"
+    },
+    {
+      "subdomain": "kuashal.tech",
+      "method": "GET",
+      "path": "/_next/static/chunks/00678241d5d5e675.js",
+      "url": "https://kuashal.tech/_next/static/chunks/00678241d5d5e675.js",
+      "params": null,
+      "auth_required": false,
+      "source": "crawl-link",
+      "first_seen": "phase0",
+      "protocol": "rest",
+      "kind": "static"
+    },
+    {
+      "subdomain": "kuashal.tech",
+      "method": "GET",
+      "path": "/_next/static/chunks/784b762761b4dd34.js",
+      "url": "https://kuashal.tech/_next/static/chunks/784b762761b4dd34.js",
+      "params": null,
+      "auth_required": false,
+      "source": "crawl-link",
+      "first_seen": "phase0",
+      "protocol": "rest",
+      "kind": "static"
+    },
+    {
+      "subdomain": "kuashal.tech",
+      "method": "GET",
+      "path": "/_next/static/chunks/2b7b766ce49c4ea5.js",
+      "url": "https://kuashal.tech/_next/static/chunks/2b7b766ce49c4ea5.js",
+      "params": null,
+      "auth_required": false,
+      "source": "crawl-link",
+      "first_seen": "phase0",
+      "protocol": "rest",
+      "kind": "static"
+    },
+    {
+      "subdomain": "kuashal.tech",
+      "method": "GET",
+      "path": "/_next/static/chunks/dd4dd01088920e08.js",
+      "url": "https://kuashal.tech/_next/static/chunks/dd4dd01088920e08.js",
+      "params": null,
+      "auth_required": false,
+      "source": "crawl-link",
+      "first_seen": "phase0",
+      "protocol": "rest",
+      "kind": "static"
+    },
+    {
+      "subdomain": "kuashal.tech",
+      "method": "GET",
+      "path": "/_next/static/chunks/ec5ba5291790a938.js",
+      "url": "https://kuashal.tech/_next/static/chunks/ec5ba5291790a938.js",
+      "params": null,
+      "auth_required": false,
+      "source": "crawl-link",
+      "first_seen": "phase0",
+      "protocol": "rest",
+      "kind": "static"
+    },
+    {
+      "subdomain": "kuashal.tech",
+      "method": "GET",
+      "path": "/_next/static/chunks/affe4314a11c1fdb.js",
+      "url": "https://kuashal.tech/_next/static/chunks/affe4314a11c1fdb.js",
+      "params": null,
+      "auth_required": false,
+      "source": "crawl-link",
+      "first_seen": "phase0",
+      "protocol": "rest",
+      "kind": "static"
+    },
+    {
+      "subdomain": "kuashal.tech",
+      "method": "GET",
+      "path": "/_next/static/chunks/951ca22950f91a36.js",
+      "url": "https://kuashal.tech/_next/static/chunks/951ca22950f91a36.js",
+      "params": null,
+      "auth_required": false,
+      "source": "crawl-link",
+      "first_seen": "phase0",
+      "protocol": "rest",
+      "kind": "static"
+    },
+    {
+      "subdomain": "kuashal.tech",
+      "method": "GET",
+      "path": "/_next/static/chunks/1e35b50eadb2a31b.js",
+      "url": "https://kuashal.tech/_next/static/chunks/1e35b50eadb2a31b.js",
+      "params": null,
+      "auth_required": false,
+      "source": "crawl-link",
+      "first_seen": "phase0",
+      "protocol": "rest",
+      "kind": "static"
+    },
+    {
+      "subdomain": "kuashal.tech",
+      "method": "GET",
+      "path": "/_next/static/chunks/eaf041ccdeab5324.js",
+      "url": "https://kuashal.tech/_next/static/chunks/eaf041ccdeab5324.js",
+      "params": null,
+      "auth_required": false,
+      "source": "crawl-link",
+      "first_seen": "phase0",
+      "protocol": "rest",
+      "kind": "static"
+    },
+    {
+      "subdomain": "kuashal.tech",
+      "method": "GET",
+      "path": "/icons/icon-192.png",
+      "url": "https://kuashal.tech/icons/icon-192.png",
+      "params": null,
+      "auth_required": false,
+      "source": "crawl-link",
+      "first_seen": "phase0",
+      "protocol": "rest",
+      "kind": "static"
+    },
+    {
+      "subdomain": "kuashal.tech",
+      "method": "GET",
+      "path": "/manifest.json",
+      "url": "https://kuashal.tech/manifest.json",
+      "params": null,
+      "auth_required": false,
+      "source": "crawl-link",
+      "first_seen": "phase0",
+      "protocol": "rest",
+      "kind": "static"
+    },
+    {
+      "subdomain": "kuashal.tech",
+      "method": "GET",
+      "path": "/favicon.ico",
+      "url": "https://kuashal.tech/favicon.ico?favicon.0b3bf435.ico",
+      "params": null,
+      "auth_required": false,
+      "source": "crawl-link",
+      "first_seen": "phase0",
+      "protocol": "rest",
+      "kind": "static"
+    },
+    {
+      "subdomain": "kuashal.tech",
+      "method": "GET",
+      "path": "/_next/static/chunks/a6dad97d9634a72d.js",
+      "url": "https://kuashal.tech/_next/static/chunks/a6dad97d9634a72d.js",
+      "params": null,
+      "auth_required": false,
+      "source": "crawl-link",
+      "first_seen": "phase0",
+      "protocol": "rest",
+      "kind": "static"
+    },
+    {
+      "subdomain": "kuashal.tech",
+      "method": "GET",
+      "path": "/robots.txt",
+      "url": "https://kuashal.tech/robots.txt",
+      "params": null,
+      "auth_required": false,
+      "source": "robots.txt",
+      "first_seen": "phase0",
+      "protocol": "rest",
+      "kind": "static"
+    },
+    {
+      "subdomain": "kuashal.tech",
+      "method": "GET",
+      "path": "/api/v1",
+      "url": "https://kuashal.tech/api/v1",
+      "params": null,
+      "auth_required": false,
+      "source": "js-chunk",
+      "first_seen": "wave1-deep",
+      "protocol": "rest",
+      "kind": "api"
+    },
+    {
+      "subdomain": "api-escrower-backend-2026.azurewebsites.net",
+      "method": "GET",
+      "path": "/api/v1/ws/{id}",
+      "url": "wss://api-escrower-backend-2026.azurewebsites.net/api/v1/ws/{id}?token=",
+      "params": [
+        "token"
+      ],
+      "auth_required": false,
+      "source": "js-ws",
+      "first_seen": "wave8-api",
+      "protocol": "websocket",
+      "kind": "api"
+    },
+    {
+      "subdomain": "api-escrower-backend-2026.azurewebsites.net",
+      "method": "GET",
+      "path": "/api/v1/users/me",
+      "url": "https://api-escrower-backend-2026.azurewebsites.net/api/v1/users/me",
+      "params": null,
+      "auth_required": false,
+      "source": "js-api",
+      "first_seen": "wave8-api",
+      "protocol": "rest",
+      "kind": "api"
+    },
+    {
+      "subdomain": "api-escrower-backend-2026.azurewebsites.net",
+      "method": "POST",
+      "path": "/api/v1/auth/login",
+      "url": "https://api-escrower-backend-2026.azurewebsites.net/api/v1/auth/login",
+      "params": null,
+      "json_fields": [
+        "email",
+        "password",
+        "turnstile_token"
+      ],
+      "auth_required": false,
+      "source": "js-api",
+      "first_seen": "wave8-api",
+      "protocol": "rest",
+      "kind": "api"
+    },
+    {
+      "subdomain": "api-escrower-backend-2026.azurewebsites.net",
+      "method": "POST",
+      "path": "/api/v1/auth/google",
+      "url": "https://api-escrower-backend-2026.azurewebsites.net/api/v1/auth/google",
+      "params": null,
+      "json_fields": [
+        "token"
+      ],
+      "auth_required": false,
+      "source": "js-api",
+      "first_seen": "wave8-api",
+      "protocol": "rest",
+      "kind": "api"
+    },
+    {
+      "subdomain": "api-escrower-backend-2026.azurewebsites.net",
+      "method": "POST",
+      "path": "/api/v1/auth/register",
+      "url": "https://api-escrower-backend-2026.azurewebsites.net/api/v1/auth/register",
+      "params": null,
+      "json_fields": [
+        "email",
+        "password",
+        "full_name",
+        "role",
+        "turnstile_token"
+      ],
+      "auth_required": false,
+      "source": "js-api",
+      "first_seen": "wave8-api",
+      "protocol": "rest",
+      "kind": "api"
+    },
+    {
+      "subdomain": "api-escrower-backend-2026.azurewebsites.net",
+      "method": "POST",
+      "path": "/api/v1/auth/refresh",
+      "url": "https://api-escrower-backend-2026.azurewebsites.net/api/v1/auth/refresh",
+      "params": null,
+      "json_fields": [
+        "refresh_token"
+      ],
+      "auth_required": false,
+      "source": "js-api",
+      "first_seen": "wave8-api",
+      "protocol": "rest",
+      "kind": "api"
+    },
+    {
+      "subdomain": "api-escrower-backend-2026.azurewebsites.net",
+      "method": "POST",
+      "path": "/api/v1/auth/forgot-password",
+      "url": "https://api-escrower-backend-2026.azurewebsites.net/api/v1/auth/forgot-password",
+      "params": null,
+      "json_fields": [
+        "email",
+        "turnstile_token"
+      ],
+      "auth_required": false,
+      "source": "js-api",
+      "first_seen": "wave8-api",
+      "protocol": "rest",
+      "kind": "api"
+    },
+    {
+      "subdomain": "api-escrower-backend-2026.azurewebsites.net",
+      "method": "POST",
+      "path": "/api/v1/auth/verify-otp",
+      "url": "https://api-escrower-backend-2026.azurewebsites.net/api/v1/auth/verify-otp",
+      "params": null,
+      "json_fields": [
+        "email",
+        "otp"
+      ],
+      "auth_required": false,
+      "source": "js-api",
+      "first_seen": "wave8-api",
+      "protocol": "rest",
+      "kind": "api"
+    },
+    {
+      "subdomain": "api-escrower-backend-2026.azurewebsites.net",
+      "method": "POST",
+      "path": "/api/v1/auth/reset-password",
+      "url": "https://api-escrower-backend-2026.azurewebsites.net/api/v1/auth/reset-password",
+      "params": null,
+      "json_fields": [
+        "email",
+        "otp",
+        "new_password"
+      ],
+      "auth_required": false,
+      "source": "js-api",
+      "first_seen": "wave8-api",
+      "protocol": "rest",
+      "kind": "api"
+    },
+    {
+      "subdomain": "api-escrower-backend-2026.azurewebsites.net",
+      "method": "POST",
+      "path": "/api/v1/security/handshake",
+      "url": "https://api-escrower-backend-2026.azurewebsites.net/api/v1/security/handshake",
+      "params": null,
+      "json_fields": [
+        "client_public_key"
+      ],
+      "auth_required": false,
+      "source": "js-api",
+      "first_seen": "wave8-api",
+      "protocol": "rest",
+      "kind": "api"
+    },
+    {
+      "subdomain": "kuashal.tech",
+      "method": "GET",
+      "path": "/about",
+      "url": "https://kuashal.tech/about",
+      "params": null,
+      "auth_required": false,
+      "source": "js-route",
+      "first_seen": "wave1-deep",
+      "protocol": "rest",
+      "kind": "route"
+    },
+    {
+      "subdomain": "kuashal.tech",
+      "method": "GET",
+      "path": "/contact",
+      "url": "https://kuashal.tech/contact",
+      "params": null,
+      "forms": [
+        {
+          "action": "",
+          "method": "GET",
+          "inputs": [
+            "text",
+            "email"
+          ]
+        }
+      ],
+      "auth_required": false,
+      "source": "js-route",
+      "first_seen": "wave1-deep",
+      "protocol": "rest",
+      "kind": "route"
+    },
+    {
+      "subdomain": "kuashal.tech",
+      "method": "GET",
+      "path": "/dashboard",
+      "url": "https://kuashal.tech/dashboard",
+      "params": null,
+      "auth_required": false,
+      "source": "js-route",
+      "first_seen": "wave1-deep",
+      "protocol": "rest",
+      "kind": "route"
+    },
+    {
+      "subdomain": "kuashal.tech",
+      "method": "GET",
+      "path": "/feedback",
+      "url": "https://kuashal.tech/feedback",
+      "params": null,
+      "forms": [
+        {
+          "action": "",
+          "method": "GET",
+          "inputs": [
+            "email"
+          ]
+        }
+      ],
+      "auth_required": false,
+      "source": "js-route",
+      "first_seen": "wave1-deep",
+      "protocol": "rest",
+      "kind": "route"
+    },
+    {
+      "subdomain": "kuashal.tech",
+      "method": "GET",
+      "path": "/how-it-works",
+      "url": "https://kuashal.tech/how-it-works",
+      "params": null,
+      "auth_required": false,
+      "source": "js-route",
+      "first_seen": "wave1-deep",
+      "protocol": "rest",
+      "kind": "route"
+    },
+    {
+      "subdomain": "kuashal.tech",
+      "method": "GET",
+      "path": "/login",
+      "url": "https://kuashal.tech/login",
+      "params": null,
+      "forms": [
+        {
+          "action": "",
+          "method": "GET",
+          "inputs": [
+            "email",
+            "password"
+          ]
+        }
+      ],
+      "auth_required": false,
+      "source": "js-route",
+      "first_seen": "wave1-deep",
+      "protocol": "rest",
+      "kind": "route"
+    },
+    {
+      "subdomain": "kuashal.tech",
+      "method": "GET",
+      "path": "/privacy",
+      "url": "https://kuashal.tech/privacy",
+      "params": null,
+      "auth_required": false,
+      "source": "js-route",
+      "first_seen": "wave1-deep",
+      "protocol": "rest",
+      "kind": "route"
+    },
+    {
+      "subdomain": "kuashal.tech",
+      "method": "GET",
+      "path": "/register",
+      "url": "https://kuashal.tech/register",
+      "params": null,
+      "forms": [
+        {
+          "action": "",
+          "method": "GET",
+          "inputs": [
+            "text",
+            "email"
+          ]
+        }
+      ],
+      "auth_required": false,
+      "source": "js-route",
+      "first_seen": "wave1-deep",
+      "protocol": "rest",
+      "kind": "route"
+    },
+    {
+      "subdomain": "kuashal.tech",
+      "method": "GET",
+      "path": "/terms",
+      "url": "https://kuashal.tech/terms",
+      "params": null,
+      "auth_required": false,
+      "source": "js-route",
+      "first_seen": "wave1-deep",
+      "protocol": "rest",
+      "kind": "route"
+    },
+    {
+      "subdomain": "static.cloudflareinsights.com",
+      "method": "GET",
+      "path": "/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092",
+      "url": "https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092",
+      "params": null,
+      "auth_required": false,
+      "source": "deep-page",
+      "first_seen": "wave1-deep",
+      "protocol": "rest",
+      "kind": "static"
+    },
+    {
+      "subdomain": "kuashal.tech",
+      "method": "GET",
+      "path": "/_next/static/chunks/111bf296c58cac79.js",
+      "url": "https://kuashal.tech/_next/static/chunks/111bf296c58cac79.js",
+      "params": null,
+      "auth_required": false,
+      "source": "deep-page",
+      "first_seen": "wave1-deep",
+      "protocol": "rest",
+      "kind": "static"
+    },
+    {
+      "subdomain": "kuashal.tech",
+      "method": "GET",
+      "path": "/_next/static/chunks/7c341e174d6cd0f4.js",
+      "url": "https://kuashal.tech/_next/static/chunks/7c341e174d6cd0f4.js",
+      "params": null,
+      "auth_required": false,
+      "source": "deep-page",
+      "first_seen": "wave1-deep",
+      "protocol": "rest",
+      "kind": "static"
+    },
+    {
+      "subdomain": "kuashal.tech",
+      "method": "GET",
+      "path": "/cdn-cgi/l/email-protection",
+      "url": "https://kuashal.tech/cdn-cgi/l/email-protection",
+      "params": null,
+      "auth_required": false,
+      "source": "deep-page",
+      "first_seen": "wave1-deep",
+      "protocol": "rest",
+      "kind": "static"
+    },
+    {
+      "subdomain": "kuashal.tech",
+      "method": "GET",
+      "path": "/cdn-cgi/scripts/5c5dd728/cloudflare-static/email-decode.min.js",
+      "url": "https://kuashal.tech/cdn-cgi/scripts/5c5dd728/cloudflare-static/email-decode.min.js",
+      "params": null,
+      "auth_required": false,
+      "source": "deep-page",
+      "first_seen": "wave1-deep",
+      "protocol": "rest",
+      "kind": "static"
+    },
+    {
+      "subdomain": "kuashal.tech",
+      "method": "GET",
+      "path": "/_next/static/chunks/b5a305be55a5243e.js",
+      "url": "https://kuashal.tech/_next/static/chunks/b5a305be55a5243e.js",
+      "params": null,
+      "auth_required": false,
+      "source": "deep-page",
+      "first_seen": "wave1-deep",
+      "protocol": "rest",
+      "kind": "static"
+    },
+    {
+      "subdomain": "kuashal.tech",
+      "method": "GET",
+      "path": "/_next/static/chunks/197d9524010c78e4.js",
+      "url": "https://kuashal.tech/_next/static/chunks/197d9524010c78e4.js",
+      "params": null,
+      "auth_required": false,
+      "source": "deep-page",
+      "first_seen": "wave1-deep",
+      "protocol": "rest",
+      "kind": "static"
+    },
+    {
+      "subdomain": "kuashal.tech",
+      "method": "GET",
+      "path": "/_next/static/chunks/c63709460ae68af4.js",
+      "url": "https://kuashal.tech/_next/static/chunks/c63709460ae68af4.js",
+      "params": null,
+      "auth_required": false,
+      "source": "deep-page",
+      "first_seen": "wave1-deep",
+      "protocol": "rest",
+      "kind": "static"
+    },
+    {
+      "subdomain": "kuashal.tech",
+      "method": "GET",
+      "path": "/_next/static/chunks/2e75af94301b769b.js",
+      "url": "https://kuashal.tech/_next/static/chunks/2e75af94301b769b.js",
+      "params": null,
+      "auth_required": false,
+      "source": "deep-page",
+      "first_seen": "wave1-deep",
+      "protocol": "rest",
+      "kind": "static"
+    },
+    {
+      "subdomain": "kuashal.tech",
+      "method": "GET",
+      "path": "/_next/static/chunks/9cb343feda537708.js",
+      "url": "https://kuashal.tech/_next/static/chunks/9cb343feda537708.js",
+      "params": null,
+      "auth_required": false,
+      "source": "deep-page",
+      "first_seen": "wave1-deep",
+      "protocol": "rest",
+      "kind": "static"
+    },
+    {
+      "subdomain": "kuashal.tech",
+      "method": "GET",
+      "path": "/_next/static/chunks/42ba9cb9f2bb6936.js",
+      "url": "https://kuashal.tech/_next/static/chunks/42ba9cb9f2bb6936.js",
+      "params": null,
+      "auth_required": false,
+      "source": "deep-page",
+      "first_seen": "wave1-deep",
+      "protocol": "rest",
+      "kind": "static"
+    },
+    {
+      "subdomain": "kuashal.tech",
+      "method": "GET",
+      "path": "/_next/static/chunks/0014359ec88a478e.js",
+      "url": "https://kuashal.tech/_next/static/chunks/0014359ec88a478e.js",
+      "params": null,
+      "auth_required": false,
+      "source": "deep-page",
+      "first_seen": "wave1-deep",
+      "protocol": "rest",
+      "kind": "static"
+    },
+    {
+      "subdomain": "kuashal.tech",
+      "method": "GET",
+      "path": "/_next/static/chunks/d5d8b9ea8cf8fc78.js",
+      "url": "https://kuashal.tech/_next/static/chunks/d5d8b9ea8cf8fc78.js",
+      "params": null,
+      "auth_required": false,
+      "source": "deep-page",
+      "first_seen": "wave1-deep",
+      "protocol": "rest",
+      "kind": "static"
+    },
+    {
+      "subdomain": "kuashal.tech",
+      "method": "GET",
+      "path": "/forgot-password",
+      "url": "https://kuashal.tech/forgot-password",
+      "params": null,
+      "auth_required": false,
+      "source": "deep-page",
+      "first_seen": "wave1-deep",
+      "protocol": "rest",
+      "kind": "route"
+    },
+    {
+      "subdomain": "kuashal.tech",
+      "method": "GET",
+      "path": "/_next/static/chunks/6039ccb9d6910111.js",
+      "url": "https://kuashal.tech/_next/static/chunks/6039ccb9d6910111.js",
+      "params": null,
+      "auth_required": false,
+      "source": "deep-page",
+      "first_seen": "wave1-deep",
+      "protocol": "rest",
+      "kind": "static"
+    },
+    {
+      "subdomain": "kuashal.tech",
+      "method": "GET",
+      "path": "/_next/static/chunks/a3b92b07462165d3.js",
+      "url": "https://kuashal.tech/_next/static/chunks/a3b92b07462165d3.js",
+      "params": null,
+      "auth_required": false,
+      "source": "deep-page",
+      "first_seen": "wave1-deep",
+      "protocol": "rest",
+      "kind": "static"
+    },
+    {
+      "subdomain": "kuashal.tech",
+      "method": "GET",
+      "path": "/_next/static/chunks/50c9018287ebb1c5.js",
+      "url": "https://kuashal.tech/_next/static/chunks/50c9018287ebb1c5.js",
+      "params": null,
+      "auth_required": false,
+      "source": "deep-page",
+      "first_seen": "wave1-deep",
+      "protocol": "rest",
+      "kind": "static"
+    },
+    {
+      "subdomain": "kuashal.tech",
+      "method": "GET",
+      "path": "/_next/static/chunks/9674e87a0562d150.js",
+      "url": "https://kuashal.tech/_next/static/chunks/9674e87a0562d150.js",
+      "params": null,
+      "auth_required": false,
+      "source": "deep-page",
+      "first_seen": "wave1-deep",
+      "protocol": "rest",
+      "kind": "static"
+    }
+  ]
+}

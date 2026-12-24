@@ -1,0 +1,2 @@
+# SHIKARI auto targets — twin only (.txt)
+127.0.0.1:12777

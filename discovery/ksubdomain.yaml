@@ -1,0 +1,4 @@
+src_ip: 10.64.205.126
+device: \Device\NPF_{8AEE517B-DD28-44D7-B079-428B9045D5EC}
+src_mac: 02:7f:e0:59:34:90
+dst_mac: 42:0f:07:d5:b3:52

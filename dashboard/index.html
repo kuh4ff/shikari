@@ -1,0 +1,633 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SHIKARI Dashboard</title>
+<!--
+  SHIKARI dashboard (redesigned).
+  Motion: GSAP 3.12.5 (jsdelivr, pinned) for panel entrances + number
+  count-ups. If the CDN is unreachable, window.gsap is undefined and
+  the page renders statically — no element is hidden by CSS waiting
+  for JS, so the pure-CSS/no-JS-lib fallback is "everything visible".
+  3D graph: Three.js 0.170.0 (jsdelivr, pinned) as an ES module via
+  an import map. If WebGL is unavailable or the CDN fails, the 3D
+  canvas is replaced by the endpoints table below — the page never
+  renders blank. DPR capped at 2; geometries/materials disposed on
+  unload; prefers-reduced-motion disables auto-rotate and GSAP motion.
+  All data comes from the read-only /api/* endpoints; no secrets or
+  real user data are rendered here.
+-->
+<script src="https://cdn.jsdelivr.net/npm/gsap@3.12.5/dist/gsap.min.js"></script>
+<script type="importmap">
+{"imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+}}
+</script>
+<style>
+  :root {
+    --bg: #0b1220; --panel: #111a2e; --panel2: #0f1830; --border: #1e2a45;
+    --text: #e2e8f0; --muted: #94a3b8; --accent: #38bdf8; --red: #ef4444;
+    --amber: #f59e0b; --green: #22c55e; --neutral: #64748b;
+  }
+  * { box-sizing: border-box; }
+  body { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; margin: 0;
+    background: var(--bg); color: var(--text); }
+  header { padding: 1.4em 1.6em 0.6em; max-width: 1200px; margin: 0 auto; }
+  header h1 { font-size: 1.6em; margin: 0; letter-spacing: .02em; }
+  header h1 span { color: var(--accent); }
+  header p { color: var(--muted); font-size: .92em; margin: .4em 0 0; }
+  main { max-width: 1200px; margin: 0 auto; padding: 0 1.6em 2em;
+    display: grid; gap: 1em; grid-template-columns: repeat(12, 1fr); }
+  .panel { background: var(--panel); border: 1px solid var(--border);
+    border-radius: 12px; padding: 1em 1.2em; grid-column: span 12; }
+  .panel h2 { font-size: 1.05em; margin: 0 0 .6em; color: var(--text); }
+  .panel h2 small { color: var(--muted); font-weight: 400; }
+  .span4 { grid-column: span 4; } .span6 { grid-column: span 6; }
+  .span8 { grid-column: span 8; }
+  @media (max-width: 800px) { .span4, .span6, .span8 { grid-column: span 12; } }
+  .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+    gap: .8em; grid-column: span 12; }
+  .card { background: var(--panel); border: 1px solid var(--border); border-radius: 12px;
+    padding: .9em 1em; }
+  .card b { font-size: 1.7em; display: block; color: var(--text); }
+  .card span { color: var(--muted); font-size: .85em; }
+  .card.confirmed b { color: var(--red); }
+  .card.candidates b { color: var(--amber); }
+  table { border-collapse: collapse; width: 100%; font-size: .88em; }
+  th, td { border-bottom: 1px solid var(--border); padding: .45em .6em; text-align: left;
+    vertical-align: top; }
+  th { color: var(--muted); font-weight: 600; }
+  td { word-break: break-word; }
+  .sev-High, .sev-Critical { color: var(--red); font-weight: 600; }
+  .sev-Medium { color: var(--amber); font-weight: 600; }
+  .sev-Low, .sev-Info { color: var(--muted); }
+  .muted { color: var(--muted); font-size: .9em; }
+  button { padding: .55em 1.1em; font-size: 1em; cursor: pointer; border-radius: 8px;
+    border: 1px solid var(--accent); background: var(--accent); color: #06202e; font-weight: 600; }
+  button:disabled { opacity: .55; cursor: wait; }
+  #scan-status { margin-left: 1em; color: var(--muted); }
+  #scan-error { margin-left: 1em; color: var(--red); }
+  #scan-target { width: 22em; max-width: 100%; padding: .55em .7em; font-size: 1em;
+    border-radius: 8px; border: 1px solid var(--border); background: var(--panel2);
+    color: var(--text); margin-right: .6em; }
+  #scan-target-select { padding: .55em .5em; font-size: 1em; border-radius: 8px;
+    border: 1px solid var(--border); background: var(--panel2); color: var(--text);
+    margin-right: .6em; max-width: 14em; }
+  #graph-wrap { position: relative; height: 420px; border-radius: 8px;
+    background: var(--panel2); border: 1px solid var(--border); overflow: hidden; }
+  #graph3d { width: 100%; height: 100%; display: block; }
+  #graph3d canvas { display: block; }
+  #graph-fallback { display: none; height: 100%; overflow: auto; padding: .5em .8em; }
+  #graph-fallback.visible { display: block; }
+  #graph3d.hidden { display: none; }
+  .legend { display: flex; gap: 1.2em; flex-wrap: wrap; color: var(--muted);
+    font-size: .85em; margin-top: .6em; }
+  .dot { display: inline-block; width: .8em; height: .8em; border-radius: 50%;
+    margin-right: .35em; vertical-align: -1px; }
+  .dot.red { background: var(--red); } .dot.amber { background: var(--amber); }
+  .dot.neutral { background: var(--neutral); }
+  #node-details { margin-top: .7em; font-size: .9em; color: var(--muted);
+    border-top: 1px solid var(--border); padding-top: .6em; min-height: 1.6em; }
+  #node-details b { color: var(--text); }
+  pre { white-space: pre-wrap; word-break: break-word; background: var(--panel2);
+    border: 1px solid var(--border); border-radius: 8px; padding: .8em; font-size: .85em;
+    max-height: 320px; overflow: auto; margin: 0; }
+  .badge { display: inline-block; padding: .1em .5em; border-radius: 999px;
+    font-size: .8em; border: 1px solid var(--border); color: var(--muted); }
+  .badge.done { color: var(--green); border-color: var(--green); }
+  .badge.failed { color: var(--red); border-color: var(--red); }
+</style>
+</head>
+<body>
+<header>
+  <h1>SHIKARI <span>Dashboard</span></h1>
+  <p>Read-only view over the scan outputs in the server directory.
+  Findings are confirmed findings only — candidates are not findings.
+  Scans run with <code>--safe</code> and <code>scope.yaml</code> enforced.
+  AI drafts are advisory only.</p>
+</header>
+<main>
+  <div class="cards" id="cards"></div>
+
+  <section class="panel span8" id="graph-panel">
+    <h2>Asset graph <small>— drag to rotate, scroll to zoom, click a node for details</small></h2>
+    <div id="graph-wrap">
+      <div id="graph3d"></div>
+      <div id="graph-fallback">
+        <p class="muted">3D view unavailable (no WebGL or the Three.js CDN did not load) — endpoints table:</p>
+        <table id="fallback-table">
+          <thead><tr><th>Method</th><th>Path</th><th>Source</th><th>Protocol</th></tr></thead>
+          <tbody id="fallback-body"><tr><td colspan="4">Loading endpoints…</td></tr></tbody>
+        </table>
+      </div>
+    </div>
+    <div class="legend">
+      <span><i class="dot red"></i>confirmed finding</span>
+      <span><i class="dot amber"></i>candidate</span>
+      <span><i class="dot neutral"></i>clean / other</span>
+    </div>
+    <div id="node-details">Click a node in the graph to see its details.</div>
+  </section>
+
+  <section class="panel span4" id="coverage-panel">
+    <h2>Coverage</h2>
+    <div id="coverage">Loading…</div>
+  </section>
+
+  <section class="panel span12">
+    <label for="scan-target">Target <small class="muted">— must be in scope.yaml (empty = scope target)</small></label><br>
+    <input id="scan-target" type="text" placeholder="kuashal.tech" autocomplete="off" spellcheck="false">
+    <select id="scan-target-select" aria-label="Scope targets"></select>
+    <button id="scan-btn">Run safe scan (discover + hunt --safe)</button>
+    <span id="scan-status"></span>
+    <span id="scan-error"></span>
+  </section>
+
+  <!-- Sessions / cookie editor (plan/56). Masked list only: the
+       server never returns a cookie value, and the paste box is
+       cleared after every submit. -->
+  <section class="panel span12" id="sessions-panel">
+    <h2>Test sessions <small>— cookies for auth-gated hunting (BOLA, IDOR, authz). Values are never shown.</small></h2>
+    <div id="sessions">Loading…</div>
+    <p>
+      <button id="session-add-btn">Add / replace a session…</button>
+      <button id="session-test-btn">Live-check all sessions</button>
+      <span id="session-status" class="muted"></span>
+    </p>
+  </section>
+
+  <div id="session-modal" class="modal" hidden>
+    <div class="modal-box">
+      <h3>Cookie editor</h3>
+      <p class="muted">Paste a Cookie header (<code>name=value; name2=value2</code>) or a JSON
+      cookie list — or drop / pick a <code>.json</code> file. One account per save.
+      Stored 0600 in <code>config/sessions.json</code>; the value is never displayed again.</p>
+      <label>Role
+        <input id="session-role" type="text" placeholder="test-a" autocomplete="off">
+      </label>
+      <label>Paste cookie
+        <textarea id="session-paste" rows="4" placeholder="session=abc123; other=xyz"></textarea>
+      </label>
+      <div id="session-drop" class="drop">Drop a .json cookie file here, or
+        <input id="session-file" type="file" accept=".json,application/json">
+      </div>
+      <p>
+        <button id="session-save-btn">Save session</button>
+        <button id="session-cancel-btn">Cancel</button>
+        <span id="session-modal-status" class="muted"></span>
+      </p>
+    </div>
+  </div>
+  <style>
+    .modal { position: fixed; inset: 0; background: rgba(0,0,0,.6); display: flex;
+      align-items: center; justify-content: center; z-index: 50; }
+    .modal[hidden] { display: none; }
+    .modal-box { background: var(--panel); border: 1px solid var(--border); border-radius: 12px;
+      padding: 1.2em; max-width: 560px; width: calc(100% - 2em); }
+    .modal-box label { display: block; margin: .6em 0; font-size: .92em; }
+    .modal-box input[type=text], .modal-box textarea { width: 100%; margin-top: .3em;
+      background: var(--panel2); color: var(--text); border: 1px solid var(--border);
+      border-radius: 8px; padding: .5em .6em; font: inherit; }
+    .drop { border: 1px dashed var(--border); border-radius: 8px; padding: .8em; margin: .6em 0;
+      color: var(--muted); font-size: .92em; }
+    .drop.over { border-color: var(--accent); color: var(--text); }
+    button { background: var(--panel2); color: var(--text); border: 1px solid var(--border);
+      border-radius: 8px; padding: .45em .9em; font: inherit; cursor: pointer; }
+    button:disabled { opacity: .5; cursor: default; }
+  </style>
+
+  <section class="panel span6" id="findings-panel">
+    <h2>Findings <small>(confirmed)</small></h2>
+    <div id="findings">Loading…</div>
+  </section>
+
+  <section class="panel span6" id="candidates-panel">
+    <h2>Candidates <small>(unconfirmed)</small></h2>
+    <div id="candidates">Loading…</div>
+  </section>
+
+  <section class="panel span6" id="rejected-panel">
+    <h2>Rejected <small>(failed validation — not findings)</small></h2>
+    <div id="rejected">Loading…</div>
+  </section>
+
+  <section class="panel span6" id="hunters-panel">
+    <h2>Per-hunter counts <small>(candidates per module)</small></h2>
+    <div id="hunters">Loading…</div>
+  </section>
+
+  <section class="panel span6" id="auto-panel">
+    <h2>Auto-run summary</h2>
+    <div id="auto-summary">Loading…</div>
+  </section>
+
+  <section class="panel span6" id="ai-panel">
+    <h2>AI drafts <small>(advisory only)</small></h2>
+    <div id="ai-draft">Loading…</div>
+  </section>
+</main>
+
+<script>
+async function j(path) {
+  const r = await fetch(path);
+  if (!r.ok) throw new Error(path + " -> " + r.status);
+  return r.json();
+}
+async function t(path) {
+  const r = await fetch(path);
+  if (!r.ok) throw new Error(path + " -> " + r.status);
+  return r.text();
+}
+function esc(s) { return String(s == null ? "" : s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
+const reducedMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+function countUp(el, value) {
+  if (window.gsap && !reducedMotion) {
+    const o = { n: 0 };
+    gsap.to(o, { n: value, duration: 0.9, ease: "power2.out", snap: { n: 1 },
+      onUpdate: () => { el.textContent = Math.round(o.n); } });
+  } else {
+    el.textContent = value;
+  }
+}
+function entrance() {
+  // GSAP only: panels fade/slide in. Without GSAP (CDN unreachable)
+  // nothing is hidden, so the page is fully readable as-is.
+  if (window.gsap && !reducedMotion) {
+    gsap.from(".panel, .card", { y: 14, opacity: 0, duration: 0.5,
+      stagger: 0.05, ease: "power2.out", clearProps: "all" });
+  }
+}
+function candTable(rows) {
+  if (!rows || rows.length === 0) return '<p class="muted">None.</p>';
+  return '<table><tr><th>ID</th><th>Module</th><th>Title</th><th>Severity</th></tr>' +
+    rows.map(x => '<tr><td>' + esc(x.id) + '</td><td>' + esc(x.module) + '</td><td>' + esc(x.title) +
+      '</td><td class="sev-' + esc(x.severity) + '">' + esc(x.severity) + '</td></tr>').join('') + '</table>';
+}
+
+async function load() {
+  let status = null;
+  try {
+    status = await j('/api/status');
+    const cards = [
+      { v: status.endpoints, l: 'endpoints', cls: '' },
+      { v: status.candidates, l: 'candidates', cls: 'candidates' },
+      { v: status.confirmed, l: 'confirmed findings', cls: 'confirmed' },
+      { v: status.graph_nodes, l: 'graph nodes', cls: '' },
+      { v: status.graph_edges, l: 'graph edges', cls: '' },
+    ];
+    const host = document.getElementById('cards');
+    host.innerHTML = cards.map((c, i) =>
+      '<div class="card ' + c.cls + '"><b data-count="' + c.v + '" id="stat-' + i + '">0</b><span>' + c.l + '</span></div>').join('');
+    cards.forEach((c, i) => countUp(document.getElementById('stat-' + i), c.v));
+    document.getElementById('coverage').innerHTML =
+      '<p>Target: <b>' + esc(status.target || '-') + '</b></p>' +
+      '<p class="muted">' + esc(status.coverage || 'No coverage data yet — run a scan.') + '</p>' +
+      '<p class="muted">Graph: ' + status.graph_nodes + ' nodes, ' + status.graph_edges + ' edges' +
+      (status.has_graph ? '' : ' (no graph.json yet)') + '</p>';
+    const hs = status.hunter_status || [];
+    document.getElementById('hunters').innerHTML = hs.length === 0
+      ? '<p class="muted">No hunter produced candidates yet.</p>'
+      : '<table><tr><th>Module</th><th>Candidates</th></tr>' +
+        hs.map(h => '<tr><td>' + esc(h.module) + '</td><td>' + h.candidates + '</td></tr>').join('') + '</table>';
+    // Target row (plan/80): dropdown of scope.yaml targets, input
+    // prefilled with the current target. Empty input = scope target.
+    const tgts = status.scope_targets || [];
+    const sel = document.getElementById('scan-target-select');
+    const inp = document.getElementById('scan-target');
+    sel.innerHTML = tgts.length === 0
+      ? '<option value="">(no scope targets)</option>'
+      : tgts.map(t => '<option value="' + esc(t) + '">' + esc(t) + '</option>').join('');
+    if (!inp.value) inp.value = status.target || (tgts[0] || '');
+    if (tgts.length > 0 && tgts.indexOf(inp.value) < 0) sel.value = tgts[0];
+    else sel.value = inp.value;
+    sel.onchange = () => { inp.value = sel.value; };
+  } catch (e) {
+    document.getElementById('cards').innerHTML = '<p class="muted">status unavailable: ' + esc(e.message) + '</p>';
+    document.getElementById('coverage').textContent = 'unavailable: ' + e.message;
+    document.getElementById('hunters').textContent = 'unavailable: ' + e.message;
+  }
+
+  try {
+    const f = await j('/api/findings');
+    document.getElementById('findings').innerHTML = f.length === 0
+      ? '<p class="muted">No confirmed findings.</p>' : candTable(f);
+  } catch (e) { document.getElementById('findings').textContent = 'unavailable: ' + e.message; }
+
+  try {
+    const c = await j('/api/candidates');
+    document.getElementById('candidates').innerHTML = c.length === 0
+      ? '<p class="muted">No candidates.</p>' : candTable(c);
+  } catch (e) { document.getElementById('candidates').textContent = 'unavailable: ' + e.message; }
+
+  try {
+    const r = await j('/api/rejected');
+    document.getElementById('rejected').innerHTML = !r || r.length === 0
+      ? '<p class="muted">Nothing rejected.</p>'
+      : '<table><tr><th>ID</th><th>Reason</th></tr>' +
+        r.map(x => '<tr><td>' + esc(x.id) + '</td><td>' + esc(x.reason) + '</td></tr>').join('') + '</table>';
+  } catch (e) {
+    document.getElementById('rejected').innerHTML = '<p class="muted">No rejected.json yet — run validate first.</p>';
+  }
+
+  try {
+    const a = await j('/api/auto-summary');
+    const tg = a.targets || [];
+    document.getElementById('auto-summary').innerHTML =
+      '<p>Started: ' + esc(a.started || '-') + ' &nbsp; Finished: ' + esc(a.finished || '-') + '</p>' +
+      (tg.length === 0 ? '<p class="muted">No auto targets recorded.</p>' :
+        '<table><tr><th>Target</th><th>Status</th><th>Endpoints</th><th>Candidates</th><th>Confirmed</th><th>Rejected</th><th>AI</th></tr>' +
+        tg.map(x => '<tr><td>' + esc(x.target) + '</td><td><span class="badge ' + esc(x.status) + '">' + esc(x.status) +
+          '</span></td><td>' + x.endpoints + '</td><td>' + x.candidates + '</td><td>' + x.confirmed +
+          '</td><td>' + x.rejected + '</td><td>' + esc(x.ai) + '</td></tr>').join('') + '</table>');
+  } catch (e) {
+    document.getElementById('auto-summary').innerHTML = '<p class="muted">No auto-summary.json yet — run <code>shikari auto</code> first.</p>';
+  }
+
+  try {
+    const d = await t('/api/ai-draft');
+    document.getElementById('ai-draft').innerHTML = '<pre>' + esc(d) + '</pre>';
+  } catch (e) {
+    document.getElementById('ai-draft').innerHTML = '<p class="muted">No ai-draft.md yet — AI drafts appear after an AI-enabled run.</p>';
+  }
+
+  // Endpoints (feeds the 3D-fallback table; also the graph's node data).
+  let endpoints = [];
+  try {
+    const inv = await j('/api/inventory');
+    endpoints = inv.endpoints || [];
+  } catch (e) { /* inventory missing: fallback table shows the error below */ }
+  document.getElementById('fallback-body').innerHTML = endpoints.length === 0
+    ? '<tr><td colspan="4">No endpoints inventoried yet — run a scan.</td></tr>'
+    : endpoints.map(e => '<tr><td>' + esc(e.method) + '</td><td>' + esc(e.path) + '</td><td>' +
+        esc(e.source) + '</td><td>' + esc(e.protocol) + '</td></tr>').join('');
+
+  entrance();
+  initGraph();
+}
+
+// ---- 3D asset graph (Three.js, with 2D table fallback) ----
+let graphState = null;
+function showGraphFallback(reason) {
+  document.getElementById('graph3d').classList.add('hidden');
+  document.getElementById('graph-fallback').classList.add('visible');
+  const d = document.getElementById('node-details');
+  if (d) d.textContent = '3D graph unavailable (' + reason + ') — endpoints table shown instead.';
+}
+function webglOK() {
+  try {
+    const c = document.createElement('canvas');
+    return !!(c.getContext('webgl2') || c.getContext('webgl'));
+  } catch (e) { return false; }
+}
+
+async function initGraph() {
+  if (graphState) return; // already initialised (load() re-runs after a scan)
+  graphState = 'starting';
+  if (!webglOK()) { graphState = 'fallback'; showGraphFallback('no WebGL'); return; }
+  let THREE, OrbitControls;
+  try {
+    THREE = await import('three');
+    ({ OrbitControls } = await import('three/addons/controls/OrbitControls.js'));
+  } catch (e) { graphState = 'fallback'; showGraphFallback('Three.js CDN failed to load'); return; }
+
+  let graph, findings = [], candidates = [];
+  try { graph = await j('/api/graph'); } catch (e) { graphState = 'fallback'; showGraphFallback('graph.json unavailable'); return; }
+  try { findings = await j('/api/findings'); } catch (e) { findings = []; }
+  try { candidates = await j('/api/candidates'); } catch (e) { candidates = []; }
+  const nodes = (graph && graph.nodes) || [];
+  const edges = (graph && graph.edges) || [];
+  if (nodes.length === 0) { graphState = 'fallback'; showGraphFallback('graph is empty'); return; }
+
+  const pathOf = u => { try { return new URL(u).pathname; } catch (e) { return u || ''; } };
+  const findingPaths = new Set(findings.map(f => pathOf(f.url)));
+  const candidatePaths = new Set(candidates.map(c => pathOf(c.url)));
+  const nodeStatus = n => {
+    const label = n.label || '';
+    const m = label.match(/^\S+\s+(\S+)/);
+    const p = m ? m[1] : label;
+    if (findingPaths.has(p)) return 'finding';
+    if (candidatePaths.has(p)) return 'candidate';
+    return 'clean';
+  };
+
+  const mount = document.getElementById('graph3d');
+  const renderer = new THREE.WebGLRenderer({ antialias: true });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2)); // DPR cap (research §3)
+  renderer.setSize(mount.clientWidth, mount.clientHeight);
+  mount.appendChild(renderer.domElement);
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x0f1830);
+  const camera = new THREE.PerspectiveCamera(55, mount.clientWidth / mount.clientHeight, 0.1, 1000);
+  camera.position.set(0, 8, 34);
+  const controls = new OrbitControls(camera, renderer.domElement);
+  controls.enableDamping = true;
+  controls.autoRotate = !reducedMotion; // static frame when reduced motion is requested
+  controls.autoRotateSpeed = 0.6;
+  scene.add(new THREE.AmbientLight(0xffffff, 0.9));
+  const dir = new THREE.DirectionalLight(0xffffff, 1.2);
+  dir.position.set(10, 20, 10);
+  scene.add(dir);
+
+  const COLORS = { finding: 0xef4444, candidate: 0xf59e0b, clean: 0x64748b };
+  const pos = new Map();
+  const meshes = [];
+  const geoSphere = new THREE.SphereGeometry(0.55, 20, 14);
+  const geoBox = new THREE.BoxGeometry(0.9, 0.9, 0.9);
+  nodes.forEach((n, i) => {
+    // Deterministic sphere layout (golden-angle) — stable across reloads.
+    const t = (i + 0.5) / nodes.length;
+    const phi = Math.acos(1 - 2 * t);
+    const theta = Math.PI * (1 + Math.sqrt(5)) * i;
+    const r = 12 + (n.kind === 'subdomain' ? 3 : 0);
+    const p = new THREE.Vector3(
+      r * Math.sin(phi) * Math.cos(theta), r * Math.cos(phi) * 0.7, r * Math.sin(phi) * Math.sin(theta));
+    pos.set(n.id, p);
+    const st = nodeStatus(n);
+    const mat = new THREE.MeshStandardMaterial({ color: COLORS[st], roughness: 0.4, metalness: 0.2,
+      emissive: st === 'clean' ? 0x000000 : COLORS[st], emissiveIntensity: st === 'clean' ? 0 : 0.35 });
+    const mesh = new THREE.Mesh(n.kind === 'subdomain' ? geoBox : geoSphere, mat);
+    mesh.position.copy(p);
+    mesh.userData = { node: n, status: st };
+    scene.add(mesh);
+    meshes.push(mesh);
+  });
+  const lineMat = new THREE.LineBasicMaterial({ color: 0x334155, transparent: true, opacity: 0.6 });
+  edges.forEach(e => {
+    const a = pos.get(e.from), b = pos.get(e.to);
+    if (!a || !b) return;
+    const g = new THREE.BufferGeometry().setFromPoints([a, b]);
+    scene.add(new THREE.Line(g, lineMat));
+  });
+
+  const raycaster = new THREE.Raycaster();
+  const pointer = new THREE.Vector2();
+  const details = document.getElementById('node-details');
+  function showNode(n, st) {
+    const linked = [...findings, ...candidates].filter(x => {
+      const p = pathOf(x.url);
+      const m = (n.label || '').match(/^\S+\s+(\S+)/);
+      return m && m[1] === p;
+    });
+    details.innerHTML = '<b>' + esc(n.label || n.id) + '</b> — kind: ' + esc(n.kind || '-') +
+      ', status: ' + esc(st) +
+      (linked.length ? '<br>Linked: ' + linked.map(x => esc(x.id) + ' (' + esc(x.severity) + ') ' + esc(x.title)).join('<br>') : '<br>No findings or candidates linked.');
+  }
+  renderer.domElement.addEventListener('pointerdown', ev => {
+    const rect = renderer.domElement.getBoundingClientRect();
+    pointer.x = ((ev.clientX - rect.left) / rect.width) * 2 - 1;
+    pointer.y = -((ev.clientY - rect.top) / rect.height) * 2 + 1;
+    raycaster.setFromCamera(pointer, camera);
+    const hit = raycaster.intersectObjects(meshes, false)[0];
+    if (hit) showNode(hit.object.userData.node, hit.object.userData.status);
+  });
+
+  let raf = 0, disposed = false;
+  function resize() {
+    if (disposed) return;
+    const w = mount.clientWidth, h = mount.clientHeight;
+    camera.aspect = w / h; camera.updateProjectionMatrix();
+    renderer.setSize(w, h);
+  }
+  window.addEventListener('resize', resize);
+  function animate() {
+    if (disposed) return;
+    raf = requestAnimationFrame(animate);
+    controls.update();
+    renderer.render(scene, camera);
+  }
+  animate();
+  graphState = 'ready';
+  window.addEventListener('beforeunload', () => {
+    disposed = true;
+    cancelAnimationFrame(raf);
+    window.removeEventListener('resize', resize);
+    controls.dispose();
+    meshes.forEach(m => m.material.dispose());
+    geoSphere.dispose(); geoBox.dispose(); lineMat.dispose();
+    renderer.dispose();
+    if (renderer.domElement.parentNode === mount) mount.removeChild(renderer.domElement);
+  });
+}
+
+document.getElementById('scan-btn').addEventListener('click', async () => {
+  const btn = document.getElementById('scan-btn');
+  const st = document.getElementById('scan-status');
+  const errEl = document.getElementById('scan-error');
+  const target = document.getElementById('scan-target').value.trim();
+  btn.disabled = true;
+  errEl.textContent = '';
+  st.textContent = 'starting…';
+  const opts = { method: 'POST' };
+  if (target) { opts.headers = { 'Content-Type': 'application/json' }; opts.body = JSON.stringify({ target }); }
+  const r = await fetch('/api/scan', opts);
+  const body = await r.json().catch(() => ({}));
+  if (!r.ok) {
+    const msg = 'refused: ' + (body.error || r.status);
+    st.textContent = msg; errEl.textContent = msg; btn.disabled = false; return;
+  }
+  st.textContent = 'running…';
+  const poll = setInterval(async () => {
+    const s = await j('/api/scan-status');
+    st.textContent = s.status + (s.message ? ' — ' + s.message : '');
+    if (s.status === 'done' || s.status === 'failed') { clearInterval(poll); btn.disabled = false; load(); }
+  }, 2000);
+});
+
+// Sessions / cookie editor (plan/56). Masked views only — the
+// server never returns a cookie value; the paste box is cleared
+// after every submit.
+async function loadSessions() {
+  const el = document.getElementById('sessions');
+  try {
+    const data = await j('/api/sessions');
+    const rows = data.sessions || [];
+    if (rows.length === 0) {
+      el.innerHTML = '<p class="muted">No sessions stored — auth-gated hunting is skipped until two test sessions are added.</p>';
+      return;
+    }
+    el.innerHTML = '<table><tr><th>Role</th><th>Cookies (masked)</th><th>Live</th><th></th></tr>' +
+      rows.map(s => '<tr><td>' + esc(s.role) + '</td><td>' +
+        (s.cookies || []).map(c => esc(c.name) + ' · hash ' + esc(c.hash) +
+          (c.expires ? ' · expires ' + esc(c.expires) : '')).join('<br>') +
+        '</td><td>' + esc(s.live || '—') + '</td>' +
+        '<td><button data-remove="' + esc(s.role) + '">Remove</button></td></tr>').join('') + '</table>';
+    el.querySelectorAll('[data-remove]').forEach(b => b.addEventListener('click', async () => {
+      const st = document.getElementById('session-status');
+      const r = await fetch('/api/sessions?role=' + encodeURIComponent(b.dataset.remove), { method: 'DELETE' });
+      const body = await r.json().catch(() => ({}));
+      st.textContent = r.ok ? 'removed ' + b.dataset.remove : ('remove failed: ' + (body.error || r.status));
+      loadSessions();
+    }));
+  } catch (e) {
+    el.innerHTML = '<p class="muted">Sessions unavailable: ' + esc(e.message) + '</p>';
+  }
+}
+function openSessionModal() {
+  document.getElementById('session-modal').hidden = false;
+  document.getElementById('session-modal-status').textContent = '';
+  document.getElementById('session-role').focus();
+}
+function closeSessionModal() {
+  document.getElementById('session-modal').hidden = true;
+  document.getElementById('session-paste').value = '';
+  document.getElementById('session-file').value = '';
+  document.getElementById('session-modal-status').textContent = '';
+}
+document.getElementById('session-add-btn').addEventListener('click', openSessionModal);
+document.getElementById('session-cancel-btn').addEventListener('click', closeSessionModal);
+document.getElementById('session-modal').addEventListener('click', ev => {
+  if (ev.target.id === 'session-modal') closeSessionModal();
+});
+document.getElementById('session-save-btn').addEventListener('click', async () => {
+  const st = document.getElementById('session-modal-status');
+  const role = document.getElementById('session-role').value.trim();
+  const input = document.getElementById('session-paste').value;
+  if (!role) { st.textContent = 'a role is required (e.g. test-a)'; return; }
+  if (!input.trim()) { st.textContent = 'paste a cookie or drop a .json file first'; return; }
+  st.textContent = 'saving…';
+  const r = await fetch('/api/sessions', { method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ role, input }) });
+  const body = await r.json().catch(() => ({}));
+  if (!r.ok) { st.textContent = 'rejected: ' + (body.error || r.status); return; }
+  closeSessionModal();
+  document.getElementById('session-status').textContent = 'saved session ' + role;
+  loadSessions();
+});
+const drop = document.getElementById('session-drop');
+drop.addEventListener('dragover', ev => { ev.preventDefault(); drop.classList.add('over'); });
+drop.addEventListener('dragleave', () => drop.classList.remove('over'));
+drop.addEventListener('drop', ev => {
+  ev.preventDefault(); drop.classList.remove('over');
+  const f = ev.dataTransfer.files && ev.dataTransfer.files[0];
+  if (f) readSessionFile(f);
+});
+document.getElementById('session-file').addEventListener('change', ev => {
+  const f = ev.target.files && ev.target.files[0];
+  if (f) readSessionFile(f);
+});
+function readSessionFile(f) {
+  const st = document.getElementById('session-modal-status');
+  const rd = new FileReader();
+  rd.onload = () => { document.getElementById('session-paste').value = String(rd.result || ''); st.textContent = 'loaded ' + f.name + ' — review, then Save session'; };
+  rd.onerror = () => { st.textContent = 'could not read ' + f.name; };
+  rd.readAsText(f);
+}
+document.getElementById('session-test-btn').addEventListener('click', async () => {
+  const st = document.getElementById('session-status');
+  st.textContent = 'live-checking…';
+  const r = await fetch('/api/sessions/test', { method: 'POST' });
+  const body = await r.json().catch(() => ({}));
+  if (!r.ok) { st.textContent = 'live-check failed: ' + (body.error || r.status); return; }
+  st.textContent = (body.results || []).map(x => x.role + ': ' + x.state).join(', ') || 'no sessions';
+  loadSessions();
+});
+
+load();
+loadSessions();
+</script>
+</body>
+</html>

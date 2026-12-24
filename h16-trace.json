@@ -1,0 +1,162 @@
+[
+  {
+    "chunk_url": "https://kuashal.tech/_next/static/chunks/9b3d33d465410600.js",
+    "sink": "innerHTML",
+    "offset": 1815,
+    "taint_path": "framework internal → innerHTML",
+    "verdict": "allowlisted",
+    "reason": "Next.js \u003cScript\u003e loader: value is a developer-declared script prop, JSON-escaped"
+  },
+  {
+    "chunk_url": "https://kuashal.tech/_next/static/chunks/9b3d33d465410600.js",
+    "sink": "innerHTML",
+    "offset": 141252,
+    "taint_path": "constant → innerHTML",
+    "verdict": "no-taint",
+    "reason": "RHS is a constant/null literal — no user data can reach the sink"
+  },
+  {
+    "chunk_url": "https://kuashal.tech/_next/static/chunks/9b3d33d465410600.js",
+    "sink": "innerHTML",
+    "offset": 169640,
+    "taint_path": "framework internal → innerHTML",
+    "verdict": "allowlisted",
+    "reason": "React dangerouslySetInnerHTML handler implementation, not a use — fires only if app code passes the prop"
+  },
+  {
+    "chunk_url": "https://kuashal.tech/_next/static/chunks/9b3d33d465410600.js",
+    "sink": "innerHTML",
+    "offset": 172514,
+    "taint_path": "framework internal → innerHTML",
+    "verdict": "allowlisted",
+    "reason": "React dangerouslySetInnerHTML handler implementation, not a use — fires only if app code passes the prop"
+  },
+  {
+    "chunk_url": "https://kuashal.tech/_next/static/chunks/9b3d33d465410600.js",
+    "sink": "postMessage",
+    "offset": 8045,
+    "taint_path": "constant → postMessage",
+    "verdict": "no-taint",
+    "reason": "RHS is a constant/null literal — no user data can reach the sink"
+  },
+  {
+    "chunk_url": "https://kuashal.tech/_next/static/chunks/9b3d33d465410600.js",
+    "sink": "dangerouslySetInnerHTML",
+    "offset": 212230,
+    "taint_path": "framework internal → dangerouslySetInnerHTML",
+    "verdict": "allowlisted",
+    "reason": "Next.js error boundary: re-renders the page's own HTML (document.documentElement read, not user input)"
+  },
+  {
+    "chunk_url": "https://kuashal.tech/_next/static/chunks/7f6494dc23e51867.js",
+    "sink": "innerHTML",
+    "offset": 16408,
+    "taint_path": "framework internal → innerHTML",
+    "verdict": "allowlisted",
+    "reason": "Next.js \u003cScript\u003e loader: value is a developer-declared script prop (__html read, JSON-escaped)"
+  },
+  {
+    "chunk_url": "https://kuashal.tech/_next/static/chunks/7f6494dc23e51867.js",
+    "sink": "dangerouslySetInnerHTML",
+    "offset": 18337,
+    "taint_path": "framework internal → dangerouslySetInnerHTML",
+    "verdict": "allowlisted",
+    "reason": "Next.js \u003cScript\u003e loader: developer props serialised with JSON.stringify"
+  },
+  {
+    "chunk_url": "https://kuashal.tech/_next/static/chunks/7f6494dc23e51867.js",
+    "sink": "dangerouslySetInnerHTML",
+    "offset": 18640,
+    "taint_path": "framework internal → dangerouslySetInnerHTML",
+    "verdict": "allowlisted",
+    "reason": "Next.js \u003cScript\u003e loader: developer props serialised with JSON.stringify"
+  },
+  {
+    "chunk_url": "https://kuashal.tech/_next/static/chunks/00678241d5d5e675.js",
+    "sink": "innerHTML",
+    "offset": 192464,
+    "taint_path": "constant → innerHTML",
+    "verdict": "no-taint",
+    "reason": "RHS is a constant/null literal — no user data can reach the sink"
+  },
+  {
+    "chunk_url": "https://kuashal.tech/_next/static/chunks/00678241d5d5e675.js",
+    "sink": "innerHTML",
+    "offset": 192830,
+    "taint_path": "constant → innerHTML",
+    "verdict": "no-taint",
+    "reason": "RHS is a constant/null literal — no user data can reach the sink"
+  },
+  {
+    "chunk_url": "https://kuashal.tech/_next/static/chunks/00678241d5d5e675.js",
+    "sink": "innerHTML",
+    "offset": 193467,
+    "taint_path": "constant → innerHTML",
+    "verdict": "no-taint",
+    "reason": "RHS is a constant/null literal — no user data can reach the sink"
+  },
+  {
+    "chunk_url": "https://kuashal.tech/_next/static/chunks/00678241d5d5e675.js",
+    "sink": "postMessage",
+    "offset": 25331,
+    "taint_path": "framework internal → postMessage",
+    "verdict": "allowlisted",
+    "reason": "axios setImmediate self-message: random token, listener verifies the token before dequeuing"
+  },
+  {
+    "chunk_url": "https://kuashal.tech/_next/static/chunks/00678241d5d5e675.js",
+    "sink": "postMessage",
+    "offset": 147815,
+    "taint_path": "framework internal → postMessage",
+    "verdict": "allowlisted",
+    "reason": "Firebase internal event bus: no sink consumes the message data (origin check is an info-level hardening note only)"
+  },
+  {
+    "chunk_url": "https://kuashal.tech/_next/static/chunks/00678241d5d5e675.js",
+    "sink": "postMessage",
+    "offset": 148050,
+    "taint_path": "framework internal → postMessage",
+    "verdict": "allowlisted",
+    "reason": "Firebase internal event bus: no sink consumes the message data (origin check is an info-level hardening note only)"
+  },
+  {
+    "chunk_url": "https://kuashal.tech/_next/static/chunks/00678241d5d5e675.js",
+    "sink": "postMessage",
+    "offset": 149497,
+    "taint_path": "framework internal → postMessage",
+    "verdict": "allowlisted",
+    "reason": "MessageChannel internal bus: call transfers a MessagePort, not a cross-window message"
+  },
+  {
+    "chunk_url": "https://kuashal.tech/_next/static/chunks/00678241d5d5e675.js",
+    "sink": "postMessage",
+    "offset": 174529,
+    "taint_path": "framework internal → postMessage",
+    "verdict": "allowlisted",
+    "reason": "Firebase internal event bus: no sink consumes the message data (origin check is an info-level hardening note only)"
+  },
+  {
+    "chunk_url": "https://kuashal.tech/_next/static/chunks/00678241d5d5e675.js",
+    "sink": "postMessage",
+    "offset": 202441,
+    "taint_path": "constant → postMessage",
+    "verdict": "no-taint",
+    "reason": "RHS is a constant/null literal — no user data can reach the sink"
+  },
+  {
+    "chunk_url": "https://kuashal.tech/_next/static/chunks/1e35b50eadb2a31b.js",
+    "sink": "postMessage",
+    "offset": 2336,
+    "taint_path": "constant → postMessage",
+    "verdict": "no-taint",
+    "reason": "RHS is a constant/null literal — no user data can reach the sink"
+  },
+  {
+    "chunk_url": "https://kuashal.tech/_next/static/chunks/a6dad97d9634a72d.js",
+    "sink": "postMessage",
+    "offset": 96036,
+    "taint_path": "constant/random → t → postMessage",
+    "verdict": "no-taint",
+    "reason": "variable t is assigned from a constant/random value"
+  }
+]

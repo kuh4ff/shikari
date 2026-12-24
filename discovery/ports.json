@@ -1,0 +1,27 @@
+{
+  "note": "",
+  "ports": null,
+  "scanned": true,
+  "target": "kuashal.tech",
+  "tools": [
+    {
+      "tool": "naabu",
+      "found": true,
+      "ran": true,
+      "note": "ran but exited with error: exit status 1"
+    },
+    {
+      "tool": "nmap",
+      "found": true,
+      "ran": true,
+      "note": "ran but exited with error: exit status 1"
+    }
+  ],
+  "web_ports_forwarded": [
+    80,
+    443,
+    8080,
+    8443,
+    3000
+  ]
+}

@@ -1,0 +1,10 @@
+{
+  "algorithms": {
+    "AES-GCM": 1,
+    "crypto.subtle": 1
+  },
+  "chunks_scanned": 10,
+  "classical_only": true,
+  "note": "Inventory only. PQC readiness = report, not a finding.",
+  "pqc_algorithms_seen": false
+}

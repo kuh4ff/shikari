@@ -1,0 +1,47 @@
+{
+  "subdomains": [
+    {
+      "name": "kuashal.tech",
+      "live": true,
+      "status": 0
+    },
+    {
+      "name": "www.kuashal.tech",
+      "live": true,
+      "status": 308
+    }
+  ],
+  "target": "kuashal.tech",
+  "tools": [
+    {
+      "tool": "subfinder",
+      "found": true,
+      "ran": true,
+      "note": "ran OK, 0 subdomains — pipeline fallback: amass"
+    },
+    {
+      "tool": "amass",
+      "found": true,
+      "ran": true,
+      "note": "ran OK, 0 subdomains — pipeline fallback: assetfinder"
+    },
+    {
+      "tool": "assetfinder",
+      "found": true,
+      "ran": true,
+      "note": "ran OK (2 subdomain(s)); pipeline chain stopped here"
+    },
+    {
+      "tool": "dnsx",
+      "found": true,
+      "ran": true,
+      "note": "ran OK"
+    },
+    {
+      "tool": "httpx",
+      "found": true,
+      "ran": true,
+      "note": "ran OK"
+    }
+  ]
+}

@@ -1,0 +1,7 @@
+# SHIKARI auto targets — sample list (.txt)
+# One host/URL per line. # comments and blank lines are skipped.
+# One bad line is included on purpose: auto records it and keeps
+# going with the valid targets (see plan/36).
+127.0.0.1:12777
+kuashal.tech
+not_a_host!!

@@ -1,0 +1,14 @@
+{
+  "extracted": 1,
+  "tested": 0,
+  "leaked": 0,
+  "endpoints": [
+    {
+      "url": "https://kuashal.tech/dashboard",
+      "kind": "gated",
+      "pairs": [],
+      "leaked": false,
+      "skipped": "skipped — no session: auth-gated, never faked"
+    }
+  ]
+}

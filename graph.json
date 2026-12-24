@@ -1,0 +1,661 @@
+{
+  "nodes": [
+    {
+      "id": "sub:kuashal.tech",
+      "kind": "subdomain",
+      "label": "kuashal.tech"
+    },
+    {
+      "id": "ep:GET /",
+      "kind": "endpoint",
+      "label": "GET /"
+    },
+    {
+      "id": "ep:GET /_next/static/chunks/ec6a5f2f3d9e2cff.css",
+      "kind": "endpoint",
+      "label": "GET /_next/static/chunks/ec6a5f2f3d9e2cff.css"
+    },
+    {
+      "id": "ep:GET /_next/static/chunks/f79e35d5593cd0f9.css",
+      "kind": "endpoint",
+      "label": "GET /_next/static/chunks/f79e35d5593cd0f9.css"
+    },
+    {
+      "id": "ep:GET /_next/static/chunks/62e07677720e7cbc.js",
+      "kind": "endpoint",
+      "label": "GET /_next/static/chunks/62e07677720e7cbc.js"
+    },
+    {
+      "id": "ep:GET /_next/static/chunks/f93d4cf71175bede.js",
+      "kind": "endpoint",
+      "label": "GET /_next/static/chunks/f93d4cf71175bede.js"
+    },
+    {
+      "id": "ep:GET /_next/static/chunks/9b3d33d465410600.js",
+      "kind": "endpoint",
+      "label": "GET /_next/static/chunks/9b3d33d465410600.js"
+    },
+    {
+      "id": "ep:GET /_next/static/chunks/2b604b56a24377da.js",
+      "kind": "endpoint",
+      "label": "GET /_next/static/chunks/2b604b56a24377da.js"
+    },
+    {
+      "id": "ep:GET /_next/static/chunks/045c8af2a00836a2.js",
+      "kind": "endpoint",
+      "label": "GET /_next/static/chunks/045c8af2a00836a2.js"
+    },
+    {
+      "id": "ep:GET /_next/static/chunks/turbopack-874b8a38ce07db7c.js",
+      "kind": "endpoint",
+      "label": "GET /_next/static/chunks/turbopack-874b8a38ce07db7c.js"
+    },
+    {
+      "id": "ep:GET /_next/static/chunks/7f6494dc23e51867.js",
+      "kind": "endpoint",
+      "label": "GET /_next/static/chunks/7f6494dc23e51867.js"
+    },
+    {
+      "id": "ep:GET /_next/static/chunks/9c46b6c4b5331235.js",
+      "kind": "endpoint",
+      "label": "GET /_next/static/chunks/9c46b6c4b5331235.js"
+    },
+    {
+      "id": "ep:GET /_next/static/chunks/00678241d5d5e675.js",
+      "kind": "endpoint",
+      "label": "GET /_next/static/chunks/00678241d5d5e675.js"
+    },
+    {
+      "id": "ep:GET /_next/static/chunks/784b762761b4dd34.js",
+      "kind": "endpoint",
+      "label": "GET /_next/static/chunks/784b762761b4dd34.js"
+    },
+    {
+      "id": "ep:GET /_next/static/chunks/2b7b766ce49c4ea5.js",
+      "kind": "endpoint",
+      "label": "GET /_next/static/chunks/2b7b766ce49c4ea5.js"
+    },
+    {
+      "id": "ep:GET /_next/static/chunks/dd4dd01088920e08.js",
+      "kind": "endpoint",
+      "label": "GET /_next/static/chunks/dd4dd01088920e08.js"
+    },
+    {
+      "id": "ep:GET /_next/static/chunks/ec5ba5291790a938.js",
+      "kind": "endpoint",
+      "label": "GET /_next/static/chunks/ec5ba5291790a938.js"
+    },
+    {
+      "id": "ep:GET /_next/static/chunks/affe4314a11c1fdb.js",
+      "kind": "endpoint",
+      "label": "GET /_next/static/chunks/affe4314a11c1fdb.js"
+    },
+    {
+      "id": "ep:GET /_next/static/chunks/951ca22950f91a36.js",
+      "kind": "endpoint",
+      "label": "GET /_next/static/chunks/951ca22950f91a36.js"
+    },
+    {
+      "id": "ep:GET /_next/static/chunks/1e35b50eadb2a31b.js",
+      "kind": "endpoint",
+      "label": "GET /_next/static/chunks/1e35b50eadb2a31b.js"
+    },
+    {
+      "id": "ep:GET /_next/static/chunks/eaf041ccdeab5324.js",
+      "kind": "endpoint",
+      "label": "GET /_next/static/chunks/eaf041ccdeab5324.js"
+    },
+    {
+      "id": "ep:GET /icons/icon-192.png",
+      "kind": "endpoint",
+      "label": "GET /icons/icon-192.png"
+    },
+    {
+      "id": "ep:GET /manifest.json",
+      "kind": "endpoint",
+      "label": "GET /manifest.json"
+    },
+    {
+      "id": "ep:GET /favicon.ico",
+      "kind": "endpoint",
+      "label": "GET /favicon.ico"
+    },
+    {
+      "id": "ep:GET /_next/static/chunks/a6dad97d9634a72d.js",
+      "kind": "endpoint",
+      "label": "GET /_next/static/chunks/a6dad97d9634a72d.js"
+    },
+    {
+      "id": "ep:GET /robots.txt",
+      "kind": "endpoint",
+      "label": "GET /robots.txt"
+    },
+    {
+      "id": "ep:GET /api/v1",
+      "kind": "endpoint",
+      "label": "GET /api/v1"
+    },
+    {
+      "id": "sub:api-escrower-backend-2026.azurewebsites.net",
+      "kind": "subdomain",
+      "label": "api-escrower-backend-2026.azurewebsites.net"
+    },
+    {
+      "id": "ep:GET /api/v1/ws/{id}",
+      "kind": "endpoint",
+      "label": "GET /api/v1/ws/{id}"
+    },
+    {
+      "id": "param:token",
+      "kind": "param",
+      "label": "token"
+    },
+    {
+      "id": "ep:GET /api/v1/users/me",
+      "kind": "endpoint",
+      "label": "GET /api/v1/users/me"
+    },
+    {
+      "id": "ep:POST /api/v1/auth/login",
+      "kind": "endpoint",
+      "label": "POST /api/v1/auth/login"
+    },
+    {
+      "id": "ep:POST /api/v1/auth/google",
+      "kind": "endpoint",
+      "label": "POST /api/v1/auth/google"
+    },
+    {
+      "id": "ep:POST /api/v1/auth/register",
+      "kind": "endpoint",
+      "label": "POST /api/v1/auth/register"
+    },
+    {
+      "id": "ep:POST /api/v1/auth/refresh",
+      "kind": "endpoint",
+      "label": "POST /api/v1/auth/refresh"
+    },
+    {
+      "id": "ep:POST /api/v1/auth/forgot-password",
+      "kind": "endpoint",
+      "label": "POST /api/v1/auth/forgot-password"
+    },
+    {
+      "id": "ep:POST /api/v1/auth/verify-otp",
+      "kind": "endpoint",
+      "label": "POST /api/v1/auth/verify-otp"
+    },
+    {
+      "id": "ep:POST /api/v1/auth/reset-password",
+      "kind": "endpoint",
+      "label": "POST /api/v1/auth/reset-password"
+    },
+    {
+      "id": "ep:POST /api/v1/security/handshake",
+      "kind": "endpoint",
+      "label": "POST /api/v1/security/handshake"
+    },
+    {
+      "id": "ep:GET /about",
+      "kind": "endpoint",
+      "label": "GET /about"
+    },
+    {
+      "id": "ep:GET /contact",
+      "kind": "endpoint",
+      "label": "GET /contact"
+    },
+    {
+      "id": "ep:GET /dashboard",
+      "kind": "endpoint",
+      "label": "GET /dashboard"
+    },
+    {
+      "id": "ep:GET /feedback",
+      "kind": "endpoint",
+      "label": "GET /feedback"
+    },
+    {
+      "id": "ep:GET /how-it-works",
+      "kind": "endpoint",
+      "label": "GET /how-it-works"
+    },
+    {
+      "id": "ep:GET /login",
+      "kind": "endpoint",
+      "label": "GET /login"
+    },
+    {
+      "id": "ep:GET /privacy",
+      "kind": "endpoint",
+      "label": "GET /privacy"
+    },
+    {
+      "id": "ep:GET /register",
+      "kind": "endpoint",
+      "label": "GET /register"
+    },
+    {
+      "id": "ep:GET /terms",
+      "kind": "endpoint",
+      "label": "GET /terms"
+    },
+    {
+      "id": "sub:static.cloudflareinsights.com",
+      "kind": "subdomain",
+      "label": "static.cloudflareinsights.com"
+    },
+    {
+      "id": "ep:GET /beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092",
+      "kind": "endpoint",
+      "label": "GET /beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092"
+    },
+    {
+      "id": "ep:GET /_next/static/chunks/111bf296c58cac79.js",
+      "kind": "endpoint",
+      "label": "GET /_next/static/chunks/111bf296c58cac79.js"
+    },
+    {
+      "id": "ep:GET /_next/static/chunks/7c341e174d6cd0f4.js",
+      "kind": "endpoint",
+      "label": "GET /_next/static/chunks/7c341e174d6cd0f4.js"
+    },
+    {
+      "id": "ep:GET /cdn-cgi/l/email-protection",
+      "kind": "endpoint",
+      "label": "GET /cdn-cgi/l/email-protection"
+    },
+    {
+      "id": "ep:GET /cdn-cgi/scripts/5c5dd728/cloudflare-static/email-decode.min.js",
+      "kind": "endpoint",
+      "label": "GET /cdn-cgi/scripts/5c5dd728/cloudflare-static/email-decode.min.js"
+    },
+    {
+      "id": "ep:GET /_next/static/chunks/b5a305be55a5243e.js",
+      "kind": "endpoint",
+      "label": "GET /_next/static/chunks/b5a305be55a5243e.js"
+    },
+    {
+      "id": "ep:GET /_next/static/chunks/197d9524010c78e4.js",
+      "kind": "endpoint",
+      "label": "GET /_next/static/chunks/197d9524010c78e4.js"
+    },
+    {
+      "id": "ep:GET /_next/static/chunks/c63709460ae68af4.js",
+      "kind": "endpoint",
+      "label": "GET /_next/static/chunks/c63709460ae68af4.js"
+    },
+    {
+      "id": "ep:GET /_next/static/chunks/2e75af94301b769b.js",
+      "kind": "endpoint",
+      "label": "GET /_next/static/chunks/2e75af94301b769b.js"
+    },
+    {
+      "id": "ep:GET /_next/static/chunks/9cb343feda537708.js",
+      "kind": "endpoint",
+      "label": "GET /_next/static/chunks/9cb343feda537708.js"
+    },
+    {
+      "id": "ep:GET /_next/static/chunks/42ba9cb9f2bb6936.js",
+      "kind": "endpoint",
+      "label": "GET /_next/static/chunks/42ba9cb9f2bb6936.js"
+    },
+    {
+      "id": "ep:GET /_next/static/chunks/0014359ec88a478e.js",
+      "kind": "endpoint",
+      "label": "GET /_next/static/chunks/0014359ec88a478e.js"
+    },
+    {
+      "id": "ep:GET /_next/static/chunks/d5d8b9ea8cf8fc78.js",
+      "kind": "endpoint",
+      "label": "GET /_next/static/chunks/d5d8b9ea8cf8fc78.js"
+    },
+    {
+      "id": "ep:GET /forgot-password",
+      "kind": "endpoint",
+      "label": "GET /forgot-password"
+    },
+    {
+      "id": "ep:GET /_next/static/chunks/6039ccb9d6910111.js",
+      "kind": "endpoint",
+      "label": "GET /_next/static/chunks/6039ccb9d6910111.js"
+    },
+    {
+      "id": "ep:GET /_next/static/chunks/a3b92b07462165d3.js",
+      "kind": "endpoint",
+      "label": "GET /_next/static/chunks/a3b92b07462165d3.js"
+    },
+    {
+      "id": "ep:GET /_next/static/chunks/50c9018287ebb1c5.js",
+      "kind": "endpoint",
+      "label": "GET /_next/static/chunks/50c9018287ebb1c5.js"
+    },
+    {
+      "id": "ep:GET /_next/static/chunks/9674e87a0562d150.js",
+      "kind": "endpoint",
+      "label": "GET /_next/static/chunks/9674e87a0562d150.js"
+    }
+  ],
+  "edges": [
+    {
+      "from": "sub:kuashal.tech",
+      "to": "ep:GET /",
+      "kind": "serves"
+    },
+    {
+      "from": "sub:kuashal.tech",
+      "to": "ep:GET /_next/static/chunks/ec6a5f2f3d9e2cff.css",
+      "kind": "serves"
+    },
+    {
+      "from": "sub:kuashal.tech",
+      "to": "ep:GET /_next/static/chunks/f79e35d5593cd0f9.css",
+      "kind": "serves"
+    },
+    {
+      "from": "sub:kuashal.tech",
+      "to": "ep:GET /_next/static/chunks/62e07677720e7cbc.js",
+      "kind": "serves"
+    },
+    {
+      "from": "sub:kuashal.tech",
+      "to": "ep:GET /_next/static/chunks/f93d4cf71175bede.js",
+      "kind": "serves"
+    },
+    {
+      "from": "sub:kuashal.tech",
+      "to": "ep:GET /_next/static/chunks/9b3d33d465410600.js",
+      "kind": "serves"
+    },
+    {
+      "from": "sub:kuashal.tech",
+      "to": "ep:GET /_next/static/chunks/2b604b56a24377da.js",
+      "kind": "serves"
+    },
+    {
+      "from": "sub:kuashal.tech",
+      "to": "ep:GET /_next/static/chunks/045c8af2a00836a2.js",
+      "kind": "serves"
+    },
+    {
+      "from": "sub:kuashal.tech",
+      "to": "ep:GET /_next/static/chunks/turbopack-874b8a38ce07db7c.js",
+      "kind": "serves"
+    },
+    {
+      "from": "sub:kuashal.tech",
+      "to": "ep:GET /_next/static/chunks/7f6494dc23e51867.js",
+      "kind": "serves"
+    },
+    {
+      "from": "sub:kuashal.tech",
+      "to": "ep:GET /_next/static/chunks/9c46b6c4b5331235.js",
+      "kind": "serves"
+    },
+    {
+      "from": "sub:kuashal.tech",
+      "to": "ep:GET /_next/static/chunks/00678241d5d5e675.js",
+      "kind": "serves"
+    },
+    {
+      "from": "sub:kuashal.tech",
+      "to": "ep:GET /_next/static/chunks/784b762761b4dd34.js",
+      "kind": "serves"
+    },
+    {
+      "from": "sub:kuashal.tech",
+      "to": "ep:GET /_next/static/chunks/2b7b766ce49c4ea5.js",
+      "kind": "serves"
+    },
+    {
+      "from": "sub:kuashal.tech",
+      "to": "ep:GET /_next/static/chunks/dd4dd01088920e08.js",
+      "kind": "serves"
+    },
+    {
+      "from": "sub:kuashal.tech",
+      "to": "ep:GET /_next/static/chunks/ec5ba5291790a938.js",
+      "kind": "serves"
+    },
+    {
+      "from": "sub:kuashal.tech",
+      "to": "ep:GET /_next/static/chunks/affe4314a11c1fdb.js",
+      "kind": "serves"
+    },
+    {
+      "from": "sub:kuashal.tech",
+      "to": "ep:GET /_next/static/chunks/951ca22950f91a36.js",
+      "kind": "serves"
+    },
+    {
+      "from": "sub:kuashal.tech",
+      "to": "ep:GET /_next/static/chunks/1e35b50eadb2a31b.js",
+      "kind": "serves"
+    },
+    {
+      "from": "sub:kuashal.tech",
+      "to": "ep:GET /_next/static/chunks/eaf041ccdeab5324.js",
+      "kind": "serves"
+    },
+    {
+      "from": "sub:kuashal.tech",
+      "to": "ep:GET /icons/icon-192.png",
+      "kind": "serves"
+    },
+    {
+      "from": "sub:kuashal.tech",
+      "to": "ep:GET /manifest.json",
+      "kind": "serves"
+    },
+    {
+      "from": "sub:kuashal.tech",
+      "to": "ep:GET /favicon.ico",
+      "kind": "serves"
+    },
+    {
+      "from": "sub:kuashal.tech",
+      "to": "ep:GET /_next/static/chunks/a6dad97d9634a72d.js",
+      "kind": "serves"
+    },
+    {
+      "from": "sub:kuashal.tech",
+      "to": "ep:GET /robots.txt",
+      "kind": "serves"
+    },
+    {
+      "from": "sub:kuashal.tech",
+      "to": "ep:GET /api/v1",
+      "kind": "serves"
+    },
+    {
+      "from": "sub:api-escrower-backend-2026.azurewebsites.net",
+      "to": "ep:GET /api/v1/ws/{id}",
+      "kind": "serves"
+    },
+    {
+      "from": "ep:GET /api/v1/ws/{id}",
+      "to": "param:token",
+      "kind": "has_param"
+    },
+    {
+      "from": "sub:api-escrower-backend-2026.azurewebsites.net",
+      "to": "ep:GET /api/v1/users/me",
+      "kind": "serves"
+    },
+    {
+      "from": "sub:api-escrower-backend-2026.azurewebsites.net",
+      "to": "ep:POST /api/v1/auth/login",
+      "kind": "serves"
+    },
+    {
+      "from": "sub:api-escrower-backend-2026.azurewebsites.net",
+      "to": "ep:POST /api/v1/auth/google",
+      "kind": "serves"
+    },
+    {
+      "from": "sub:api-escrower-backend-2026.azurewebsites.net",
+      "to": "ep:POST /api/v1/auth/register",
+      "kind": "serves"
+    },
+    {
+      "from": "sub:api-escrower-backend-2026.azurewebsites.net",
+      "to": "ep:POST /api/v1/auth/refresh",
+      "kind": "serves"
+    },
+    {
+      "from": "sub:api-escrower-backend-2026.azurewebsites.net",
+      "to": "ep:POST /api/v1/auth/forgot-password",
+      "kind": "serves"
+    },
+    {
+      "from": "sub:api-escrower-backend-2026.azurewebsites.net",
+      "to": "ep:POST /api/v1/auth/verify-otp",
+      "kind": "serves"
+    },
+    {
+      "from": "sub:api-escrower-backend-2026.azurewebsites.net",
+      "to": "ep:POST /api/v1/auth/reset-password",
+      "kind": "serves"
+    },
+    {
+      "from": "sub:api-escrower-backend-2026.azurewebsites.net",
+      "to": "ep:POST /api/v1/security/handshake",
+      "kind": "serves"
+    },
+    {
+      "from": "sub:kuashal.tech",
+      "to": "ep:GET /about",
+      "kind": "serves"
+    },
+    {
+      "from": "sub:kuashal.tech",
+      "to": "ep:GET /contact",
+      "kind": "serves"
+    },
+    {
+      "from": "sub:kuashal.tech",
+      "to": "ep:GET /dashboard",
+      "kind": "serves"
+    },
+    {
+      "from": "sub:kuashal.tech",
+      "to": "ep:GET /feedback",
+      "kind": "serves"
+    },
+    {
+      "from": "sub:kuashal.tech",
+      "to": "ep:GET /how-it-works",
+      "kind": "serves"
+    },
+    {
+      "from": "sub:kuashal.tech",
+      "to": "ep:GET /login",
+      "kind": "serves"
+    },
+    {
+      "from": "sub:kuashal.tech",
+      "to": "ep:GET /privacy",
+      "kind": "serves"
+    },
+    {
+      "from": "sub:kuashal.tech",
+      "to": "ep:GET /register",
+      "kind": "serves"
+    },
+    {
+      "from": "sub:kuashal.tech",
+      "to": "ep:GET /terms",
+      "kind": "serves"
+    },
+    {
+      "from": "sub:static.cloudflareinsights.com",
+      "to": "ep:GET /beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092",
+      "kind": "serves"
+    },
+    {
+      "from": "sub:kuashal.tech",
+      "to": "ep:GET /_next/static/chunks/111bf296c58cac79.js",
+      "kind": "serves"
+    },
+    {
+      "from": "sub:kuashal.tech",
+      "to": "ep:GET /_next/static/chunks/7c341e174d6cd0f4.js",
+      "kind": "serves"
+    },
+    {
+      "from": "sub:kuashal.tech",
+      "to": "ep:GET /cdn-cgi/l/email-protection",
+      "kind": "serves"
+    },
+    {
+      "from": "sub:kuashal.tech",
+      "to": "ep:GET /cdn-cgi/scripts/5c5dd728/cloudflare-static/email-decode.min.js",
+      "kind": "serves"
+    },
+    {
+      "from": "sub:kuashal.tech",
+      "to": "ep:GET /_next/static/chunks/b5a305be55a5243e.js",
+      "kind": "serves"
+    },
+    {
+      "from": "sub:kuashal.tech",
+      "to": "ep:GET /_next/static/chunks/197d9524010c78e4.js",
+      "kind": "serves"
+    },
+    {
+      "from": "sub:kuashal.tech",
+      "to": "ep:GET /_next/static/chunks/c63709460ae68af4.js",
+      "kind": "serves"
+    },
+    {
+      "from": "sub:kuashal.tech",
+      "to": "ep:GET /_next/static/chunks/2e75af94301b769b.js",
+      "kind": "serves"
+    },
+    {
+      "from": "sub:kuashal.tech",
+      "to": "ep:GET /_next/static/chunks/9cb343feda537708.js",
+      "kind": "serves"
+    },
+    {
+      "from": "sub:kuashal.tech",
+      "to": "ep:GET /_next/static/chunks/42ba9cb9f2bb6936.js",
+      "kind": "serves"
+    },
+    {
+      "from": "sub:kuashal.tech",
+      "to": "ep:GET /_next/static/chunks/0014359ec88a478e.js",
+      "kind": "serves"
+    },
+    {
+      "from": "sub:kuashal.tech",
+      "to": "ep:GET /_next/static/chunks/d5d8b9ea8cf8fc78.js",
+      "kind": "serves"
+    },
+    {
+      "from": "sub:kuashal.tech",
+      "to": "ep:GET /forgot-password",
+      "kind": "serves"
+    },
+    {
+      "from": "sub:kuashal.tech",
+      "to": "ep:GET /_next/static/chunks/6039ccb9d6910111.js",
+      "kind": "serves"
+    },
+    {
+      "from": "sub:kuashal.tech",
+      "to": "ep:GET /_next/static/chunks/a3b92b07462165d3.js",
+      "kind": "serves"
+    },
+    {
+      "from": "sub:kuashal.tech",
+      "to": "ep:GET /_next/static/chunks/50c9018287ebb1c5.js",
+      "kind": "serves"
+    },
+    {
+      "from": "sub:kuashal.tech",
+      "to": "ep:GET /_next/static/chunks/9674e87a0562d150.js",
+      "kind": "serves"
+    }
+  ]
+}

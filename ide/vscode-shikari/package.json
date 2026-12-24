@@ -1,0 +1,71 @@
+{
+  "activationEvents": [
+    "onCommand:shikari.discover",
+    "onCommand:shikari.hunt",
+    "onCommand:shikari.report",
+    "onCommand:shikari.serve",
+    "onCommand:shikari.dashboard",
+    "onCommand:shikari.auto",
+    "onCommand:shikari.addSession"
+  ],
+  "categories": [
+    "Other"
+  ],
+  "contributes": {
+    "commands": [
+      {
+        "command": "shikari.discover",
+        "title": "SHIKARI: Run Discover"
+      },
+      {
+        "command": "shikari.hunt",
+        "title": "SHIKARI: Run Hunt (safe)"
+      },
+      {
+        "command": "shikari.report",
+        "title": "SHIKARI: Show Report"
+      },
+      {
+        "command": "shikari.serve",
+        "title": "SHIKARI: Start Dashboard"
+      },
+      {
+        "command": "shikari.dashboard",
+        "title": "SHIKARI: Open Dashboard (webview)"
+      },
+      {
+        "command": "shikari.auto",
+        "title": "SHIKARI: Auto Run (targets file)"
+      },
+      {
+        "command": "shikari.addSession",
+        "title": "SHIKARI: Add Test Session (cookie editor)"
+      }
+    ],
+    "configuration": {
+      "properties": {
+        "shikari.binaryPath": {
+          "default": "shikari",
+          "description": "Path to the shikari binary (default: 'shikari' on PATH). On Windows use the full path, e.g. D:\\tools\\shikari\\shikari.exe.",
+          "type": "string"
+        },
+        "shikari.dashboardPort": {
+          "default": 8765,
+          "description": "Port for 'SHIKARI: Start Dashboard' / 'SHIKARI: Open Dashboard (webview)' (binds 127.0.0.1 only).",
+          "type": "number"
+        }
+      },
+      "title": "SHIKARI"
+    }
+  },
+  "description": "Run SHIKARI (OWASP testing for your own websites) from VS Code. CLI wrapper only \u2014 it calls the shikari binary, never embeds secrets.",
+  "displayName": "SHIKARI",
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "license": "MIT",
+  "main": "./extension.js",
+  "name": "shikari",
+  "publisher": "shikari",
+  "version": "0.2.0"
+}

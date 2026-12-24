@@ -1,0 +1,10 @@
+{
+  "tool": "katana",
+  "found": true,
+  "ran": true,
+  "note": "ran OK, 0 URLs crawled — raw stdout kept in discovery/raw/katana.out (JS-heavy/protected target; deep-JS + deep-pages are the working discovery path)",
+  "urls_crawled": 0,
+  "endpoints_added": 0,
+  "urls_capped": false,
+  "generated": "2026-11-23T09:42:02Z"
+}

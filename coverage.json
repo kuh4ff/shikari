@@ -1,0 +1,12 @@
+{
+  "generated": "2026-11-23T09:42:22Z",
+  "endpoints_found": 22,
+  "endpoints_total": 63,
+  "static_assets": 41,
+  "endpoints_tested": 52,
+  "params_found": 1,
+  "forms_found": 4,
+  "roles_measured": 1,
+  "tools_run": 8,
+  "tools_missing": 0
+}
