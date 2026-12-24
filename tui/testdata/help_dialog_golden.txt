@@ -1,0 +1,97 @@
+╭──────────────────────────────────────────────────────────╮
+│help — ? to close                                         │
+│──────────────────────────────────────────────────────────│
+│  keys:                                                   │
+│                                                          │
+│  •  enter  — open the selected row (hunter / tool /      │
+│  finding)                                                │
+│  •  esc  — back one level (inspector → table)            │
+│  •  ↑↓  — move the selection in the focused panel        │
+│  •  tab / shift+tab  — next / previous panel             │
+│  •  1-4  — jump to a panel (1 log, 2 hunters, 3          │
+│  findings, 4 brain)                                      │
+│  •  j  — jump mode: press a letter to jump to a section  │
+│  •  :  — command mode (:hunter H13, :tool nuclei,        │
+│  :finding ID, :help, :keys, :phases, :flow, :payloads,   │
+│  :waf, :stuck, :scope, :proxy, :target, :endpoints, :ai  │
+│  ,                                                       │
+│  :tools, :manual, :sessions, :oast, :report)             │
+│  •  k  — open the Keys screen (:keys, :keys <identity>   │
+│  to land on a row)                                       │
+│  •  ctrl+p  — command palette (type to filter, enter to  │
+│  run)                                                    │
+│  •  v  — toggle verbose (full event stream)              │
+│  •  M  — toggle log centre raw / markdown view (raw is   │
+│  the evidence default)                                   │
+│  •  g / G  — log top / back to live (follow)             │
+│  •  r  — refresh the summary + events now                │
+│  •  R  — generate/retry the validate+report bundle       │
+│  (auto-runs when the hunt finishes)                      │
+│  •  space  — pause/resume the live display (the scan     │
+│  keeps running)                                          │
+│  •  pgup / pgdn  — scroll the centre detail (finding /   │
+│  hunter / tool / brain / flow / log markdown)            │
+│  •  home / end  — top / bottom of the centre detail      │
+│  •  s  — toggle the sidebar drawer (narrow terminals)    │
+│  •  m  — toggle the mouse (off restores native copy-     │
+│  paste)                                                  │
+│  •  q  — detach (the scan keeps running)                 │
+│  •  ctrl+c  — stop the hunt                              │
+│                                                          │
+│  mouse:                                                  │
+│                                                          │
+│  •  click a row  — open it (hunter / tool / finding)     │
+│  •  click a phase row  — open the phase detail (bar:     │
+│  phases view)                                            │
+│                                                          │
+│  click a dashboard segment — open its detail (phase /    │
+│  findings / payloads / WAF / stuck / gate / scope /      │
+│  proxy / finished)                                       │
+│                                                          │
+│  •  click a session row  — open its detail (target /     │
+│  findings / endpoints / payloads / log / WAF / proxy /   │
+│  keys)                                                   │
+│  •  click a log line  — open that event's detail         │
+│  (request / WAF / stuck / finding)                       │
+│  •  click a panel header  — focus that panel             │
+│  •  click a footer button  — run it                      │
+│  •  wheel  — scroll the LIVE tail, move the selection,   │
+│  or scroll the finding detail                            │
+│                                                          │
+│  wheel over a centre detail — scroll it (finding /       │
+│  hunter / tool / brain / flow)                           │
+│                                                          │
+│  buttons (footer):                                       │
+│                                                          │
+│  •  [Validate]  — run shikari validate (needs a          │
+│  finished hunt)                                          │
+│  •  [Report]  — generate/retry validate+report bundle    │
+│  (auto on hunt finish; R key)                            │
+│  •  [Reject]  — reject the selected candidate (needs a   │
+│  finished hunt)                                          │
+│  •  [Copy proof]  — copy the selected finding's proof    │
+│  (OSC 52)                                                │
+│  •  [Export]  — write export.json for this scan          │
+│  •  [Stop hunt]  — stop the scan (same as ctrl+c)        │
+│                                                          │
+│  CLI-only (no TUI entry — run them from the shell):      │
+│                                                          │
+│  serve, update, env, db, graph, twin, auto, matrix,      │
+│  h16,                                                    │
+│                                                          │
+│  truth, burp,                                            │
+│                                                          │
+│  init, h1, install-path, version                         │
+│                                                          │
+│  report auto-runs validate+report at hunt finish (R /    │
+│  [Report] / :reportgen retries; :report opens the        │
+│  bundle).                                                │
+│                                                          │
+│  a button shown with a reason (e.g. [Validate: hunt      │
+│  running])                                               │
+│                                                          │
+│  is disabled for that reason — never hidden, never a     │
+│  dead click.                                             │
+│──────────────────────────────────────────────────────────│
+│ [ Close esc ]                                            │
+╰──────────────────────────────────────────────────────────╯

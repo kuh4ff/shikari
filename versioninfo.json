@@ -1,0 +1,39 @@
+{
+    "FixedFileInfo": {
+        "FileVersion": {
+            "Major": 0,
+            "Minor": 158,
+            "Patch": 0,
+            "Build": 0
+        },
+        "ProductVersion": {
+            "Major": 0,
+            "Minor": 158,
+            "Patch": 0,
+            "Build": 0
+        },
+        "FileFlagsMask": "3f",
+        "FileFlags": "00",
+        "FileOS": "040004",
+        "FileType": "01",
+        "FileSubType": "00"
+    },
+    "StringFileInfo": {
+        "Comments": "SHIKARI security hunting tool - Defender-friendly build (version info + manifest embedded; see defender-fix-20261203.md)",
+        "CompanyName": "SHIKARI",
+        "FileDescription": "SHIKARI security hunting tool",
+        "FileVersion": "0.158.0.0",
+        "InternalName": "shikari.exe",
+        "LegalCopyright": "SHIKARI - authorized security testing only",
+        "OriginalFilename": "shikari.exe",
+        "ProductName": "SHIKARI",
+        "ProductVersion": "0.158.0.0"
+    },
+    "VarFileInfo": {
+        "Translation": {
+            "LangID": 1033,
+            "CharsetID": 1200
+        }
+    },
+    "ManifestPath": "shikari.exe.manifest"
+}

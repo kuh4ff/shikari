@@ -1,0 +1,40 @@
+● LIVE SHIKARI — target: www.hostinger.com — elapsed 00:00 — session 20261128-032800-www.hostinger.com — [V3]           
+live                                                                                                             [*live]
+⠋ endpoints NOW ▸ no · katana | latest URL probed: https://www…tinger.com/ | AI ? · OAST OFF · keys 0/14 ok · 14 missing
+✓>✓>✓>?>?>?>? phase 3/7 · ep 5 · cand 0 · conf 0 · rej 0 · reqs 2 · payloads 0 · live 03:28:51 · scope ?                
+┌─ ▸ NAV · PHASES/TOOLS ─────┐┌─ MAIN · FINDINGS ────────────────────────────────────────┐┌─ INSPECTOR · SESSION ──────┐
+│✓ discover — 5 endpoint(s)  █│   • ● Crawl live — mapping endpoints                     ││endpoints: 5 (+6 static)    │
+│✓ live hosts                █│   • no findings or candidates yet                        ││candidates: 0               │
+│✓ endpoints                 █│   • endpoints: 5 · candidates: 0 · confirmed: 0 ·        ││params 0 · forms 0 · roles 0│
+│? fingerprint (no record)   █│   rejected: 0                                            ││payloads sent: 0            │
+│? hunt (no record) 0 cand   █│   • params 0 · forms 0 · roles 0 · reqs 2 · payloads 0   ││mode off — no payloads sent │
+│? validate (no record) 0/0  █│   • now: · katana … running                              ││events: 2 requests          │
+│? report (no record)        █│   • latest URL: https://www.hostinger.com/               ││payloads: 0 · 2xx 2         │
+│✓>✓>✓>?>?>?>? 3/7 phases    █│   • next: fingerprint (:flow)                            ││AI: probing…                │
+│hunters 0/121 done · 0 run  █│   • [space] Pause · [v] verbose V3 · footer: Export /    ││Brain R1–R12: 0 triggered   │
+│  5 endpoints · 2 reqs      █│   Stop hunt                                              ││keys 0/14 ok · 14 missing — │
+│  0 payloads · strat 0      █│                                                          ││store:                      │
+│next: fingerprint (:flow)   █│                                                          ││D:\tools\shikari-src\tui\con│
+│▸ tools running / ran:      █│                                                          ││fig\keys.yaml (0 stored     │
+│▸ ⠙ katana: running katana  █│                                                          ││here)                       │
+│-u http://www.hostinger.com █│                                                          ││Keys: k / :keys             │
+│-jsonl -silent -d 3         █│                                                          ││OAST: OFF (setup --only     │
+│  ✓ httpx: exit=0 8298ms    █│                                                          ││oast)                       │
+│  ✓ dnsx: exit=0 1335ms     █│                                                          ││Chrome: not run (:browse)   │
+│  ✓ subfinder: exit=0       █│                                                          ││  brain:                    │
+│22185ms                     █│                                                          ││brain: deterministic rule   │
+│  ✓ nmap: exit=0 3308ms     ││                                                          ││engine + lexical RAG armed —│
+│  ✓ naabu: exit=0 16678ms   ││                                                          ││correlation (R1–R12) runs   │
+│  hunters (every brain):    ││                                                          ││after the hunt (`shikari ai │
+│0 done (0 with candidates)  ││                                                          ││correlate --dir <dir>`)     │
+│  0 skipped · 0 running     ││                                                          ││                            │
+│  121 not run               ││                                                          ││                            │
+│  …more below — ↑↓ / tab to ││                                                          ││                            │
+└────────────────────────────┘└──────────────────────────────────────────────────────────┘└────────────────────────────┘
+┌─ LIVE · EVENT STREAM V3 (V CYCLES V0-V3) ────────────────────────────────────────────────────────────────────────────┐
+│filter: [*all] [hunter] [tool] [errors] [429]  [f] cycles                                                             █
+│  03:28:48 request_sent GET https://www.hostinger.com/ 200 85ms                                                       │
+│  03:28:50 phase endpoints/inventory done — 11 endpoint(s)                                                            │
+│  03:28:51 tool_start katana katana -u http://www.hostinger.com -jsonl -silent -d 3                                   │
+└──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
+[enter] open tool · [space] Pause · [Export] · [?] Help · [q] Detach · [Stop hunt] · [tab] next panel · [v] verbose V3  

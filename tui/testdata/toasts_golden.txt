@@ -1,0 +1,6 @@
+  ✓ WPScan key saved — 25 requests/day, validated just now  
+                                                            
+  ! quota exhausted — wpscan skipped for this run  [Open    
+  keys]                                                     
+                                                            
+  ✗ validate failed — see validate-tui.log                  

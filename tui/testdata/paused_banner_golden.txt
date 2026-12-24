@@ -1,0 +1,5 @@
+PAUSED — confirmation needed
+  xss / stored-probe — this will store a payload on the target
+  POST https://example.com/comment  (param: text)
+  expected effect: this will store a payload on the target
+  allowed this run: none

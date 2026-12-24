@@ -1,0 +1,33 @@
+╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│Keys — credentials                                                                                                │
+│──────────────────────────────────────────────────────────────────────────────────────────────────────────────────│
+│  • keys 0/14 ok · 14 missing · store: D:\tools\temp\TestKeysScreenGoldenFrame0000000000\001\config\keys.yaml     │
+│                                                                                                                  │
+│    name                          status      last validated expiry           source                              │
+│  ▸ WPScan                        [missing]   never                           missing                             │
+│    ProjectDiscovery Cloud (PDCP) [missing]   never                           missing                             │
+│    Shodan                        [missing]   never                           missing                             │
+│    Censys (legacy pair)          [missing]   never                           missing                             │
+│    Censys (PAT)                  [missing]   never                           missing                             │
+│    GitHub                        [missing]   never                           missing                             │
+│    GitLab                        [missing]   never                           missing                             │
+│    FOFA                          [missing]   never                           missing                             │
+│    ZoomEye                       [missing]   never                           missing                             │
+│    Hunter                        [missing]   never                           missing                             │
+│    Netlas                        [missing]   never                           missing                             │
+│    Quake (360)                   [missing]   never                           missing                             │
+│    CriminalIP                    [missing]   never                           missing                             │
+│    Cloud providers (family)      [missing]   never                           missing                             │
+│                                                                                                                  │
+│  • selected: WPScan [missing]                                                                                    │
+│  • unlocks: Vuln data for detected WP core/plugins/themes (CVE, severity, fixed version); vp,vt                  │
+│                                                                                                                  │
+│  enumeration                                                                                                     │
+│                                                                                                                  │
+│  • guided add: enter opens the no-echo paste field, then Test & save runs a live test signal before              │
+│  storing                                                                                                         │
+│                                                                                                                  │
+│  ↑↓ move · enter add/edit key · t test this row · x remove · R rotate · i import · esc close                     │
+│──────────────────────────────────────────────────────────────────────────────────────────────────────────────────│
+│ [ Add / edit key ]  [ Test row (t) ]  [ Remove (x) ]  [ Rotate (R) ]  [ Import (i) ]               [ Close esc ] │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯

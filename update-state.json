@@ -1,0 +1,26 @@
+{
+  "version": 1,
+  "updated_at": "2026-11-23T13:18:01Z",
+  "tool_version": "shikari 0.1.0-phase0",
+  "binary_sha256": "94281bb3fa462359f308fb12a4df6b6938d08f28ba37604e9a3025d63ecedf03",
+  "exe_sha256": "39fb73c0a633d9ecb958297c40b167e6ae1572a10692b352b0c38091e784a2e2",
+  "files": {
+    "core/hunters/brains.json": "64683274b5b35de1a38ec8f09d811e41e2836843c8c5c4b1d17cf5bbb447ad86",
+    "hunters/brains.json": "64683274b5b35de1a38ec8f09d811e41e2836843c8c5c4b1d17cf5bbb447ad86",
+    "payloads/registry.yaml": "d9d30c75b8dc77621e4bd402fefeded56e6ef621a0e3db9fd5b70a3753dc4134",
+    "tools/catalog.json": "a0484002de18d0d1cad3efdd51e1b256d862d82a46307176692f466ccf373f5c",
+    "tools/flow.json": "0794e3a62f9ce3ff931f71fa9ed4885c26924c51dd6da5052010c06888656e4a",
+    "tools/pipelines.json": "6166d50d355a5fd40379c0aca39f18f76d1a09f0ec3a9b9356b62c18660ebe02"
+  },
+  "payload_generators": 32,
+  "payload_total": 13322,
+  "tools_total": 253,
+  "tools_installed": 244,
+  "tools_missing": 9,
+  "truth": "121/121",
+  "twin_confirmed": 44,
+  "twin_candidates": 70,
+  "twin_rejected": 0,
+  "twin_endpoints": 30,
+  "remote_source": "none — no git remote, no update server configured (local state only)"
+}
