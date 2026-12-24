@@ -358,11 +358,20 @@ func RecordInstall(res *InstallResult, entry *Tool) error {
 		m = &Manifest{Version: ManifestVersion}
 	}
 	_, ver := Verify(entry.Binary)
+	// fix1628: record the route that actually installed the
+	// tool (a core tool's pinned prebuilt asset is not a
+	// `go install`), with its note; repair reinstalls by name,
+	// so it re-enters the same prebuilt-first route.
+	method := entry.Method
+	if res.Method != "" {
+		method = res.Method
+	}
 	e := ManifestEntry{
 		Name:        entry.Name,
-		Method:      entry.Method,
+		Method:      method,
 		Binary:      entry.Binary,
 		Package:     entry.Package,
+		Note:        res.Note,
 		Version:     ver,
 		Path:        res.Path,
 		Persistent:  isPersistentPath(res.Path),

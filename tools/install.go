@@ -537,7 +537,17 @@ func InstallContext(ctx context.Context, name string) (*InstallResult, error) {
 	var res *InstallResult
 	switch entry.Method {
 	case "go":
-		res, err = installGo(ctx, entry)
+		// fix1628: the six core tools install prebuilt-first
+		// (pinned upstream release asset, SHA-256 verified, no
+		// Go toolchain needed); `go install` is only the
+		// fallback when Go is actually present. See
+		// core_prebuilt.go. Every other go-method tool keeps
+		// the plain go-install route.
+		if IsCorePrebuiltTool(entry.Name) {
+			res, err = installCoreTool(ctx, entry)
+		} else {
+			res, err = installGo(ctx, entry)
+		}
 	case "github-release":
 		res, err = installGithubRelease(ctx, entry)
 	case "apt":

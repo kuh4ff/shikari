@@ -84,6 +84,14 @@ func sessionReportSectionsMD(runDir, target string) string {
 		}
 		note = fmt.Sprintf("- Report sections note: bundle model load failed (%v); sections below are rendered from run-dir records directly and counts may be partial — the bundle generation error, if any, is in reports/bundle-error.txt.\n\n", err)
 	}
+	return sessionReportSectionsMDFromModel(m, note)
+}
+
+// sessionReportSectionsMDFromModel renders the five sections
+// from an already-loaded snapshot model -- cmdReport loads
+// the model ONCE and coverage, session sections and bundle
+// all render from it (ek snapshot, counts kabhi alag nahi).
+func sessionReportSectionsMDFromModel(m *bundleModel, note string) string {
 	health := ""
 	if banner := m.Health.banner(); banner != "" {
 		health = "## TARGET UNREACHABLE -- HEALTH VERDICT\n\n" + banner + "\n\n- " + m.Health.headline() + "\n\n"

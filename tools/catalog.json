@@ -114,6 +114,7 @@
    "source": "https://github.com/projectdiscovery/subfinder",
    "platforms": [
     "linux/amd64",
+    "linux/arm64",
     "windows/amd64",
     "darwin/arm64"
    ],
@@ -436,6 +437,7 @@
    "source": "https://github.com/projectdiscovery/httpx",
    "platforms": [
     "linux/amd64",
+    "linux/arm64",
     "windows/amd64",
     "darwin/arm64"
    ],
@@ -450,6 +452,7 @@
    "source": "https://github.com/projectdiscovery/katana",
    "platforms": [
     "linux/amd64",
+    "linux/arm64",
     "windows/amd64",
     "darwin/arm64"
    ],
@@ -604,6 +607,7 @@
    "source": "https://github.com/projectdiscovery/nuclei",
    "platforms": [
     "linux/amd64",
+    "linux/arm64",
     "windows/amd64",
     "darwin/arm64"
    ],
@@ -618,6 +622,7 @@
    "source": "https://github.com/ffuf/ffuf",
    "platforms": [
     "linux/amd64",
+    "linux/arm64",
     "windows/amd64",
     "darwin/arm64"
    ],
@@ -984,6 +989,7 @@
    "source": "https://github.com/projectdiscovery/interactsh",
    "platforms": [
     "linux/amd64",
+    "linux/arm64",
     "windows/amd64",
     "darwin/arm64"
    ],

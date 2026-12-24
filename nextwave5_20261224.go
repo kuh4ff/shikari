@@ -169,15 +169,11 @@ func secretProofMD(m *bundleModel) string {
 func validationChainsMD(m *bundleModel) string {
 	var b strings.Builder
 	b.WriteString("## Validation and chains (conservative hisaab)\n\n")
-	hard, info := 0, 0
-	for _, r := range m.Rejected {
-		if strings.Contains(strings.ToLower(r.Severity+" "+r.Title), "info") {
-			info++
-		} else {
-			hard++
-		}
-	}
-	fmt.Fprintf(&b, "- candidate partitions distinct: confirmed=%d unconfirmed=%d rejected=%d (info-advisory~%d, hard~%d) needs-review=%d. Info downgrade ka matlab exploitable nahi; needs-review matlab saboot adhoora, clean bhi nahi.\n",
+	// Ek split source: rejectedSplit (origin-based), yahi
+	// coverage/counts/report.md bolte hain. Pehle yaha apna
+	// severity/title approx tha -- teesra hisaab.
+	hard, info := rejectedSplit(m.Rejected)
+	fmt.Fprintf(&b, "- candidate partitions distinct: confirmed=%d unconfirmed=%d rejected=%d (info-advisory %d, hard %d) needs-review=%d. Info downgrade ka matlab exploitable nahi; needs-review matlab saboot adhoora, clean bhi nahi.\n",
 		len(m.Findings), len(m.Candidates), len(m.Rejected), info, hard, len(m.NeedsReview))
 	tiers := map[string]int{}
 	for _, rows := range [][]bundleFinding{m.Candidates, m.Rejected, m.NeedsReview} {

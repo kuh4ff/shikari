@@ -463,6 +463,13 @@ Commands:
             resolution checks the bundled dir FIRST, so a tool
             installed there works from a fresh directory with
             no PATH setup
+  payloads  fetch [--yes] | status
+            payload wordlists (PayloadsAllTheThings subset, MIT):
+            not bundled - fetch downloads the pinned-commit
+            subset from upstream GitHub, SHA-256 verified, only
+            with explicit --yes consent; status shows cache
+            state. Without it payload mode is named-degraded
+            and built-in magic payloads still run
   keys      list [--show-sources] | test <identity>|--all |
             add <identity> | remove <identity> |
             rotate <identity> | fix-perms | import <identity>|--all
@@ -1204,6 +1211,19 @@ purge-labelled
         candidates table; only the false "confirmed" rows go.
         One-shot cleanup for the Wave 6 H16 withdrawal.
 `,
+	"payloads": `Usage: shikari payloads fetch [--yes] | shikari payloads status
+
+Payload wordlists are not bundled with SHIKARI. fetch downloads
+the registry-mapped PayloadsAllTheThings subset (MIT) from
+upstream GitHub at a pinned commit into the per-user cache,
+archive + per-file SHA-256 verified, only mapped files kept.
+Explicit consent only: without --yes it prints what would
+happen and downloads nothing. status reports whether the
+cached subset is ready. Without the fetch, payload mode is
+named-degraded; built-in magic payloads still run.
+  fetch --yes   consent to the one-time upstream download
+  status        show cache state (fetched or not, and where)
+`,
 	"tools": `Usage: shikari tools list [--category X] [--installed|--missing]
        shikari tools install <name|category:<cat>|all> [--yes]
        shikari tools verify [--name X]
@@ -1220,7 +1240,12 @@ the binary; SHIKARI_TOOLS_CATALOG overrides the path).
   install  install one tool, one category, or everything.
            ` + "`all`" + ` asks for confirmation unless --yes.
            Never installs a tool with no catalog entry.
-           go: go install with GOBIN=bundled dir.
+           go: go install with GOBIN=bundled dir. Core six
+           (subfinder, httpx, katana, nuclei, ffuf,
+           interactsh-client) install prebuilt-first: pinned
+           upstream GitHub release asset, SHA-256 verified,
+           no Go toolchain needed; go install is only the
+           fallback when Go is present.
            github-release: latest release asset matching the
            catalog pattern, SHA-256 verified when the release
            publishes a checksums file. apt: PERSISTENT
@@ -1528,14 +1553,15 @@ func isHelpFlag(s string) bool { return s == "--help" || s == "-h" }
 // auth --jwt are flag-shaped verbs of their groups, so they are
 // listed too (`ai --plan --help` must not run the plan).
 var nestedSubcommands = map[string][]string{
-	"auth":  {"add", "list", "test", "remove", "import", "identify", "--jwt"},
-	"tools": {"list", "install", "verify", "status", "repair", "dir", "pipelines", "contracts"},
-	"keys":  {"list", "test", "add", "remove", "rotate", "fix-perms", "import"},
-	"env":   {"list", "setup"},
-	"db":    {"status", "import", "purge-labelled"},
-	"twin":  {"setup", "serve"},
-	"ai":    {"status", "correlate", "--plan", "--off"},
-	"ca":    {"status", "install", "remove"},
+	"auth":     {"add", "list", "test", "remove", "import", "identify", "--jwt"},
+	"tools":    {"list", "install", "verify", "status", "repair", "dir", "pipelines", "contracts"},
+	"keys":     {"list", "test", "add", "remove", "rotate", "fix-perms", "import"},
+	"env":      {"list", "setup"},
+	"db":       {"status", "import", "purge-labelled"},
+	"twin":     {"setup", "serve"},
+	"ai":       {"status", "correlate", "--plan", "--off"},
+	"ca":       {"status", "install", "remove"},
+	"payloads": {"fetch", "status"},
 }
 
 // nestedValueFlags lists, per group command, the flags that consume
@@ -1560,14 +1586,15 @@ var nestedValueFlags = map[string][]string{
 // <class>, tools install <name>, db import <dir>) a trailing "help"
 // stays a value.
 var nestedNoPositionalHelp = map[string][]string{
-	"auth":  {"list", "test", "identify"},
-	"tools": {"list", "verify", "status", "repair", "dir"},
-	"keys":  {"list", "fix-perms"},
-	"env":   {"list"},
-	"db":    {"status", "purge-labelled"},
-	"twin":  {"setup", "serve"},
-	"ai":    {"status"},
-	"ca":    {"status", "install", "remove"},
+	"auth":     {"list", "test", "identify"},
+	"tools":    {"list", "verify", "status", "repair", "dir"},
+	"keys":     {"list", "fix-perms"},
+	"env":      {"list"},
+	"db":       {"status", "purge-labelled"},
+	"twin":     {"setup", "serve"},
+	"ai":       {"status"},
+	"ca":       {"status", "install", "remove"},
+	"payloads": {"fetch", "status"},
 }
 
 func nestedListHas(list []string, s string) bool {
@@ -9708,6 +9735,21 @@ func cmdReport(args []string) error {
 	// report prints them. No matrix file â†’ keep discover-time
 	// coverage unchanged.
 	refreshCoverage(inv, runDir)
+	// Ek snapshot (0.162.9): report-owned hunters record FIRST,
+	// then the bundle model loads ONCE. Coverage line, session
+	// sections (md+html) and the Downloads bundle all render
+	// from that one model. Before, cmdReport loaded the model
+	// four times and journal records landing between loads
+	// (H30/H41 ran rows) made report-cmd registry ran 76/
+	// skipped 41 while the bundle said ran 78/skipped 39 --
+	// user ko do hisaab. H30/H41 recording before the snapshot
+	// is truthful: this command is writing the remediation /
+	// disclosure report right now.
+	if cerr := core.StartCapture(runDir); cerr == nil {
+		core.RecordHunterRan("H30", "report", "report command ran inline in pipeline: remediation report written")
+		core.RecordHunterRan("H41", "report", "report command ran inline in pipeline: CRA/disclosure report written")
+		core.StopCapture()
+	}
 	// Integration: ONE coverage line. The console/md/html line is
 	// the bundle model's coverage (candidate universe distinct +
 	// partitions + journal + registry + surface/chains), built by
@@ -9718,8 +9760,26 @@ func cmdReport(args []string) error {
 	nonStatic, _, _ := inv.EndpointCounts()
 	coverage := fmt.Sprintf("endpoints found: %d | candidates: %d distinct (%d rows) | confirmed: %s (%d rows) | needs-review: %d | dedup: module+URL+param; patterns: module+CWE+normalised-title+host (bundle model unavailable)",
 		nonStatic, len(cands), rawCands, reportHeadline, rawFindings, needsReviewCount)
-	if bm, berr := loadBundleModel(bundleOptions{RunDir: runDir, Target: inv.Target}); berr == nil {
-		coverage = bm.Coverage
+	var snapshot *bundleModel
+	{
+		enabled, _ := aiConfigState()
+		aiModel := strings.TrimSpace(os.Getenv("SHIKARI_AI_MODEL"))
+		if aiModel == "" && enabled {
+			aiModel = strings.TrimSpace(os.Getenv("SHIKARI_AI_PROVIDER"))
+		}
+		if bm, berr := loadBundleModel(bundleOptions{RunDir: runDir, Target: inv.Target, Phase: "report", AIEnabled: enabled, AIModel: aiModel}); berr == nil {
+			snapshot = bm
+			coverage = bm.Coverage
+		}
+	}
+	// Session sections rendered once from the snapshot (md and
+	// html share the exact text); nil snapshot falls back to
+	// the named-failure loader, never silent absence.
+	sectionsMD := ""
+	if snapshot != nil {
+		sectionsMD = sessionReportSectionsMDFromModel(snapshot, "")
+	} else {
+		sectionsMD = sessionReportSectionsMD(runDir, inv.Target)
 	}
 	_ = rawCands
 	_ = rawFindings
@@ -9777,7 +9837,7 @@ func cmdReport(args []string) error {
 			// in the session report too, same renderer as
 			// the bundle -- bundle failure can no longer
 			// make them gayab everywhere.
-			b.WriteString("\n" + sessionReportSectionsMD(runDir, inv.Target))
+			b.WriteString("\n" + sectionsMD)
 			if err := assertReportSections("reports/report.md", b.String()); err != nil {
 				return err
 			}
@@ -9809,7 +9869,7 @@ func cmdReport(args []string) error {
 					reportHTMLEscape(fd.ID), reportHTMLEscape(fd.Title), reportHTMLEscape(fd.Module), reportHTMLEscape(fd.OWASP), reportHTMLEscape(fd.CWE),
 					reportHTMLEscape(core.Redact(fd.URL)), reportHTMLEscape(fd.Severity), reportHTMLEscape(fd.Confidence), reportHTMLEscape(fd.ID), reportHTMLEscape(core.Redact(cleanProofForReport(fd.Proof))))
 			}
-			b.WriteString(mdHTML(sessionReportSectionsMD(runDir, inv.Target)))
+			b.WriteString(mdHTML(sectionsMD))
 			b.WriteString("</body></html>\n")
 			if err := assertReportSections("reports/report.html", b.String()); err != nil {
 				return err
@@ -9859,14 +9919,11 @@ func cmdReport(args []string) error {
 	reportDetail := fmt.Sprintf("%s, %d needs-review", reportHeadline, needsReviewCount)
 	emitCkpt("done", reportDetail)
 	events.Emit(events.Phase("report", "", "done", reportDetail))
-	if bm, berr := loadBundleModel(bundleOptions{RunDir: runDir, Target: inv.Target, Phase: "report"}); berr == nil {
-		coverage = bm.Coverage
-	}
-	if cerr := core.StartCapture(runDir); cerr == nil {
-		core.RecordHunterRan("H30", "report", "report command ran inline in pipeline: remediation report written")
-		core.RecordHunterRan("H41", "report", "report command ran inline in pipeline: CRA/disclosure report written")
-		core.StopCapture()
-	}
+	// No second load here: coverage is the snapshot's line,
+	// the same one session report + bundle carry. Journal
+	// records written above (coverage ledger, checkpoints)
+	// belong to the NEXT report's snapshot, never half of
+	// this one.
 	fmt.Printf("report done: %s, %d needs-review, coverage: %s\n", reportHeadline, needsReviewCount, coverage)
 	// Lane B: report-phase bundle is FINAL (freshness-asserted,
 	// supersedes and removes the hunt-end interim bundle).
@@ -9875,7 +9932,7 @@ func cmdReport(args []string) error {
 	// reports/bundle-error.txt wajah) and stamped into the
 	// manifest -- a failed bundle is named on disk, never
 	// lost in TUI stdout while the screen says ready.
-	bundleDir, bundleErr := maybeGenerateReportBundle(args, runDir, inv.Target, "report")
+	bundleDir, bundleErr := maybeGenerateReportBundleSnapshot(args, runDir, inv.Target, "report", snapshot)
 	stampManifestReportEnd(runDir, bundleDir, bundleErr)
 	if bundleErr != nil {
 		emitCkpt("failed", "report bundle: "+bundleErr.Error())

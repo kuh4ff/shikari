@@ -44,6 +44,14 @@ type bundleOptions struct {
 	// that predates the validate/report done checkpoint is
 	// refused as stale in generateReportBundle.
 	Phase string
+	// Snapshot is the ONE bundle model for a report command:
+	// coverage line, session sections and the Downloads bundle
+	// all render from it, so journal records written during
+	// report generation (H30/H41 ran rows, checkpoints) can
+	// never make two outputs disagree on registry counts
+	// (0.162.8 fresh test: report-cmd ran 76/skipped 41 vs
+	// bundle ran 78/skipped 39, journal grew between loads).
+	Snapshot *bundleModel
 }
 
 type bundleFinding struct {
@@ -68,6 +76,15 @@ type bundleFinding struct {
 	Rung             string   `json:"rung,omitempty"`
 	StrategyTool     string   `json:"strategy_tool,omitempty"`
 	StrategyVariants []string `json:"strategy_variants,omitempty"`
+	// InfoDemoted marks the info-advisory bucket by ORIGIN:
+	// an Info candidate validate verdicted rejected, moved
+	// here from candidates by journal reconciliation and
+	// deliberately absent from rejected.json. A rejected.json
+	// row is hard even when its reason starts "info-advisory:"
+	// (a non-Info candidate whose reconfirm gate demoted it
+	// with that wording -- validate counts it hard, so the
+	// report must too; 0.162.8 fresh test split 3+46 vs 1+48).
+	InfoDemoted bool `json:"-"`
 }
 
 type hunterScore struct {
@@ -159,12 +176,18 @@ func (m *bundleModel) approvals() runApprovals {
 
 // rejectedSplit splits the rejected partition into hard
 // rejections (rejected.json rows) and info-advisory demotions
-// (validate verdict rejected, deliberately absent from
-// rejected.json -- main.go info-advisory branch). Lane H1 P4:
-// one partition, both buckets named, hard+info == total.
+// (Info candidates validate verdicted rejected, deliberately
+// absent from rejected.json -- main.go info-advisory branch).
+// Lane H1 P4: one partition, both buckets named,
+// hard+info == total. Classification is by ORIGIN
+// (InfoDemoted), never by reason wording: a non-Info row in
+// rejected.json whose reconfirm reason starts
+// "info-advisory:" is hard in validate's own count, and the
+// report reclassifying it by prefix made the two disagree
+// (0.162.8: validate 3 hard + 46 info, report 1 + 48).
 func rejectedSplit(rows []bundleFinding) (hard, info int) {
 	for _, r := range rows {
-		if strings.HasPrefix(r.Reason, "info-advisory:") {
+		if r.InfoDemoted {
 			info++
 		} else {
 			hard++
@@ -808,6 +831,12 @@ func reconcileVerdictPartitions(m *bundleModel) {
 			if c.Reason == "" {
 				c.Reason = reason[c.ID]
 			}
+			// Origin marking for rejectedSplit: only an Info
+			// candidate moved here by journal verdict is the
+			// info-advisory demoted bucket (validate's count).
+			// A non-Info row absent from rejected.json stays
+			// hard -- wording never reclassifies.
+			c.InfoDemoted = c.Severity == "Info"
 			m.Rejected = append(m.Rejected, c)
 			rejectedIDs[c.ID] = true
 		case verdict[c.ID] == "needs-review" && !needsIDs[c.ID]:
@@ -1081,9 +1110,17 @@ func aiNarrative(runDir string, m *bundleModel, opts bundleOptions) (string, str
 
 // generateReportBundle writes the bundle and returns its dir.
 func generateReportBundle(opts bundleOptions) (string, error) {
-	m, err := loadBundleModel(opts)
-	if err != nil {
-		return "", err
+	// One snapshot: when the report command already loaded
+	// the model for its coverage line + session sections,
+	// the bundle renders from that same model -- never a
+	// second load after journal records landed mid-report.
+	m := opts.Snapshot
+	if m == nil {
+		var err error
+		m, err = loadBundleModel(opts)
+		if err != nil {
+			return "", err
+		}
 	}
 	// Lane B: stale final is impossible -- assert, not a warning.
 	if err := assertBundleFreshness(m.Freshness, m.GeneratedAt); err != nil {
@@ -2198,6 +2235,14 @@ func renderBundleHTML(m *bundleModel) ([]byte, error) {
 // into the user's Downloads.
 // phase is "hunt" (INTERIM) or "report" (FINAL) -- Lane B.
 func maybeGenerateReportBundle(args []string, runDir, target, phase string) (string, error) {
+	return maybeGenerateReportBundleSnapshot(args, runDir, target, phase, nil)
+}
+
+// maybeGenerateReportBundleSnapshot is maybeGenerateReportBundle
+// rendering from a pre-loaded snapshot model (cmdReport's one
+// load) instead of loading again after report-time journal
+// writes changed the counts.
+func maybeGenerateReportBundleSnapshot(args []string, runDir, target, phase string, snapshot *bundleModel) (string, error) {
 	if hasFlag(args, "--no-report-bundle") || os.Getenv("SHIKARI_REPORT_BUNDLE") == "0" {
 		fmt.Println("report bundle: skipped (--no-report-bundle / SHIKARI_REPORT_BUNDLE=0)")
 		return "", nil
@@ -2220,7 +2265,7 @@ func maybeGenerateReportBundle(args []string, runDir, target, phase string) (str
 		outRoot = bundleOutRootFor(args, runDir)
 	}
 	dir, err := generateReportBundle(bundleOptions{
-		RunDir: runDir, OutRoot: outRoot, Phase: phase,
+		RunDir: runDir, OutRoot: outRoot, Phase: phase, Snapshot: snapshot,
 		Target: target, AIEnabled: enabled, AIModel: model,
 		NoBook:     hasFlag(args, "--no-session-book") || os.Getenv("SHIKARI_SESSION_BOOK") == "0",
 		SingleFile: hasFlag(args, "--book-single-file") || hasFlag(args, "--single-file-book"),
