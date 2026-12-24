@@ -380,12 +380,33 @@ func (w *Worklist) Seed(signals ...Signal) {
 	}
 }
 
+// globalSignalKind reports whether a kind is a hunt-global
+// fact rather than a per-target fact: OAST readiness, own
+// session existence and API-key presence do not belong to
+// the host/URL they were seeded on. RequireKinds checks for
+// these kinds must not compare target strings -- a bxss job
+// triggered on https://api.example.test/comment was forever
+// blocked signal-absent:oast.ready because oast.ready was
+// seeded on the root host (chain lane audit, 25 Dec 2026).
+func globalSignalKind(kind string) bool {
+	return kind == "oast.ready" || kind == "session.own" ||
+		strings.HasPrefix(kind, "key:")
+}
+
 // noteKind records one signal kind as seen for its target.
+// Global kinds are also recorded under the empty target so
+// missingRequireKind can find them for any job target.
 func (w *Worklist) noteKind(s Signal) {
 	if w.seenKinds[s.Target] == nil {
 		w.seenKinds[s.Target] = make(map[string]bool)
 	}
 	w.seenKinds[s.Target][s.Kind] = true
+	if globalSignalKind(s.Kind) {
+		if w.seenKinds[""] == nil {
+			w.seenKinds[""] = make(map[string]bool)
+		}
+		w.seenKinds[""][s.Kind] = true
+	}
 }
 
 // Records returns every terminal record so far, in order.
@@ -629,11 +650,17 @@ func (w *Worklist) enqueueFrom(s Signal, parentJobID string) {
 
 // missingRequireKind returns the first RequireKinds entry not
 // yet seen for the target, or "" when all are present.
+// Hunt-global kinds (oast.ready / session.own / key:*) count
+// from any target they were seeded on.
 func (w *Worklist) missingRequireKind(v Variant, target string) string {
 	for _, kind := range v.RequireKinds {
-		if !w.seenKinds[target][kind] {
-			return kind
+		if w.seenKinds[target][kind] {
+			continue
 		}
+		if globalSignalKind(kind) && w.seenKinds[""][kind] {
+			continue
+		}
+		return kind
 	}
 	return ""
 }

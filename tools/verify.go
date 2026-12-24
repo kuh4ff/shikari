@@ -90,10 +90,15 @@ func runVersionProbe(path string) (string, bool, bool) {
 // then exit 255, and the old 0/1-only rule rejected them as "not
 // installed" even though they run fine extracted (dnswalk,
 // gobuster — plan/71 migration). Exit 2 counts ONLY when the
-// output is a real usage screen (contains "usage:" and at
-// least 3 non-empty lines): searchsploit has no --version flag
-// and exits 2 on both --version and --help while printing its
-// full help, so it is a working tool; but enum4linux-ng also exits
+// output is a real usage screen (contains "usage:" or the Go
+// flag package's "usage of <path>:", and at least 3 non-empty
+// lines): searchsploit has no --version flag and exits 2 on
+// both --version and --help while printing its full help, so
+// it is a working tool; unew (prebuilt v1.0.0) likewise exits
+// 2 on both flags printing only "Usage of <path>:" plus its
+// flag list — the old "usage:"-only check rejected that
+// screen and the install failed verification. But
+// enum4linux-ng also exits
 // 2 — on a one-line `cd: can't cd to /usr/share/enum4linux-ng/`
 // error, a hardcoded system path, and that must stay rejected.
 // A loader failure (missing .so, exit 127) and other codes
@@ -151,10 +156,15 @@ func runVersionProbeArgsTimeout(path string, timeout time.Duration, argSets [][]
 // isUsageScreen reports whether probe output is a real usage /
 // help screen rather than a one-line error. Used to tell a
 // working tool that exits 2 on --help (searchsploit: full help
-// screen) from a broken one that exits 2 on a shell error
+// screen; unew and every Go flag-package binary: "Usage of
+// <path>:" + flag list, no "usage:" substring) from a broken
+// one that exits 2 on a shell error
 // (enum4linux-ng: `cd: can't cd to /usr/share/enum4linux-ng/`).
+// The >=3 non-empty lines rule stays: a lone "Usage of x:"
+// line with no flag list is not a screen.
 func isUsageScreen(text string) bool {
-	if !strings.Contains(strings.ToLower(text), "usage:") {
+	lower := strings.ToLower(text)
+	if !strings.Contains(lower, "usage:") && !strings.Contains(lower, "usage of ") {
 		return false
 	}
 	lines := 0
@@ -262,9 +272,11 @@ func VerifyTool(name string) VerifyResult {
 	}
 	res.Path, res.Source = path, source
 	if entry != nil && entry.Probe == "stdin" {
-		// Stdin filter (kxss): healthy = silent exit 0 on EOF.
-		// --version/--help print nothing by design; counting
-		// that broken pruned its manifest entry every status.
+		// Stdin filter (kxss, unew): healthy = silent exit 0
+		// on EOF. kxss --version/--help print nothing by
+		// design; unew's only flag output is an exit-2 Go
+		// usage screen. Counting either broken pruned its
+		// manifest entry every status / failed its install.
 		if runStdinProbe(path) {
 			res.OK, res.Version = true, "(stdin filter; no --version, exits cleanly on EOF)"
 			return res
@@ -288,6 +300,16 @@ func VerifyTool(name string) VerifyResult {
 		} else {
 			res.Error = fmt.Sprintf("binary at %s produced no --version/--help output (exit code not 0/1/255, or 2 without a usage screen, with output) — reinstall with: shikari tools install %s", path, name)
 		}
+		return res
+	}
+	// Lane FLOW-ARGV: a binary that answers --help can still be
+	// unable to run its seeded argv (old gitleaks without the
+	// git/dir/stdin verbs; webanalyze without technologies.json).
+	// Capability-probe those two so "installed" never counts a
+	// binary every flow would die on; Install then falls through
+	// to the real (pinned/provisioning) install route.
+	if why := capabilityError(name, path); why != "" {
+		res.Error = why
 		return res
 	}
 	res.OK, res.Version = true, ver

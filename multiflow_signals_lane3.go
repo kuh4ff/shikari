@@ -588,9 +588,15 @@ func multiflowParseLane3Output(job multiflow.Job, out []byte, s *core.Scope, kno
 		if u, err := url.Parse(rawURL); err == nil {
 			urlHost = strings.ToLower(u.Hostname())
 		}
+		// httpx puts the resolved IP in host and the name in
+		// url/input: an IP host must not shadow the hostname,
+		// or every tech:/candidate signal below dies on the
+		// scope check (chain lane audit, 25 Dec 2026).
 		effHost := host
-		if effHost == "" {
-			effHost = urlHost
+		if effHost == "" || isIPLiteral(effHost) {
+			if urlHost != "" {
+				effHost = urlHost
+			}
 		}
 
 		// dnsx shape: host + a[]/cname[] + status_code.

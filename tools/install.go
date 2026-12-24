@@ -519,32 +519,38 @@ func InstallContext(ctx context.Context, name string) (*InstallResult, error) {
 		}
 		return nil, fmt.Errorf("install %q: %s", entry.Name, entry.PlatformReason(runtime.GOOS))
 	}
-	// Idempotent: already there and runs → nothing to do —
-	// EXCEPT when it resolves from a system path outside the
-	// home dir. A system install is wiped by the next VM
-	// replacement, so it is not "installed" in the persistent
-	// sense: fall through and (re)install into the persistent
-	// layout instead (for apt: download + extract into
-	// apt-root with a bin/ launcher; for other methods: the
-	// installer already targets the bundled dir). After that
-	// Resolve finds the persistent copy first and this check
-	// short-circuits again.
-	if p, _, ok := Resolve(entry.Binary); ok {
-		if good, _ := Verify(entry.Binary); good && isPersistentPath(p) {
-			return &InstallResult{Name: entry.Name, Method: entry.Method, Path: p, Status: "already installed"}, nil
+	// Idempotent: already there and RUNS → installed, wherever it
+	// lives. A working system binary (/usr/bin/curl, git, dig on a
+	// fresh Ubuntu) counts as installed (audit 24 Dec 2026): the
+	// old persistent-path-only rule re-downloaded the full apt
+	// closure for tools that already worked, and reported
+	// install-failed when that download failed. Persistence is
+	// still tracked honestly: the note names a non-persistent
+	// system copy, the manifest records Persistent=false, and
+	// repair reinstalls into the persistent layout if the system
+	// copy disappears. A resolving binary that FAILS Verify still
+	// falls through to a real install.
+	if p, src, ok := Resolve(entry.Binary); ok {
+		if good, _ := Verify(entry.Binary); good {
+			note := ""
+			if !isPersistentPath(p) {
+				note = "working system binary at " + p + " (via " + src + ") counted as installed; not in SHIKARI's persistent layout — if it disappears, `shikari tools repair` reinstalls it there"
+			}
+			return &InstallResult{Name: entry.Name, Method: entry.Method, Path: p, Status: "already installed", Note: note}, nil
 		}
 	}
 	var res *InstallResult
 	switch entry.Method {
 	case "go":
-		// fix1628: the six core tools install prebuilt-first
-		// (pinned upstream release asset, SHA-256 verified, no
-		// Go toolchain needed); `go install` is only the
-		// fallback when Go is actually present. See
-		// core_prebuilt.go. Every other go-method tool keeps
-		// the plain go-install route.
-		if IsCorePrebuiltTool(entry.Name) {
-			res, err = installCoreTool(ctx, entry)
+		// fix1628, generalized: every go-method tool with a
+		// pinned prebuilt asset (63 distinct: core six + 47
+		// upstream linux/amd64 pins + 10 gohost pins) installs prebuilt-first (pinned
+		// upstream release asset, SHA-256 verified, no Go
+		// toolchain needed); `go install` is only the fallback
+		// when Go is present. See core_prebuilt.go. Go-method
+		// tools without a pin keep the plain go-install route.
+		if IsPrebuiltTool(entry.Name) {
+			res, err = installPrebuiltTool(ctx, entry)
 		} else {
 			res, err = installGo(ctx, entry)
 		}
@@ -654,13 +660,15 @@ func installGo(ctx context.Context, entry *Tool) (*InstallResult, error) {
 	if !ok {
 		return nil, fmt.Errorf("install %s: go install reported success but %q is not resolvable afterwards (looked in %s) — check the catalog package/binary pair", entry.Name, entry.Binary, BundledDir())
 	}
+	// Provision data deps BEFORE Verify: webanalyze verification
+	// capability-checks technologies.json (lane FLOW-ARGV).
+	if err := provisionToolData(ctx, entry, p); err != nil {
+		return nil, err
+	}
 	if good, ver := Verify(entry.Binary); !good {
 		return nil, fmt.Errorf("install %s: installed to %s but verification failed (no --version/--help output)", entry.Name, p)
 	} else {
 		_ = ver
-	}
-	if err := provisionTakeoverData(ctx, entry); err != nil {
-		return nil, err
 	}
 	return &InstallResult{Name: entry.Name, Method: entry.Method, Path: p, Status: "installed"}, nil
 }
@@ -814,9 +822,18 @@ func PickReleaseAsset(pattern string, assets []githubAsset) *githubAsset {
 	return nil
 }
 
-// fetchRelease fetches the latest release of a repo.
+// fetchRelease fetches a repo release: the catalog-pinned tag
+// when pinnedTag is set (the shipped norm), else latest.
 func fetchRelease(ctx context.Context, repo string) (*githubRelease, error) {
-	url := "https://api.github.com/repos/" + repo + "/releases/latest"
+	return fetchReleaseTag(ctx, repo, "")
+}
+
+func fetchReleaseTag(ctx context.Context, repo, pinnedTag string) (*githubRelease, error) {
+	url := releaseAPIURL(repo, pinnedTag)
+	label := repo
+	if strings.TrimSpace(pinnedTag) != "" {
+		label = repo + "@" + strings.TrimSpace(pinnedTag) + " (pinned)"
+	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return nil, err
@@ -832,7 +849,7 @@ func fetchRelease(ctx context.Context, repo string) (*githubRelease, error) {
 	}
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("github release lookup for %s failed: %w", repo, err)
+		return nil, fmt.Errorf("github release lookup for %s failed: %w", label, err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
@@ -841,11 +858,11 @@ func fetchRelease(ctx context.Context, repo string) (*githubRelease, error) {
 		if resp.StatusCode == http.StatusForbidden || resp.StatusCode == http.StatusTooManyRequests {
 			hint = " — likely the unauthenticated GitHub rate limit; add a token with `shikari keys add github` (or set GITHUB_TOKEN) and retry"
 		}
-		return nil, fmt.Errorf("github release lookup for %s: HTTP %d: %s%s", repo, resp.StatusCode, strings.TrimSpace(string(body)), hint)
+		return nil, fmt.Errorf("github release lookup for %s: HTTP %d: %s%s", label, resp.StatusCode, strings.TrimSpace(string(body)), hint)
 	}
 	var rel githubRelease
 	if err := json.NewDecoder(resp.Body).Decode(&rel); err != nil {
-		return nil, fmt.Errorf("github release lookup for %s: bad JSON: %w", repo, err)
+		return nil, fmt.Errorf("github release lookup for %s: bad JSON: %w", label, err)
 	}
 	return &rel, nil
 }
@@ -907,14 +924,20 @@ func parseChecksums(data []byte) map[string]string {
 	out := map[string]string{}
 	for _, line := range strings.Split(string(data), "\n") {
 		fields := strings.Fields(line)
-		if len(fields) < 2 {
+		if len(fields) < 1 {
 			continue
 		}
 		sum := strings.ToLower(fields[0])
 		if len(sum) != 64 {
 			continue
 		}
-		name := strings.TrimPrefix(fields[len(fields)-1], "*")
+		if len(fields) == 1 {
+			// Hash-only sidecar (<asset>.sha256 with no filename):
+			// keyed "" and matched by checksumForAsset.
+			out[""] = sum
+			continue
+		}
+		name := strings.TrimPrefix(strings.TrimPrefix(fields[len(fields)-1], "*"), "./")
 		out[name] = sum
 	}
 	return out
@@ -935,13 +958,14 @@ func sha256File(path string) (string, error) {
 }
 
 // findChecksumsAsset finds the release's checksums file, if one
-// is published (name contains "checksums" and ends .txt, or
-// contains ".sha256").
+// is published. Naming covers goreleaser checksums.txt AND jq's
+// sha256sum.txt / SHA256SUMS / <asset>.sha256 sidecars (audit
+// 24 Dec 2026: jq always installed unverified because
+// sha256sum.txt matched neither old pattern). See
+// isChecksumsAssetName in nongo_fresh.go.
 func findChecksumsAsset(assets []githubAsset) *githubAsset {
 	for i := range assets {
-		n := strings.ToLower(assets[i].Name)
-		if (strings.Contains(n, "checksums") && strings.HasSuffix(n, ".txt")) ||
-			strings.Contains(n, ".sha256") {
+		if isChecksumsAssetName(assets[i].Name) {
 			return &assets[i]
 		}
 	}
@@ -961,16 +985,24 @@ func extractBinary(archivePath, binary, destDir string) (string, error) {
 // may not carry the asset suffix, so dispatch must key off the
 // asset name, never the temp path alone.
 func extractBinaryAs(archivePath, assetName, binary, destDir string) (string, error) {
+	return extractBinaryAsNamed(archivePath, assetName, binary, binary, destDir)
+}
+
+// extractBinaryAsNamed is extractBinaryAs where the binary's
+// name inside the archive (innerBinary, e.g. wafmeow) differs
+// from the catalog binary it must land as (destBinary, e.g.
+// wafme0w). Bare-binary assets ignore innerBinary.
+func extractBinaryAsNamed(archivePath, assetName, innerBinary, destBinary, destDir string) (string, error) {
 	lower := strings.ToLower(assetName)
-	dest := filepath.Join(destDir, binary)
-	if runtime.GOOS == "windows" && !strings.HasSuffix(strings.ToLower(binary), ".exe") {
+	dest := filepath.Join(destDir, destBinary)
+	if runtime.GOOS == "windows" && !strings.HasSuffix(strings.ToLower(destBinary), ".exe") {
 		dest += ".exe"
 	}
 	switch {
 	case strings.HasSuffix(lower, ".zip"):
-		return extractZip(archivePath, binary, destDir)
+		return extractZipAs(archivePath, innerBinary, destBinary, destDir)
 	case strings.HasSuffix(lower, ".tar.gz") || strings.HasSuffix(lower, ".tgz"):
-		return extractTarGz(archivePath, binary, destDir)
+		return extractTarGzAs(archivePath, innerBinary, destBinary, destDir)
 	case strings.HasSuffix(lower, ".gz"):
 		// Single gzipped binary (x8 linux asset shape).
 		f, err := os.Open(archivePath)
@@ -1022,6 +1054,10 @@ func destBinaryPath(destDir, binary string) string {
 }
 
 func extractZip(archivePath, binary, destDir string) (string, error) {
+	return extractZipAs(archivePath, binary, binary, destDir)
+}
+
+func extractZipAs(archivePath, binary, destBinary, destDir string) (string, error) {
 	r, err := zip.OpenReader(archivePath)
 	if err != nil {
 		return "", err
@@ -1043,7 +1079,7 @@ func extractZip(archivePath, binary, destDir string) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		dest := destBinaryPath(destDir, binary)
+		dest := destBinaryPath(destDir, destBinary)
 		if err := os.WriteFile(dest, data, 0o755); err != nil {
 			return "", err
 		}
@@ -1053,6 +1089,10 @@ func extractZip(archivePath, binary, destDir string) (string, error) {
 }
 
 func extractTarGz(archivePath, binary, destDir string) (string, error) {
+	return extractTarGzAs(archivePath, binary, binary, destDir)
+}
+
+func extractTarGzAs(archivePath, binary, destBinary, destDir string) (string, error) {
 	f, err := os.Open(archivePath)
 	if err != nil {
 		return "", err
@@ -1085,7 +1125,7 @@ func extractTarGz(archivePath, binary, destDir string) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		dest := destBinaryPath(destDir, binary)
+		dest := destBinaryPath(destDir, destBinary)
 		if err := os.WriteFile(dest, data, 0o755); err != nil {
 			return "", err
 		}
@@ -1094,8 +1134,9 @@ func extractTarGz(archivePath, binary, destDir string) (string, error) {
 	return "", fmt.Errorf("archive %s contains no binary named %q", filepath.Base(archivePath), binary)
 }
 
-// installGithubRelease downloads the latest release asset that
-// matches the entry's pattern, verifies its SHA-256 against the
+// installGithubRelease downloads the catalog-pinned release
+// asset that matches the entry's pattern (latest only when the
+// entry pins no version), verifies its SHA-256 against the
 // release's checksums file when one is published, extracts the
 // binary into the bundled dir and chmods +x.
 func installGithubRelease(ctx context.Context, entry *Tool) (*InstallResult, error) {
@@ -1104,7 +1145,7 @@ func installGithubRelease(ctx context.Context, entry *Tool) (*InstallResult, err
 	}
 	ctx, cancel := context.WithTimeout(ctx, githubReleaseTimeout)
 	defer cancel()
-	rel, err := fetchRelease(ctx, entry.Repo)
+	rel, err := fetchReleaseTag(ctx, entry.Repo, entry.Version)
 	if err != nil {
 		return nil, fmt.Errorf("install %s: %w", entry.Name, err)
 	}
@@ -1122,7 +1163,12 @@ func installGithubRelease(ctx context.Context, entry *Tool) (*InstallResult, err
 	}
 	defer os.Remove(tmp)
 	note := ""
-	if sums := findChecksumsAsset(rel.Assets); sums != nil {
+	if entry.Version != "" {
+		note = "pinned release " + entry.Version
+	} else {
+		note = "unpinned latest release " + rel.TagName + " (catalog entry pins no version)"
+	}
+	if sums := findChecksumsAssetFor(rel.Assets, asset.Name); sums != nil {
 		sumsPath, err := download(ctx, sums.BrowserDownloadURL)
 		if err != nil {
 			return nil, fmt.Errorf("install %s: checksums download failed: %w", entry.Name, err)
@@ -1132,11 +1178,11 @@ func installGithubRelease(ctx context.Context, entry *Tool) (*InstallResult, err
 		if err != nil {
 			return nil, fmt.Errorf("install %s: cannot read checksums file: %w", entry.Name, err)
 		}
-		want, ok := parseChecksums(data)[asset.Name]
+		want, ok := checksumForAsset(parseChecksums(data), asset.Name)
 		if !ok {
 			// Checksums published but no entry for this asset:
 			// proceed, but say so — the install is unverified.
-			note = "checksums file published but no entry for " + asset.Name + " — installed unverified"
+			note += "; checksums file " + sums.Name + " published but no entry for " + asset.Name + " — installed unverified"
 		} else {
 			got, err := sha256File(tmp)
 			if err != nil {
@@ -1145,13 +1191,17 @@ func installGithubRelease(ctx context.Context, entry *Tool) (*InstallResult, err
 			if got != want {
 				return nil, fmt.Errorf("install %s: SHA-256 mismatch for %s (want %s, got %s) — refusing install", entry.Name, asset.Name, want, got)
 			}
+			note += "; SHA-256 verified against upstream " + sums.Name
 		}
 	} else {
-		note = "no checksums file published for this release — installed unverified"
+		note += "; no checksums file published for this release — installed unverified"
 	}
 	dest, err := extractBinaryAs(tmp, asset.Name, entry.Binary, BundledDir())
 	if err != nil {
 		return nil, fmt.Errorf("install %s: %w", entry.Name, err)
+	}
+	if err := provisionToolData(ctx, entry, dest); err != nil {
+		return nil, err
 	}
 	if good, _ := Verify(entry.Binary); !good {
 		return nil, fmt.Errorf("install %s: installed to %s but verification failed (no --version/--help output)", entry.Name, dest)
@@ -1385,7 +1435,10 @@ func findPython() (argv []string, invoke string, err error) {
 			return argv, strings.Join(c, " "), nil
 		}
 	}
-	return nil, "", fmt.Errorf("python not found on PATH (checked python, py, python3) — install Python 3 from https://www.python.org/downloads/ (tick \"Add python.exe to PATH\"), reopen the terminal, then retry: shikari tools install <name>")
+	if runtime.GOOS == "windows" {
+		return nil, "", fmt.Errorf("python not found on PATH (checked python, py, python3) — install Python 3 from https://www.python.org/downloads/ (tick \"Add python.exe to PATH\"), reopen the terminal, then retry: shikari tools install <name>")
+	}
+	return nil, "", fmt.Errorf("python3 not found on PATH (checked python3, python) — BLOCKED (named prerequisite): pip/git tools launch via python3; install Python 3 with your OS package manager (admin; Debian/Ubuntu: python3 + python3-pip) or a per-user Python from https://www.python.org/downloads/, reopen the terminal, then retry; SHIKARI never runs sudo")
 }
 
 // pythonInvokePrefix is the interpreter command baked into pip
@@ -1527,10 +1580,24 @@ func installPip(ctx context.Context, entry *Tool) (*InstallResult, error) {
 	if err != nil {
 		return nil, fmt.Errorf("install %s: %w", entry.Name, err)
 	}
-	pipArgs := append(append([]string{}, argv[1:]...), "-m", "pip", "install", "--target", target, entry.Package)
-	out, err := runCmd(ctx, "", nil, argv[0], pipArgs...)
+	if strings.HasPrefix(entry.Package, "git+") {
+		// e.g. ghauri: pip shells out to git for a git+https
+		// package — name that prerequisite before pip fails.
+		if _, gerr := requireGit(entry.Name); gerr != nil {
+			return nil, gerr
+		}
+	}
+	// Fresh Debian/Ubuntu: python3 present, pip module absent.
+	// Bootstrap root-free (ensurepip --user / private venv);
+	// never sudo. See ensurePip in nongo_fresh.go.
+	pipArgv, pipNote, err := ensurePip(ctx, argv)
 	if err != nil {
-		return nil, fmt.Errorf("install %s: %w (if pip itself is missing: %s -m ensurepip --upgrade, then retry)", entry.Name, err, strings.Join(argv, " "))
+		return nil, fmt.Errorf("install %s: %w", entry.Name, err)
+	}
+	pipArgs := append(append([]string{}, pipArgv[1:]...), "-m", "pip", "install", "--target", target, entry.Package)
+	out, err := runCmd(ctx, "", nil, pipArgv[0], pipArgs...)
+	if err != nil {
+		return nil, fmt.Errorf("install %s: %w", entry.Name, err)
 	}
 	_ = out
 	// Lane C: elevated pip leaves package subdirs with a
@@ -1551,5 +1618,12 @@ func installPip(ctx context.Context, entry *Tool) (*InstallResult, error) {
 	if good, _ := Verify(entry.Binary); !good {
 		return nil, fmt.Errorf("install %s: installed to %s but verification failed (no --version/--help output)", entry.Name, dest)
 	}
-	return &InstallResult{Name: entry.Name, Method: entry.Method, Path: dest, Status: "installed", Note: aclNote}, nil
+	note := aclNote
+	if pipNote != "" {
+		if note != "" {
+			note += "; "
+		}
+		note += pipNote
+	}
+	return &InstallResult{Name: entry.Name, Method: entry.Method, Path: dest, Status: "installed", Note: note}, nil
 }

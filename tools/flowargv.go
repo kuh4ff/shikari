@@ -85,6 +85,7 @@ type FlowArgvInput struct {
 	PassList   string
 	HashFile   string
 	HashMode   string
+	AppsFile   string // webanalyze technologies.json definitions (resolved beside the binary by the runner)
 
 	// ScopeHosts are the in-scope roots. Required for network
 	// flows (fail-closed); ignored for offline flows.
@@ -320,6 +321,30 @@ func parallelismFlagsFor(tool string) map[string]bool {
 	return m
 }
 
+// parseDelayMs parses a --delay value into milliseconds: bare
+// integer = ms (dalfox), or a Go-duration-shaped suffix ms/s/m
+// (gobuster "400ms", "1s"). Anything else is not ok.
+func parseDelayMs(cur string) (int, bool) {
+	cur = strings.TrimSpace(cur)
+	for _, suf := range []struct {
+		s    string
+		mult float64
+	}{{"ms", 1}, {"s", 1000}, {"m", 60000}} {
+		if strings.HasSuffix(cur, suf.s) {
+			f, err := strconv.ParseFloat(strings.TrimSuffix(cur, suf.s), 64)
+			if err != nil || f < 0 {
+				return 0, false
+			}
+			return int(f * suf.mult), true
+		}
+	}
+	n, err := strconv.Atoi(cur)
+	if err != nil || n < 0 {
+		return 0, false
+	}
+	return n, true
+}
+
 // rewriteRateAndParallelism forces template rate/parallelism/
 // delay values inside the derived budget. It only ever lowers
 // rate and parallelism and only ever raises delay.
@@ -361,9 +386,20 @@ func rewriteRateAndParallelism(tool string, argv []string, b DerivedFlowBudget) 
 					setVal(strconv.FormatFloat(want, 'f', 3, 64))
 				}
 			} else {
+				// dalfox --delay is bare ms; gobuster --delay is a
+				// Go duration ("400ms" template). The old Atoi-only
+				// rewrite turned gobuster's 400ms into bare "200",
+				// which gobuster rejects (parse error, lab 24 Dec
+				// 2026). Parse the duration, keep a slower template
+				// value, and emit each tool's own unit shape.
 				want := (1000 + b.RatePerSec - 1) / b.RatePerSec
-				if n, err := strconv.Atoi(strings.TrimSpace(cur)); err != nil || n < want {
-					setVal(strconv.Itoa(want))
+				curMs, ok := parseDelayMs(cur)
+				if !ok || curMs < want {
+					if tool == "gobuster" {
+						setVal(strconv.Itoa(want) + "ms")
+					} else {
+						setVal(strconv.Itoa(want))
+					}
 				}
 			}
 		}
@@ -871,7 +907,7 @@ func placeholderVars(in FlowArgvInput) map[string]string {
 		"{input_file}": in.InputFile, "{output_file}": in.OutputFile,
 		"{output_base}": in.OutputBase, "{wordlist}": in.Wordlist,
 		"{template}": in.Template, "{query}": in.Query,
-		"{keyword}": in.Keyword,
+		"{keyword}": in.Keyword, "{apps_file}": in.AppsFile,
 	}
 }
 

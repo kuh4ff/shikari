@@ -114,7 +114,7 @@ func RunLaneN4Tool(tool string, inv discovery.Inventory, scope *core.Scope, appr
 		if tool == "graphw00f" {
 			argv = []string{bin, "-d", "-t", target}
 		} else if tool == "graphql-cop" {
-			argv = []string{bin, "-t", target, "--format", "json"}
+			argv = []string{bin, "-t", target, "-o", "json"} // graphql-cop has no --format; -o/--output (lab --help 24 Dec 2026)
 		} else {
 			argv = []string{bin, target, "-o", outFile}
 		}

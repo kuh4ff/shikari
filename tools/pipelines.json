@@ -15,7 +15,8 @@
   "{query}": "lookup query (CVE/CWE/vendor)",
   "{domain}": "bare in-scope domain/hostname, no scheme or path (tools like lbd that reject URLs)",
   "{keyword}": "brute keyword derived from target (first DNS label, batch05 cloud-enum)",
-  "{output_base}": "output file base path; tool appends .json/.xml (theharvester -f)"
+  "{output_base}": "output file base path; tool appends .json/.xml (theharvester -f)",
+  "{apps_file}": "webanalyze technologies.json definitions file, provisioned beside the binary at install (lane FLOW-ARGV)"
  },
  "stdin_kinds": {
   "": "no stdin",
@@ -2864,12 +2865,11 @@
      "phase": "discover",
      "variant": "default",
      "argv": [
-      "-t",
       "{input_file}"
      ],
-     "stdin": "hosts",
-     "flags_verified": false,
-     "verification": "unverified: upstream existence unverified, manual superseded; -q removed, never auto-run"
+     "stdin": "urls",
+     "flags_verified": true,
+     "verification": "unew v1.0.0 --help + lab run 24 Dec 2026: no -t flag (exit 2); positional file = existing URLs, stdin = candidate URLs, stdout = new unique lines, exit 0"
     }
    ],
    "parse": {
@@ -2883,7 +2883,7 @@
    "empty": {
     "action": "skip",
     "fallback": "",
-    "reason": "dedup-append has no further fallback; input already present in the file"
+    "reason": "dedup filter: 0 new URL lines on stdout is success (all candidates already in the file), not failure"
    },
    "notes": "Canonical dedup glue."
   },
@@ -3501,11 +3501,13 @@
       "-worker",
       "1",
       "-crawl",
-      "0"
+      "0",
+      "-apps",
+      "{apps_file}"
      ],
      "stdin": "",
      "flags_verified": true,
-     "verification": "flags present in --help output captured from bin/webanalyze"
+     "verification": "webanalyze 0.4.6 --help + lab 24 Dec 2026: without -apps it FTLs could not find technologies.json (cwd default); installer provisions technologies.json beside the binary (webanalyze -update) and the runner passes that path as {apps_file}; missing file = BLOCKED:dep-missing named skip, never 0 tech"
     }
    ],
    "parse": {
@@ -5500,12 +5502,12 @@
      "argv": [
       "-t",
       "{url}",
-      "--format",
+      "-o",
       "json"
      ],
      "stdin": "",
-     "flags_verified": false,
-     "verification": "unverified: lane N4: argv from official docs, twin --help fixture at integration; flags_verified only after twin proof"
+     "flags_verified": true,
+     "verification": "graphql-cop pinned 2b7e086 lab --help 24 Dec 2026: no --format option (exit 2); -o/--output FORMAT json is the real flag"
     }
    ],
    "parse": {

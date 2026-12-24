@@ -289,8 +289,8 @@ func TestPipelinesWiredInvocations(t *testing.T) {
 		"katana":      {{"-u", "https://example.test", "-jsonl", "-silent", "-d", "3", "-jc", "-rl", "5", "-c", "2", "-p", "1", "-duc", "-timeout", "5", "-retry", "0", "-fs", "fqdn", "-or", "-ob", "-mdp", "500"}},
 		"gau":         {{"--subs", "--threads", "1", "--timeout", "15", "--retries", "1"}}, // batch09 pins
 		"waybackurls": {{}},
-		"webanalyze":  {{"-host", "https://example.test", "-silent", "-output", "json", "-search=false", "-worker", "1", "-crawl", "0"}},
-		"ffuf":        {{"-u", "https://example.test/FUZZ", "-w", "-", "-mc", "200,301,302,403", "-s", "-rate", "5", "-t", "2", "-ac", "-timeout", "5"}}, // batch09 pins
+		"webanalyze":  {{"-host", "https://example.test", "-silent", "-output", "json", "-search=false", "-worker", "1", "-crawl", "0", "-apps", "/tmp/technologies.json"}}, // -apps {apps_file} required (lane FLOW-ARGV)
+		"ffuf":        {{"-u", "https://example.test/FUZZ", "-w", "-", "-mc", "200,301,302,403", "-s", "-rate", "5", "-t", "2", "-ac", "-timeout", "5"}},                    // batch09 pins
 		"gobuster":    {{"dir", "-u", "https://example.test", "-w", "/tmp/shikari-gobuster-1.txt", "-t", "2", "--delay", "400ms", "-s", "200,301,302,403", "-q", "--no-progress", "-e", "--status-codes-blacklist="}},
 	}
 	if err := ValidateDefaultWiredInvocations(wired); err != nil {

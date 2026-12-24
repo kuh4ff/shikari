@@ -49,6 +49,7 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"sort"
@@ -567,6 +568,31 @@ func multiflowJobRunner(runDir string, s *core.Scope, args []string) multiflow.R
 // rows; unparseable non-empty output ends the job failed
 // with a named degraded reason -- no fabricated signal.
 func multiflowRunGenericJob(runDir string, s *core.Scope, category string, job multiflow.Job, rate int) multiflow.Result {
+	// Chain lane: execution attrs no signal producer can
+	// prove are stamped here, at execution, from run state --
+	// arjun output_file (a runDir path) and the own OAST
+	// collaborator (scope/env, only when actually configured).
+	// Wordlist/template paths stay named argv gaps until a
+	// provisioning lane owns them; never guessed here.
+	if job.Attrs == nil {
+		job.Attrs = map[string]string{}
+	}
+	if job.Attrs["output_file"] == "" && runDir != "" {
+		job.Attrs["output_file"] = filepath.Join(runDir,
+			"multiflow-"+job.FlowID+"-"+job.ID()+".json")
+	}
+	if s != nil && (job.Attrs["oast_url"] == "" || job.Attrs["oast_server"] == "") {
+		if oastURL, src := core.ResolveOASTURL(s.OASTURL); src != "unset" {
+			if job.Attrs["oast_url"] == "" {
+				job.Attrs["oast_url"] = oastURL
+			}
+			if job.Attrs["oast_server"] == "" {
+				if u, uerr := url.Parse(oastURL); uerr == nil && u.Host != "" {
+					job.Attrs["oast_server"] = u.Host
+				}
+			}
+		}
+	}
 	var argv []string
 	var err error
 	if category == "recon" {
@@ -589,8 +615,20 @@ func multiflowRunGenericJob(runDir string, s *core.Scope, category string, job m
 		}
 	}
 	multiflowArgv[job.ID()] = multiflowRedactArgv(argv)
+	stdin := job.Attrs["stdin"]
+	if stdin == "" {
+		// Chain lane: dnsx resolve/cname/record argv carries
+		// no host -- the host is the stdin list, and no
+		// producer ever stamped attrs stdin, so these three
+		// jobs ran with empty input and the whole
+		// subfinder -> dnsx -> httpx chain starved.
+		switch job.FlowID {
+		case "dnsx.resolve-gate", "dnsx.cname-takeover-map", "dnsx.f4-record-sweep":
+			stdin = job.Target + "\n"
+		}
+	}
 	out, st := discovery.RunToolVariant(s, runDir, job.Target, job.Tool, argv,
-		job.Attrs["stdin"], multiflowJobTimeout(job.Cost))
+		stdin, multiflowJobTimeout(job.Cost))
 	if !st.Found {
 		return multiflow.Result{BlockedReason: "tool-missing:" + job.Tool}
 	}
@@ -731,6 +769,42 @@ func multiflowResultSignals(job multiflow.Job, rows []discovery.PortResult) []mu
 			Fingerprint: multiflow.Fingerprint(job.Target, csv),
 			Attrs:       map[string]string{"scope": "host", "ports": csv, "proto": "tcp"},
 		})
+		// Chain lane: httpx.f2 Match reads web=nonstandard
+		// and port.login-service consumers read the login
+		// fact -- both were seed-checkpoint-only, so a naabu
+		// result could not chain in the same run.
+		var nonStd []int
+		seenPort := map[int]bool{}
+		for _, p := range ports {
+			if !discovery.WebPortSet[p] && !seenPort[p] {
+				seenPort[p] = true
+				nonStd = append(nonStd, p)
+			}
+		}
+		if len(nonStd) > 0 {
+			nparts := make([]string, len(nonStd))
+			for i, p := range nonStd {
+				nparts[i] = strconv.Itoa(p)
+			}
+			ncsv := strings.Join(nparts, ",")
+			sigs = append(sigs, multiflow.Signal{
+				Kind: "port.open", Target: job.Target,
+				Fingerprint: multiflow.Fingerprint(job.Target, "nonstandard", ncsv),
+				Attrs: map[string]string{"scope": "host", "web": "nonstandard",
+					"ports": ncsv, "proto": "tcp"},
+			})
+		}
+		for _, pr := range rows {
+			svc := strings.ToLower(strings.TrimSpace(pr.Service))
+			if multiflowLoginServices[svc] {
+				sigs = append(sigs, multiflow.Signal{
+					Kind: "port.login-service", Target: job.Target,
+					Fingerprint: multiflow.Fingerprint(job.Target, "login", svc, strconv.Itoa(pr.Port)),
+					Attrs: map[string]string{"service": svc,
+						"port": strconv.Itoa(pr.Port), "host": job.Target},
+				})
+			}
+		}
 	}
 	return sigs
 }

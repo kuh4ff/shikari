@@ -1249,10 +1249,13 @@ the binary; SHIKARI_TOOLS_CATALOG overrides the path).
   install  install one tool, one category, or everything.
            ` + "`all`" + ` asks for confirmation unless --yes.
            Never installs a tool with no catalog entry.
-           go: go install with GOBIN=bundled dir. Core six
-           (subfinder, httpx, katana, nuclei, ffuf,
-           interactsh-client) install prebuilt-first: pinned
-           upstream GitHub release asset, SHA-256 verified,
+           go: go install with GOBIN=bundled dir. Tools with a
+           pinned prebuilt asset (63: the core six and 10
+           SHIKARI-hosted tools on linux/arm64+darwin+windows
+           too, 47 more on linux/amd64) install
+           prebuilt-first: pinned GitHub release asset
+           (upstream, or kuh4ff/shikari-tools for the 10),
+           SHA-256 verified,
            no Go toolchain needed; go install is only the
            fallback when Go is present.
            github-release: latest release asset matching the

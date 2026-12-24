@@ -40,6 +40,7 @@ import (
 	"shikari/core/strategy"
 	"shikari/core/toolwatch"
 	"shikari/discovery"
+	"shikari/tools"
 )
 
 const (
@@ -367,6 +368,15 @@ func RunWebanalyzeLaneH2(scope *core.Scope, bases []string, outDir string, strat
 		return st
 	}
 	st.Found, stats.Found = true, true
+	// Lane FLOW-ARGV: without -apps <technologies.json> the binary
+	// FTLs on its cwd default and fingerprints nothing. Missing
+	// definitions = named BLOCKED skip, never a 0-tech claim.
+	apps := tools.WebanalyzeAppsFile()
+	if apps == "" {
+		st.Note = "webanalyze skipped: BLOCKED:dep-missing technologies.json not found beside the binary (run `shikari tools install webanalyze` to provision it) — never 0 tech claimed"
+		stats.Skipped, stats.Reason = true, st.Note
+		return st
+	}
 	var targets []string
 	for _, b := range bases {
 		if u, err := url.Parse(b); err == nil && scope != nil && scope.HostAllowed(u.Hostname()) {
@@ -384,7 +394,7 @@ func RunWebanalyzeLaneH2(scope *core.Scope, bases []string, outDir string, strat
 	for _, base := range targets {
 		// E1 help-verified argv.
 		out, exit, timedOut, err := runReconWithStrategy("", laneH2WebanalyzeTimeout, 1, strat,
-			bin, "-host", base, "-silent", "-output", "json", "-search=false", "-worker", "1", "-crawl", "0")
+			bin, "-host", base, "-silent", "-output", "json", "-search=false", "-worker", "1", "-crawl", "0", "-apps", apps)
 		if timedOut || err != nil {
 			st.Note = fmt.Sprintf("webanalyze: %s failed (exit %d, timeout=%v): %v", base, exit, timedOut, err)
 			continue

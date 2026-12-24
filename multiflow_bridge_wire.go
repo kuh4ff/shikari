@@ -122,7 +122,7 @@ func multiflowBridgeExecRequest(runDir string, s *core.Scope, job multiflow.Job,
 	if runtime.GOOS == "windows" {
 		_, wsl = tools.WSLAvailable()
 	}
-	return discovery.FlowExecRequest{
+	req := discovery.FlowExecRequest{
 		Scope:  s,
 		OutDir: runDir,
 		FlowID: job.FlowID,
@@ -136,7 +136,66 @@ func multiflowBridgeExecRequest(runDir string, s *core.Scope, job multiflow.Job,
 		AllowUnverified: false,
 		WSLAvailable:    wsl,
 		DryRun:          dryRun,
-	}, flow, tool, true
+	}
+	if strings.TrimSpace(req.Stdin) == "" {
+		// Chain lane (25 Dec 2026): 51 distinct bridge flows
+		// declare a stdin list (hosts/urls/target/ips) and no
+		// producer ever stamped attrs stdin, so every one of
+		// them ended blocked missing-input:needs stdin --
+		// the chain died at execution, before any signal.
+		// Plan dry to learn the declared StdinKind, then feed
+		// the one list line this job's own trigger fact
+		// proves (its host / URL / IP). Bundle/wordlist kinds
+		// need file content a signal cannot prove: they stay
+		// empty and gap by name, never fabricated.
+		planReq := req
+		planReq.DryRun = true
+		if plan := discovery.PlanFlowExec(planReq); plan.StdinKind != "" {
+			req.Stdin = multiflowStdinPayload(plan.StdinKind, job)
+		}
+	}
+	return req, flow, tool, true
+}
+
+// multiflowStdinPayload derives the stdin list for one job
+// from its trigger fact alone. "" means this kind cannot be
+// proven from a signal (bundle content, wordlist) and the
+// executor's named missing-input gap is the honest result.
+func multiflowStdinPayload(kind string, job multiflow.Job) string {
+	a := job.Attrs
+	hostOf := func(raw string) string {
+		raw = strings.ToLower(strings.TrimSpace(raw))
+		if u, err := url.Parse(raw); err == nil && u.Hostname() != "" {
+			return strings.ToLower(u.Hostname())
+		}
+		return strings.SplitN(raw, "/", 2)[0]
+	}
+	switch kind {
+	case "hosts", "target":
+		for _, cand := range []string{a["host"], a["domain"], job.Target} {
+			if h := hostOf(cand); h != "" {
+				return h + "\n"
+			}
+		}
+	case "urls":
+		for _, cand := range []string{a["url"], a["value"], job.Target} {
+			cand = strings.TrimSpace(cand)
+			if strings.Contains(cand, "://") {
+				return cand + "\n"
+			}
+		}
+		if h := hostOf(job.Target); h != "" {
+			return "https://" + h + "/\n"
+		}
+	case "ips":
+		for _, cand := range []string{a["ip"], a["value"], job.Target} {
+			cand = strings.TrimSpace(cand)
+			if isIPLiteral(cand) {
+				return cand + "\n"
+			}
+		}
+	}
+	return ""
 }
 
 // multiflowClassifyJob is the observe-mode dry-run
@@ -304,13 +363,98 @@ func multiflowBridgeRecordSignals(job multiflow.Job, flow tools.ToolFlow, recs [
 		for k, v := range r.Fields {
 			attrs[k] = capAttr(v)
 		}
+		// Chain lane: a URL-valued record carries its URL in
+		// attrs url (the key every argv builder reads), not
+		// only in value -- url.corpus consumers were building
+		// argv for https://<host> and losing the corpus URL.
+		if strings.Contains(r.Value, "://") && attrs["url"] == "" {
+			attrs["url"] = capAttr(r.Value)
+		}
+		if host != "" && attrs["host"] == "" {
+			attrs["host"] = host
+		}
 		switch {
 		case r.Kind == "host":
 			if host != "" {
 				add("host.candidate", host, r.Value, attrs)
+				// dnsx-shaped host record: a/cname fields are
+				// the resolution proof httpx/dnsx-cname
+				// consumers trigger on.
+				if r.Fields["a"] != "" || r.Fields["aaaa"] != "" ||
+					r.Fields["cname"] != "" {
+					ra := map[string]string{"host": host}
+					if r.Fields["cname"] != "" {
+						ra["cname"] = r.Fields["cname"]
+					}
+					ips := r.Fields["a"]
+					if r.Fields["aaaa"] != "" {
+						if ips != "" {
+							ips += ","
+						}
+						ips += r.Fields["aaaa"]
+					}
+					if ips != "" {
+						ra["ips"] = strconv.Itoa(len(strings.Split(ips, ",")))
+						ra["ip"] = strings.Split(ips, ",")[0]
+					}
+					add("host.resolved", host, r.Value, ra)
+				}
 			}
 		case r.Kind == "url" || r.Kind == "endpoint":
 			add("url.corpus", target, r.Value, attrs)
+			if strings.Contains(r.Value, "://") {
+				// The endpoint-shaped signals arjun/ffuf/
+				// nuclei-DAST/js consumers trigger on; a
+				// bare url.corpus left them unminted.
+				add("endpoint.selected", r.Value, r.Value, attrs)
+				if u, err := url.Parse(r.Value); err == nil {
+					if len(u.Query()) > 0 {
+						names := make([]string, 0, len(u.Query()))
+						for k := range u.Query() {
+							names = append(names, k)
+						}
+						pa := map[string]string{
+							"url": capAttr(r.Value), "host": host,
+							"params": strings.Join(names, ","),
+						}
+						add("endpoint.param:any", r.Value, r.Value, pa)
+					}
+					lp := strings.ToLower(u.Path)
+					if strings.HasSuffix(lp, ".js") {
+						add("js.bundle", target, r.Value, attrs)
+					}
+					if strings.Contains(lp, "/api/") || strings.Contains(lp, "graphql") {
+						add("surface.api", r.Value, r.Value, attrs)
+					}
+				}
+				// httpx-shaped endpoint record: status+tech
+				// fields are the host.live proof (the bridge
+				// Produces declaration said host.live, the
+				// record mapping never minted it).
+				if code, err := strconv.Atoi(r.Fields["status"]); err == nil &&
+					code >= 100 && code < 600 && host != "" {
+					la := map[string]string{
+						"live": "true", "host": host, "url": capAttr(r.Value),
+						"status": r.Fields["status"],
+					}
+					if r.Fields["tech"] != "" {
+						la["tech"] = strings.ToLower(r.Fields["tech"])
+						la["pivot"] = "true"
+					}
+					if r.Fields["title"] != "" {
+						la["title"] = r.Fields["title"]
+					}
+					if code == 200 {
+						la["knownfiles"] = "true"
+					}
+					if code >= 300 && code < 400 {
+						la["redirect"] = "true"
+					}
+					add("host.live", host, r.Value, la)
+					add("host.resolved", host, r.Value,
+						map[string]string{"host": host, "live": "true"})
+				}
+			}
 		case r.Kind == "service":
 			port := r.Fields["port"]
 			if port == "" {
@@ -321,8 +465,16 @@ func multiflowBridgeRecordSignals(job multiflow.Job, flow tools.ToolFlow, recs [
 				}
 			}
 			if port != "" {
-				a := map[string]string{"scope": "host", "ports": port, "proto": "tcp"}
+				a := map[string]string{"scope": "host", "ports": port, "proto": "tcp", "host": target}
 				add("port.open", target, port, a)
+				// httpx.f2 Match reads web=nonstandard: a
+				// non-web port record must say so.
+				if n, err := strconv.Atoi(port); err == nil &&
+					!discovery.WebPortSet[n] {
+					add("port.open", target, "nonstandard:"+port,
+						map[string]string{"scope": "host", "web": "nonstandard",
+							"ports": port, "proto": "tcp", "host": target})
+				}
 			}
 			if svc := strings.ToLower(strings.TrimSpace(r.Fields["service"])); svc != "" {
 				add("service.identified", target, svc+":"+port, attrs)
@@ -332,20 +484,49 @@ func multiflowBridgeRecordSignals(job multiflow.Job, flow tools.ToolFlow, recs [
 			// contract; never copy secret material.
 			add("candidate:secret", target, r.Value, map[string]string{"class": "secret"})
 		case strings.HasPrefix(r.Kind, "candidate:"):
-			add(r.Kind, target, r.Value, attrs)
+			// URL-valued candidates target the URL (seed
+			// shape); host-valued keep the host.
+			ct := target
+			if strings.Contains(r.Value, "://") {
+				ct = r.Value
+			}
+			add(r.Kind, ct, r.Value, attrs)
 			if strings.HasPrefix(flow.Consumer, "candidate:") && flow.Consumer != r.Kind {
-				add(flow.Consumer, target, r.Value, attrs)
+				add(flow.Consumer, ct, r.Value, attrs)
 			}
 		case r.Kind == "candidate":
 			if strings.HasPrefix(flow.Consumer, "candidate:") {
-				add(flow.Consumer, target, r.Value, attrs)
+				ct := target
+				if strings.Contains(r.Value, "://") {
+					ct = r.Value
+				}
+				add(flow.Consumer, ct, r.Value, attrs)
 			}
 		case r.Kind == "tech":
 			for _, kind := range lane3TechKinds(r.Value) {
 				add(kind, target, r.Value, attrs)
 			}
 		case r.Kind == "param":
-			add("endpoint.param:any", target, r.Value, attrs)
+			// Param records are "url?param" or a bare param
+			// name: the signal targets the endpoint URL and
+			// carries param/params attrs argv builders read.
+			pt := target
+			pa := map[string]string{"host": host}
+			if i := strings.Index(r.Value, "?"); i > 0 &&
+				strings.Contains(r.Value[:i], "://") {
+				pt = r.Value[:i]
+				pa["url"] = capAttr(pt)
+				pa["param"] = r.Value[i+1:]
+				pa["params"] = r.Value[i+1:]
+			}
+			if r.Fields["param"] != "" {
+				pa["param"] = r.Fields["param"]
+				pa["params"] = r.Fields["param"]
+			}
+			if pa["url"] == "" && strings.Contains(pt, "://") {
+				pa["url"] = capAttr(pt)
+			}
+			add("endpoint.param:any", pt, r.Value, pa)
 		default:
 			// observation / negative / warning / context /
 			// wordlist records are evidence, not triggers.

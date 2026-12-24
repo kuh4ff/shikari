@@ -34,9 +34,13 @@ func TestFlowArgvPhaseFallbackLaneE(t *testing.T) {
 	// move 14 built flows unverified -> verified (284/79 ->
 	// 298/65); built/gaps unchanged. Observed on laptop suite
 	// next7 24 Dec 00:09 IST, pin updated to that truth.
+	// Lane FLOW-ARGV (24-25 Dec): graphql-cop -o (2 flows) +
+	// unew positional (1 flow) lab-verified flips move 3 built
+	// flows unverified -> verified (298/65 -> 301/62); webanalyze
+	// -apps {apps_file} builds under full synthetic input.
 	if cov.Total != 443 || cov.Built != 363 || cov.BuiltCore != 65 ||
-		cov.BuiltPipeline != 298 || cov.BuiltVerified != 298 ||
-		cov.BuiltUnverified != 65 {
+		cov.BuiltPipeline != 298 || cov.BuiltVerified != 301 ||
+		cov.BuiltUnverified != 62 {
 		t.Fatalf("argv coverage drift: %+v gaps=%v", cov, cov.Gaps)
 	}
 	if cov.Gaps["manual"] != 38 || cov.Gaps["no-builder"] != 38 ||

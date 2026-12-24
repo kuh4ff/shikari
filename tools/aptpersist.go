@@ -32,6 +32,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -76,6 +77,13 @@ func AptCacheDir() string {
 var aptDataEnv = map[string][]string{
 	// nmap reads $NMAPDIR first, then its compiled-in datadir.
 	"nmap": {"NMAPDIR=\"$ROOT/usr/share/nmap\""},
+	// testssl.sh defaults TESTSSL_INSTALL_DIR to /etc/testssl;
+	// the extracted package puts its data files (ca_hashes.txt,
+	// client-simulation.txt, cipher-mapping.txt, …) in
+	// $ROOT/etc/testssl. Without this the launcher verifies
+	// (--version needs no data) but a real scan runs degraded.
+	// Keyed by catalog binary, like every entry here.
+	"testssl.sh": {"TESTSSL_INSTALL_DIR=\"$ROOT/etc/testssl\""},
 }
 
 // aptBinDirs are the prefix subdirs searched for the real
@@ -92,6 +100,37 @@ var aptLibDirs = []string{
 	"lib",
 }
 
+// aptBinaryAliases maps a catalog binary to the name the
+// Debian package actually ships in the prefix, for the cases
+// where the two differ by more than an update-alternatives
+// variant suffix. Named entries only — no generic stem/extension
+// guessing, which could silently bind a launcher to a different
+// program. The launcher is still written under the catalog
+// binary name and execs the aliased path.
+//   - testssl.sh: catalog binary + apt package are "testssl.sh"
+//     (upstream name), but the Debian package ships the script
+//     as usr/bin/testssl (proven in the 24 Dec 2026 fresh
+//     install: 43 .debs extracted, no testssl.sh anywhere).
+var aptBinaryAliases = map[string]string{
+	"testssl.sh": "testssl",
+}
+
+// aptRelocatedScripts maps a catalog binary to the /usr/share
+// dir its extracted script hardcodes (cd /usr/share/<dir>).
+// The launcher then execs a relocated copy of the script with
+// that path rewritten to $SHIKARI_APT_ROOT/usr/share/<dir>
+// (lane KALI, proven per tool — never guessed):
+//   - urlcrazy: usr/bin/urlcrazy is `cd /usr/share/urlcrazy/`
+//     then ruby; extracted verify failed on the cd (24 Dec).
+var aptRelocatedScripts = map[string]string{
+	"urlcrazy": "urlcrazy",
+	// joomscan: usr/bin/joomscan is `cd /usr/share/joomscan/`
+	// then `exec ./joomscan.pl` (proven 24 Dec fresh install).
+	"joomscan": "joomscan",
+	// xsser: same cd /usr/share/xsser/ shape (proven 24 Dec).
+	"xsser": "xsser",
+}
+
 // findAptBinary locates the named binary inside an extraction
 // prefix. It returns the path relative to the prefix root
 // ("usr/bin/dig") and true, or ("", false).
@@ -99,17 +138,23 @@ var aptLibDirs = []string{
 // name and create the plain name only via update-alternatives
 // in postinst — which dpkg-deb -x never runs (socat:
 // /usr/bin/nc.traditional; /usr/bin/nc is an alternatives
-// symlink). When the exact name is absent it falls back to a
-// single <binary>.<variant> match, preferring the
-// .traditional / .openbsd variants; an ambiguous match
+// symlink). When the exact name is absent it first tries the
+// named aptBinaryAliases entry (testssl.sh -> testssl), then
+// falls back to a single <binary>.<variant> match, preferring
+// the .traditional / .openbsd variants; an ambiguous match
 // returns false and the caller reports the candidates.
 func findAptBinary(root, binary string) (string, bool) {
 	candidates := []string{binary}
+	if alias, ok := aptBinaryAliases[binary]; ok {
+		candidates = append(candidates, alias)
+	}
 	if runtime.GOOS == "windows" && !strings.HasSuffix(strings.ToLower(binary), ".exe") {
 		candidates = append(candidates, binary+".exe")
 	}
-	for _, dir := range aptBinDirs {
-		for _, cand := range candidates {
+	// Candidate-major order: the exact catalog name anywhere in
+	// the prefix wins over the alias in an earlier dir.
+	for _, cand := range candidates {
+		for _, dir := range aptBinDirs {
 			rel := filepath.Join(dir, cand)
 			if isExecutableBinary(filepath.Join(root, rel)) {
 				return rel, true
@@ -176,6 +221,78 @@ func existingAptLibDirs(root string) []string {
 	return out
 }
 
+// existingAptInterpreterEnv returns PYTHONPATH / RUBYLIB /
+// GEM_PATH / PERL5LIB assignments pointing at the interpreter
+// module dirs that actually exist in the extraction prefix.
+// Debian python/ruby/perl packages install modules under
+// usr/lib/python3/dist-packages, usr/lib/ruby/vendor_ruby,
+// usr/share/perl5 & friends; an extracted script run by the
+// system interpreter cannot see them without these. Only
+// existing dirs are emitted, $ROOT-relative so the launcher
+// stays relocatable.
+func existingAptInterpreterEnv(root string) []string {
+	globDirs := func(patterns ...string) []string {
+		var out []string
+		seen := map[string]bool{}
+		for _, pat := range patterns {
+			matches, _ := filepath.Glob(filepath.Join(root, pat))
+			for _, m := range matches {
+				if st, err := os.Stat(m); err == nil && st.IsDir() {
+					rel, err := filepath.Rel(root, m)
+					if err == nil && !seen[rel] {
+						seen[rel] = true
+						out = append(out, filepath.ToSlash(rel))
+					}
+				}
+			}
+		}
+		return out
+	}
+	assign := func(key string, dirs []string) (string, bool) {
+		if len(dirs) == 0 {
+			return "", false
+		}
+		var parts []string
+		for _, d := range dirs {
+			parts = append(parts, "\"$ROOT/"+d+"\"")
+		}
+		return key + "=" + strings.Join(parts, ":") + "${" + key + ":+:$" + key + "}", true
+	}
+	var out []string
+	if kv, ok := assign("PYTHONPATH", globDirs(
+		"usr/lib/python3/dist-packages",
+		"usr/lib/python3.*/dist-packages",
+		"usr/lib/python3.*/site-packages",
+		"usr/local/lib/python3.*/dist-packages",
+	)); ok {
+		out = append(out, kv)
+	}
+	if kv, ok := assign("RUBYLIB", globDirs(
+		"usr/lib/ruby/vendor_ruby",
+		"usr/lib/ruby/vendor_ruby/*",
+		"usr/lib/*/ruby/vendor_ruby/*",
+		"usr/lib/ruby/*",
+	)); ok {
+		out = append(out, kv)
+	}
+	if kv, ok := assign("GEM_PATH", globDirs(
+		"var/lib/gems/*",
+		"usr/lib/ruby/gems/*",
+		"usr/lib/*/rubygems-integration/*",
+	)); ok {
+		out = append(out, kv)
+	}
+	if kv, ok := assign("PERL5LIB", globDirs(
+		"usr/share/perl5",
+		"usr/lib/*/perl5/*",
+		"usr/share/perl/*",
+		"usr/lib/*/perl/*",
+	)); ok {
+		out = append(out, kv)
+	}
+	return out
+}
+
 // writeAptLauncher writes <bundled>/<binary>: a small shell
 // script that sets LD_LIBRARY_PATH to the prefix lib dirs (plus
 // any per-tool data env) and execs the extracted binary. It
@@ -212,10 +329,52 @@ func writeAptLauncher(entry *Tool, realRel string) (string, error) {
 		fmt.Fprintf(&b, "LD_LIBRARY_PATH=%s${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}\n", strings.Join(parts, ":"))
 		b.WriteString("export LD_LIBRARY_PATH\n")
 	}
+	// Prefix interpreters/tools first: env-shebang scripts
+	// (#!/usr/bin/env ruby|python3|perl) and child tools then
+	// resolve inside the extracted prefix (lane KALI: wpscan,
+	// commix, joomscan & friends are interpreter scripts whose
+	// modules/gems live in the prefix, not the system).
+	b.WriteString("PATH=\"$ROOT/usr/bin:$ROOT/usr/sbin:$PATH\"\n")
+	b.WriteString("export PATH\n")
+	for _, kv := range existingAptInterpreterEnv(AptRootDir()) {
+		fmt.Fprintf(&b, "%s\n", kv)
+		if key, _, ok := strings.Cut(kv, "="); ok && key != "" {
+			fmt.Fprintf(&b, "export %s\n", key)
+		}
+	}
 	for _, kv := range aptDataEnv[entry.Binary] {
 		fmt.Fprintf(&b, "%s\n", kv)
+		// Export it: a plain shell assignment never reaches the
+		// exec'd child, so the data-dir override was a no-op
+		// (nmap's NMAPDIR included) until this line.
+		if key, _, ok := strings.Cut(kv, "="); ok && key != "" {
+			fmt.Fprintf(&b, "export %s\n", key)
+		}
 	}
-	fmt.Fprintf(&b, "exec \"$ROOT/%s\" \"$@\"\n", realRel)
+	if shareDir, ok := aptRelocatedScripts[entry.Binary]; ok {
+		// Relocated copy: rewrite the hardcoded /usr/share dir
+		// to the prefix. Written next to the launcher so repair
+		// rewrites it too; the original extracted script is
+		// never modified.
+		orig, rerr := os.ReadFile(filepath.Join(AptRootDir(), realRel))
+		if rerr != nil {
+			return "", fmt.Errorf("relocated script %s: %w", entry.Binary, rerr)
+		}
+		patched := strings.ReplaceAll(string(orig),
+			"/usr/share/"+shareDir, "${SHIKARI_APT_ROOT}/usr/share/"+shareDir)
+		if patched == string(orig) {
+			return "", fmt.Errorf("relocated script %s: no /usr/share/%s in %s — relocation map is stale", entry.Binary, shareDir, realRel)
+		}
+		relocated := filepath.Join(BundledDir(), ".relocated-"+entry.Binary)
+		if err := os.WriteFile(relocated, []byte(patched), 0o755); err != nil {
+			return "", err
+		}
+		b.WriteString("SHIKARI_APT_ROOT=\"$ROOT\"\n")
+		b.WriteString("export SHIKARI_APT_ROOT\n")
+		fmt.Fprintf(&b, "exec \"$BUNDLED_DIR/.relocated-%s\" \"$@\"\n", entry.Binary)
+	} else {
+		fmt.Fprintf(&b, "exec \"$ROOT/%s\" \"$@\"\n", realRel)
+	}
 	if err := os.WriteFile(dest, []byte(b.String()), 0o755); err != nil {
 		return "", err
 	}
@@ -300,6 +459,21 @@ var runAptUpdate = func(ctx context.Context) error {
 	return nil
 }
 
+// aptUpdateOnce caches one apt-get update per process: install
+// all over 47 apt tools must not re-run a multi-minute update
+// per tool when the lists are empty (fresh VM, 24 Dec 2026).
+var aptUpdateOnce sync.Once
+var aptUpdateErr error
+
+func runAptUpdateOnce() error {
+	aptUpdateOnce.Do(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
+		defer cancel()
+		aptUpdateErr = runAptUpdate(ctx)
+	})
+	return aptUpdateErr
+}
+
 // ensureAptSources restores recorded third-party apt source
 // files that are missing from the system (a VM replacement
 // wipes /etc/apt/sources.list.d and the keyring together with
@@ -328,6 +502,12 @@ func ensureAptSources() (bool, error) {
 	for _, s := range rec.Sources {
 		if _, err := os.Stat(s.Dest); err == nil {
 			continue
+		}
+		// System destinations (/etc/apt, /usr/share/keyrings)
+		// need root to restore. SHIKARI never runs sudo: name
+		// the block instead of dying on a raw EPERM.
+		if aptRecoveryNeedsRoot() && (strings.HasPrefix(s.Dest, "/etc/") || strings.HasPrefix(s.Dest, "/usr/")) {
+			return false, fmt.Errorf("apt sources: BLOCKED (named): restoring %s needs admin/root and SHIKARI never runs sudo — have an admin add the recorded source, or run on a system where it is already configured", s.Dest)
 		}
 		src := filepath.Join(dir, s.File)
 		sum, err := sha256File(src)
@@ -486,34 +666,72 @@ func aptDownloadPkgs(pkgs []string, cacheDir string) ([]string, error) {
 // (SHA-verified) and/or runs one `apt-get update`, then
 // retries once; a second failure is a loud error naming the
 // package.
+// Seams for hermetic tests: the closure/download steps shell out
+// to apt-cache/apt-get, which a unit test must never really run
+// (a Kali test box would download a real closure).
+var aptDepClosureFn = aptDepClosure
+var aptDownloadPkgsFn = aptDownloadPkgs
+
 func downloadAptClosure(pkg, cacheDir string) ([]string, error) {
+	// Kali-source subset: home-dir apt state route first (lane
+	// KALI, kali_home_apt.go) — sources+lists+cache inside the
+	// home dir, Kali pinned below system sources, no sudo, no
+	// /etc/apt or /var/lib/apt writes. Opt-out
+	// (SHIKARI_DISABLE_KALI_HOME_APT=1) falls through to the
+	// system route and its named-blocked error.
+	if kaliSourceAptPackages[pkg] && kaliHomeAptEnabled() {
+		return kaliHomeDownloadFn(pkg, cacheDir)
+	}
 	if err := os.MkdirAll(cacheDir, 0o755); err != nil {
 		return nil, fmt.Errorf("apt download %s: cannot create cache dir %s: %w", pkg, cacheDir, err)
 	}
-	closure, _ := aptDepClosure(pkg)
-	fetched, err := aptDownloadPkgs(closure, cacheDir)
+	closure, _ := aptDepClosureFn(pkg)
+	fetched, err := aptDownloadPkgsFn(closure, cacheDir)
 	if err == nil && len(fetched) > 0 {
 		return fetched, nil
+	}
+	if err != nil && strings.Contains(err.Error(), "system tool") && strings.Contains(err.Error(), "not found") {
+		// Non-Debian distro: no apt-get at all. Named block,
+		// never a bare exec lookup tail.
+		return nil, aptMissingToolError(pkg, err)
 	}
 	if err != nil && !aptSourceMissing(err) {
 		return nil, err
 	}
-	// Not in the sources (or the lists are gone): restore the
-	// recorded sources first (SHA-verified), then ALWAYS one
-	// `apt-get update` — restoring the .list file is not
-	// enough when the cached package lists are stale or
-	// missing for that source — then retry once.
+	// Not in the sources (or the lists are gone). Recovery —
+	// restoring /etc/apt source files and `apt-get update` into
+	// /var/lib/apt/lists — needs root. A normal fresh user does
+	// not have it and SHIKARI never runs sudo, so this is a
+	// named block (Kali-source subset called out by name),
+	// never a doomed root-only attempt or a silent skip. The
+	// restore+update path below runs only when this process
+	// already is root (Kali/container), where no sudo is needed.
+	if aptRecoveryNeedsRoot() {
+		cause := err
+		if cause == nil {
+			cause = fmt.Errorf("no .deb landed for %s", pkg)
+		}
+		return nil, aptSourceBlockedError(pkg, cause)
+	}
+	// Root: restore the recorded sources first (SHA-verified),
+	// then ALWAYS one `apt-get update` — restoring the .list
+	// file is not enough when the cached package lists are
+	// stale or missing for that source — then retry once.
 	if _, serr := ensureAptSources(); serr != nil {
 		return nil, fmt.Errorf("apt download %s: %w", pkg, serr)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
-	defer cancel()
-	if uerr := runAptUpdate(ctx); uerr != nil {
+	if uerr := runAptUpdateOnce(); uerr != nil {
 		return nil, fmt.Errorf("apt download %s: package not in sources and %w", pkg, uerr)
 	}
-	closure, _ = aptDepClosure(pkg)
-	fetched, err = aptDownloadPkgs(closure, cacheDir)
+	closure, _ = aptDepClosureFn(pkg)
+	fetched, err = aptDownloadPkgsFn(closure, cacheDir)
 	if err != nil {
+		if aptSourceMissing(err) {
+			// Even after restore+update the package is not in
+			// any configured source: name it (Kali subset by
+			// name), never a bare apt tail.
+			return nil, aptSourceBlockedError(pkg, err)
+		}
 		return nil, fmt.Errorf("apt download %s: %w", pkg, err)
 	}
 	if len(fetched) == 0 {
@@ -661,7 +879,7 @@ func installAptPersistent(entry *Tool) (*InstallResult, error) {
 	}
 	realRel, ok := findAptBinary(root, entry.Binary)
 	if !ok {
-		return nil, fmt.Errorf("install %s: extracted %s (%d .debs) but no binary named %q under %s/{usr/bin,usr/sbin,usr/games,bin,sbin} — and no unambiguous <binary>.<variant> (update-alternatives) match either", entry.Name, entry.Package, len(fetched), entry.Binary, root)
+		return nil, fmt.Errorf("install %s: extracted %s (%d .debs) but no binary named %q under %s/{usr/bin,usr/sbin,usr/games,bin,sbin} — and no named apt alias or unambiguous <binary>.<variant> (update-alternatives) match either", entry.Name, entry.Package, len(fetched), entry.Binary, root)
 	}
 	dest, err := writeAptLauncher(entry, realRel)
 	if err != nil {

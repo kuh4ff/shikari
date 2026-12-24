@@ -30,7 +30,11 @@ func verifyGitPin(dir, pin string) error {
 	if pin == "" {
 		return fmt.Errorf("catalog entry has no commit pin; refusing unpinned clone")
 	}
-	out, err := runCmd(context.Background(), dir, nil, "git", "rev-parse", "HEAD")
+	gitBin, gerr := requireGit("git-pin-check")
+	if gerr != nil {
+		return gerr
+	}
+	out, err := runCmd(context.Background(), dir, nil, gitBin, "rev-parse", "HEAD")
 	if err != nil {
 		return fmt.Errorf("git rev-parse HEAD in %s: %w", dir, err)
 	}
@@ -56,11 +60,23 @@ func removeStdlibShadow() {
 }
 
 func installGit(ctx context.Context, entry *Tool) (*InstallResult, error) {
-	if _, err := CheckDisk(); err != nil {
-		return nil, err
-	}
 	if entry.Commit == "" || entry.Entry == "" {
 		return nil, fmt.Errorf("install %s: git entry needs commit pin + entry script in catalog", entry.Name)
+	}
+	// Named prerequisites up front (audit 24 Dec 2026): a fresh
+	// user without git/python3 got a bare clone failure tail.
+	// Every git-method launcher runs via python3, requirements
+	// or not, so python is checked before cloning too.
+	gitBin, err := requireGit(entry.Name)
+	if err != nil {
+		return nil, err
+	}
+	pyArgv, _, err := findPython()
+	if err != nil {
+		return nil, fmt.Errorf("install %s: %w", entry.Name, err)
+	}
+	if _, err := CheckDisk(); err != nil {
+		return nil, err
 	}
 	ctx, cancel := context.WithTimeout(ctx, gitInstallTimeout)
 	defer cancel()
@@ -71,13 +87,13 @@ func installGit(ctx context.Context, entry *Tool) (*InstallResult, error) {
 		}
 		// Shallow clone then fetch the pinned commit exactly;
 		// a moving HEAD is never trusted.
-		if _, err := runCmd(ctx, "", nil, "git", "clone", "--depth", "1", entry.Package, dir); err != nil {
+		if _, err := runCmd(ctx, "", nil, gitBin, "clone", "--depth", "1", entry.Package, dir); err != nil {
 			return nil, fmt.Errorf("install %s: git clone %s: %w", entry.Name, entry.Package, err)
 		}
-		if _, err := runCmd(ctx, dir, nil, "git", "fetch", "--depth", "1", "origin", entry.Commit); err != nil {
+		if _, err := runCmd(ctx, dir, nil, gitBin, "fetch", "--depth", "1", "origin", entry.Commit); err != nil {
 			return nil, fmt.Errorf("install %s: git fetch pinned commit: %w", entry.Name, err)
 		}
-		if _, err := runCmd(ctx, dir, nil, "git", "checkout", "--detach", entry.Commit); err != nil {
+		if _, err := runCmd(ctx, dir, nil, gitBin, "checkout", "--detach", entry.Commit); err != nil {
 			return nil, fmt.Errorf("install %s: git checkout pin: %w", entry.Name, err)
 		}
 	}
@@ -90,14 +106,18 @@ func installGit(ctx context.Context, entry *Tool) (*InstallResult, error) {
 	}
 	// requirements.txt into the shared pylibs target, same as
 	// pip method, so the wrapper PYTHONPATH resolves deps.
+	pipNote := ""
 	if _, err := os.Stat(filepath.Join(dir, "requirements.txt")); err == nil {
-		argv, _, err := findPython()
+		// Same root-free pip bootstrap as the pip lane: fresh
+		// python3 without a pip module must not dead-end here.
+		pipArgv, note, err := ensurePip(ctx, pyArgv)
 		if err != nil {
 			return nil, fmt.Errorf("install %s: %w", entry.Name, err)
 		}
+		pipNote = note
 		target := filepath.Join(BundledDir(), "pylibs")
-		pipArgs := append(append([]string{}, argv[1:]...), "-m", "pip", "install", "--target", target, "-r", filepath.Join(dir, "requirements.txt"))
-		if _, err := runCmd(ctx, "", nil, argv[0], pipArgs...); err != nil {
+		pipArgs := append(append([]string{}, pipArgv[1:]...), "-m", "pip", "install", "--target", target, "-r", filepath.Join(dir, "requirements.txt"))
+		if _, err := runCmd(ctx, "", nil, pipArgv[0], pipArgs...); err != nil {
 			return nil, fmt.Errorf("install %s: pip requirements: %w", entry.Name, err)
 		}
 		removeStdlibShadow()
@@ -112,7 +132,11 @@ func installGit(ctx context.Context, entry *Tool) (*InstallResult, error) {
 	if good, _ := Verify(entry.Binary); !good {
 		return nil, fmt.Errorf("install %s: installed to %s but verification failed (no --version/--help output)", entry.Name, dest)
 	}
-	return &InstallResult{Name: entry.Name, Method: entry.Method, Path: dest, Status: "installed", Note: "pinned commit " + entry.Commit}, nil
+	note := "pinned commit " + entry.Commit
+	if pipNote != "" {
+		note += "; " + pipNote
+	}
+	return &InstallResult{Name: entry.Name, Method: entry.Method, Path: dest, Status: "installed", Note: note}, nil
 }
 
 func writeGitLauncher(entry *Tool) (string, error) {
@@ -169,16 +193,26 @@ func gitInvoke(entry *Tool, rel, moduleMode string, windows bool) string {
 }
 
 // installNpm installs a pinned npm package (retire) into the
-// bundled npm prefix; node is required and named when missing.
+// bundled npm prefix. Node+npm come from the system when
+// present; a fresh machine without them gets the pinned
+// per-user Node.js tarball route (node_tarball.go, lane
+// RETIRE) — download-on-install, SHA-256 verified, no sudo.
+// The named-prerequisite error remains for the opt-out
+// (SHIKARI_DISABLE_NODE_TARBALL=1) and unsupported platforms.
 func installNpm(ctx context.Context, entry *Tool) (*InstallResult, error) {
 	if _, err := CheckDisk(); err != nil {
 		return nil, err
 	}
-	ctx, cancel := context.WithTimeout(ctx, gitInstallTimeout)
+	ctx, cancel := context.WithTimeout(ctx, npmInstallTimeout)
 	defer cancel()
+	_, npmArgv, nodeNote, err := ensureNodeNpm(ctx, entry.Name, entry.Package)
+	if err != nil {
+		return nil, err
+	}
 	prefix := filepath.Join(BundledDir(), "npm")
-	if _, err := runCmd(ctx, "", nil, "npm", "install", "--prefix", prefix, "--no-save", entry.Package); err != nil {
-		return nil, fmt.Errorf("install %s: npm install %s (node/npm required): %w", entry.Name, entry.Package, err)
+	npmArgs := append(append([]string{}, npmArgv[1:]...), "install", "--prefix", prefix, "--no-save", entry.Package)
+	if _, err := runCmd(ctx, "", nodePathEnv(), npmArgv[0], npmArgs...); err != nil {
+		return nil, fmt.Errorf("install %s: npm install %s: %w", entry.Name, entry.Package, err)
 	}
 	dest, err := writeNpmLauncher(entry)
 	if err != nil {
@@ -187,8 +221,12 @@ func installNpm(ctx context.Context, entry *Tool) (*InstallResult, error) {
 	if good, _ := Verify(entry.Binary); !good {
 		return nil, fmt.Errorf("install %s: installed to %s but verification failed", entry.Name, dest)
 	}
-	return &InstallResult{Name: entry.Name, Method: entry.Method, Path: dest, Status: "installed"}, nil
+	return &InstallResult{Name: entry.Name, Method: entry.Method, Path: dest, Status: "installed", Note: nodeNote}, nil
 }
+
+// npmInstallTimeout bounds an npm install including a possible
+// pinned Node tarball download (~35 MB) on a slow link.
+const npmInstallTimeout = 10 * time.Minute
 
 func writeNpmLauncher(entry *Tool) (string, error) {
 	pkg := strings.Split(entry.Package, "@")[0]
@@ -212,11 +250,20 @@ func writeNpmLauncher(entry *Tool) (string, error) {
 		}
 	}
 	binRel = strings.TrimPrefix(binRel, "./")
+	// The launcher prefers the pinned bundled node when it is
+	// present (per-user tarball route) and falls back to PATH
+	// node — either source alone keeps the tool working.
+	nodeTop := ""
+	if dir := bundledNodeDir(); dir != "" {
+		nodeTop = filepath.Base(dir)
+	}
 	if runtime.GOOS == "windows" {
 		dest := filepath.Join(BundledDir(), entry.Binary+".bat")
 		script := "@echo off\r\n" +
 			"rem shikari-managed launcher for " + entry.Name + " (npm " + entry.Package + ")\r\n" +
-			"node \"%~dp0npm\\node_modules\\" + pkg + "\\" + strings.ReplaceAll(binRel, "/", "\\") + "\" %*\r\n"
+			"set \"NODE_BIN=node\"\r\n" +
+			"if exist \"%~dp0" + nodeTop + "\\node.exe\" set \"NODE_BIN=%~dp0" + nodeTop + "\\node.exe\"\r\n" +
+			"\"%NODE_BIN%\" \"%~dp0npm\\node_modules\\" + pkg + "\\" + strings.ReplaceAll(binRel, "/", "\\") + "\" %*\r\n"
 		if err := os.WriteFile(dest, []byte(script), 0o755); err != nil {
 			return "", err
 		}
@@ -226,7 +273,9 @@ func writeNpmLauncher(entry *Tool) (string, error) {
 	script := "#!/bin/sh\n" +
 		"# shikari-managed launcher for " + entry.Name + " (npm " + entry.Package + ")\n" +
 		"BUNDLED_DIR=\"$(CDPATH= cd -- \"$(dirname -- \"$0\")\" && pwd)\"\n" +
-		"exec node \"$BUNDLED_DIR/npm/node_modules/" + pkg + "/" + binRel + "\" \"$@\"\n"
+		"NODE_BIN=node\n" +
+		"if [ -x \"$BUNDLED_DIR/" + nodeTop + "/bin/node\" ]; then NODE_BIN=\"$BUNDLED_DIR/" + nodeTop + "/bin/node\"; fi\n" +
+		"exec \"$NODE_BIN\" \"$BUNDLED_DIR/npm/node_modules/" + pkg + "/" + binRel + "\" \"$@\"\n"
 	if err := os.WriteFile(dest, []byte(script), 0o755); err != nil {
 		return "", err
 	}

@@ -15,7 +15,7 @@ func fullFlowArgvInput() FlowArgvInput {
 		Template: "templates/tech.yaml", Query: "lab",
 		Keyword: "lab", Ports: "80,443", Service: "ssh",
 		UserList: "staged/users.txt", PassList: "staged/pass.txt",
-		HashFile: "staged/hash.txt", HashMode: "0",
+		HashFile: "staged/hash.txt", HashMode: "0", AppsFile: "staged/technologies.json",
 		ScopeHosts: []string{"example.test"}, HostCapRate: 5,
 		Targets: 10, UnitsPerTarget: 100,
 		Approvals: map[string]bool{

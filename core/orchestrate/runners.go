@@ -255,7 +255,7 @@ func DefaultDAG(cfg Config) (*DAG, error) {
 		"katana":      {discovery.KatanaArgs(base, 5)},
 		"gau":         {{"--subs", "--threads", "1", "--timeout", "15", "--retries", "1"}}, // batch09 pins
 		"waybackurls": {{}},
-		"webanalyze":  {WebanalyzeArgs(base, "")},
+		"webanalyze":  {WebanalyzeArgs(base, "technologies.json")},                                                                          // stand-in path like gobuster -w: real runner passes the provisioned file beside the binary; template token is {apps_file}
 		"ffuf":        {{"-u", base + "/FUZZ", "-w", "-", "-mc", "200,301,302,403", "-s", "-rate", "5", "-t", "2", "-ac", "-timeout", "5"}}, // batch09: -t vendor 40, -ac kills soft-404 FP (live lab) // base argv (common-paths). Phase B: when a strategy engine is set, the fallback's RUNTIME argv varies per the selected strategy (profile-governed: wordlist, extensions, status-match, recursion, filter, method) — the drift check guards the declared base argv at construction; the strategy variation is validated by the strategy-profile loader, not by this map.
 		"gobuster":    {{"dir", "-u", base, "-w", "shikari-gobuster-wordlist.txt", "-t", "2", "--delay", "400ms", "-s", "200,301,302,403", "-q", "--no-progress", "-e", "--status-codes-blacklist="}},
 	}
@@ -899,26 +899,14 @@ func WebanalyzeArgs(base, appsFile string) []string {
 	return argv
 }
 
-// webanalyzeAppsFile resolves technologies.json next to the
-// binary, in the cwd, or in ~/ . Live lab 16 Dec: the file
-// exists nowhere on the laptop, so every webanalyze run
-// FTL'd "could not find the technologies file" and reported
-// 0 tech. Missing file = named BLOCKED skip.
+// webanalyzeAppsFile resolves technologies.json via the tools
+// package (beside the resolved binary first, where install
+// provisions it; then bundled dir/cwd/home). The old local copy
+// never looked beside the binary, so a provisioned file was
+// invisible and every run BLOCKED (lane FLOW-ARGV). Missing
+// file = named BLOCKED skip, never 0 tech.
 func webanalyzeAppsFile() string {
-	var candidates []string
-	if exe, err := os.Executable(); err == nil {
-		candidates = append(candidates, filepath.Join(filepath.Dir(exe), "technologies.json"))
-	}
-	candidates = append(candidates, "technologies.json")
-	if home, err := os.UserHomeDir(); err == nil {
-		candidates = append(candidates, filepath.Join(home, "technologies.json"))
-	}
-	for _, c := range candidates {
-		if _, err := os.Stat(c); err == nil {
-			return c
-		}
-	}
-	return ""
+	return tools.WebanalyzeAppsFile()
 }
 
 func (r *runnerEnv) webanalyze(ctx context.Context, st *State) (*StepOutput, error) {
