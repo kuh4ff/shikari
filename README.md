@@ -213,7 +213,7 @@ Every hunt ends with a bundle you can hand to a developer or a triager:
 - **Your credentials stay yours.** API keys and test-account sessions are
   stored owner-only, never printed (masked views only), validated before
   saving. Use only your own test accounts — never anyone else's data.
-- **No telemetry.** No analytics, no crash reporting, no usage pings.
+- **No telemetry.** No analytics, no crash reporting, no usage pings. The update check (`shikari update`, plus a cached notice refreshed at most once per 24h) sends only a plain GET to the GitHub releases API — no identifier, no usage data — and `SHIKARI_NO_UPDATE_CHECK=1` turns the passive notice off.
 
 > ⚠️ **Dual-use disclosure.** SHIKARI is a dual-use security testing tool
 > for websites you own or are explicitly authorised to test (bug bounty
@@ -259,7 +259,8 @@ Run `shikari <command> --help` for full flags.
 **Does it work on Windows?** Yes, natively; 47 linux-only catalog tools need WSL there.
 **Do I need API keys or AI?** No. Both are optional; missing pieces degrade honestly with named reasons.
 **Can I use it for bug bounty?** Yes — that is what it is built for, inside program scope and rules.
-**Does it send my data anywhere?** No telemetry. Only your authorised testing traffic and downloads you request.
+**Does it send my data anywhere?** No telemetry. Only your authorised testing traffic, downloads you request, and the identifier-free GitHub update check described above.
+**How do I update?** Run `shikari update` — it checks GitHub Releases, asks before downloading, verifies the SHA-256 checksum, and keeps a rollback copy. `shikari update --check` only reports whether a newer version exists.
 **Where do payloads come from?** Payload lists are not bundled. On your explicit consent they are fetched from upstream PayloadsAllTheThings (MIT), pinned and hash-verified — see Install.
 **Is it a replacement for Burp Suite?** No — it complements manual testing: SHIKARI automates recon, hunting and evidence; your manual per-endpoint testing stays yours.
 

@@ -102,6 +102,14 @@ func doctorChecksProgress(home, source string, probeAI bool, progress func(docto
 		len(env.HunterSpecs)+len(bugclasses.All)+len(psw.All),
 		len(env.HunterSpecs), len(bugclasses.All), len(psw.All)), "")
 
+	// Update: cached GitHub-release notice (24h cache, doctor
+	// refreshes a stale cache once, bounded; offline is a named
+	// WARN with the stale result, never a FAIL).
+	{
+		c := doctorUpdateCheck()
+		add(c.Name, c.Status, c.Detail, c.Fix)
+	}
+
 	// Home / data dir.
 	if info, err := os.Stat(home); err != nil || !info.IsDir() {
 		add("home", "WARN", fmt.Sprintf("%s does not exist yet (source: %s)", home, source),

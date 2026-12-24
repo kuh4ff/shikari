@@ -69,7 +69,7 @@ var updateTrackedFiles = []string{
 
 // updateRemoteSourceNone is the honest remote-source statement:
 // no git remote, no update server. Never replaced by a guess.
-const updateRemoteSourceNone = "none — no git remote, no update server configured (local state only)"
+const updateRemoteSourceNone = "local mode (--local): brains/catalog/tools from local state only; binary updates come from GitHub via `shikari update`"
 
 // updateState is the recorded baseline in update-state.json.
 type updateState struct {
@@ -775,7 +775,11 @@ func updateRunTwinGate(port int) (confirmed, candidates, rejected, endpoints int
 	return t.Confirmed, t.Candidates, t.Rejected, t.Endpoints, nil
 }
 
-func cmdUpdate(args []string) error {
+// cmdUpdateLocal is the legacy local-state updater (plan/77),
+// reached via `shikari update --local` or its historic flags.
+// Bare `shikari update` is the GitHub release update
+// (cmd_github_update.go).
+func cmdUpdateLocal(args []string) error {
 	dryRun := hasFlag(args, "--dry-run")
 	checkOnly := hasFlag(args, "--check-only")
 	rebuildFlag := hasFlag(args, "--rebuild")

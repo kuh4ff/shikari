@@ -30,6 +30,15 @@ func TestMain(m *testing.M) {
 			_ = os.Setenv("SHIKARI_TOOLS_DIR", empty)
 		}
 	}
+	// Update-check cache: isolate from the operator's real cache
+	// so doctor/bare-notice code in tests never reads it or
+	// refreshes over the network (0.162.10). Update tests
+	// override with t.Setenv + a local release server.
+	if os.Getenv("SHIKARI_UPDATE_CACHE_FILE") == "" {
+		_ = os.Setenv("SHIKARI_UPDATE_CACHE_FILE",
+			filepath.Join(os.TempDir(), "shikari-root-test-no-update-cache.json"))
+		_ = os.Remove(os.Getenv("SHIKARI_UPDATE_CACHE_FILE"))
+	}
 	if path := os.Getenv("PATH"); path != "" {
 		kept := make([]string, 0, 32)
 		for _, entry := range filepath.SplitList(path) {

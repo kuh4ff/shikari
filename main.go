@@ -119,6 +119,11 @@ func main() {
 	}
 	cmd, args := normalizeArgs(argv)
 	maybeChdirHome(cmd, args, homeFlag)
+	if len(argv) == 0 {
+		// Bare `shikari`: cached update notice (24h cache,
+		// background refresh, offline silent) before the TUI.
+		bareUpdateNotice()
+	}
 	if cmd == "--help" || cmd == "-h" {
 		usage()
 		return
@@ -834,7 +839,9 @@ values never shown), tool catalog counts, WSL, AI status, setup
 state, Chrome, CA trust, session distinctness, OAST (managed
 client auto-restarts at tool start; --probe PASS only on an
 observed callback), disk
-space, PATH. Doctor changes nothing and makes no network call
+space, PATH, update (cached GitHub-release notice, 24h cache;
+a stale cache refreshes once, bounded, offline named as WARN).
+Doctor changes nothing and makes no other network call
 unless --probe, which runs the setup-wizard live tests (Chrome
 browse, proxy MITM chain, OAST callback, keys test, AI ping
 both API shapes, WSL tool probe). Exit 1 only on a FAIL check;
@@ -900,36 +907,38 @@ Nothing is changed unless --write-ps1 is given.
            (default path: ./install-path.ps1) — it is never
            executed here; run it on the laptop yourself.
 `,
-	"update": `Usage: shikari update [--dry-run | --check-only] [--source <dir>] [--rebuild] [--payloads] [--safe] [--port 12805]
+	"update": `Usage: shikari update [--check] [--yes]
+       shikari update --local [--dry-run | --check-only] [--source <dir>] [--rebuild] [--payloads] [--safe] [--port 12805]
 
-One-command self-update (plan/77), in order: (1) check hunter
-brains (hunters/brains.json + the embedded copy), magic payloads
-(32 generators), tools catalog (catalog.json + flow.json +
-pipelines.json) and both binaries against the baseline in
-update-state.json; (2) apply what is available — backup first
-(backups/update-<timestamp>/), repair missing tools from their
-recorded sources, rebuild both binaries when source is newer;
-(3) self-verify: gofmt, go vet, go build, shikari truth
-(121/121), go test ./... and the twin gate (44 confirmed / 70
-candidates / 0 rejected, payloads OFF); (4) on ANY regression
-roll back to the backup automatically and report it.
-  --dry-run    show what would change, change nothing.
-  --check-only no changes; exit 0 = up to date, 2 = updates
-               available (for a cron watcher), 1 = error.
-  --source <dir> local directory holding replacement brains.json /
-               catalog.json / flow.json / pipelines.json /
-               registry.yaml — validated before any overwrite.
-               Without it, checks are local-only: NO remote update
-               server and NO git remote exist in this repo, so no
-               remote check is invented.
-  --rebuild    rebuild both binaries even when not stale.
-  --payloads   allow payload-content changes from --source.
-               Without it, payloads are verify-only.
-  --safe       default (always on): no destructive step.
-  --port N     twin-gate port (default 12805; next free port is
-               tried when busy).
-config/scope.yaml, config/sessions.json and shikari.db are never
-touched. The X-Bug-Bounty header behaviour is untouched.
+GitHub release update (default): checks the latest release of
+github.com/kuh4ff/shikari. When this build is older it shows a
+notice and, only with your consent (prompt, or --yes), downloads
+the archive for this OS/arch, verifies its SHA-256 against the
+release checksums.txt BEFORE extracting, proves the staged
+binary reports the expected version, then atomically replaces
+the current binary (Windows: running .exe renamed aside first).
+A rollback copy (shikari.bak-prev) is kept; config/data are
+never touched. The running process keeps the old version; the
+next run uses the new one.
+  --check      notice only, download nothing. Exit 0 = up to
+               date, 2 = update available, 1 = check failed
+               (offline is named, never silent here).
+  --yes, -y    consent without the prompt (scripts). Without a
+               TTY and without --yes, nothing is downloaded.
+Bare shikari and shikari doctor show a cached notice from
+the last check (24h cache in the user cache dir; no network on
+every start, offline silent at bare start, named in doctor).
+SHIKARI_NO_UPDATE_CHECK=1 disables those passive notices.
+  --local      legacy local-state updater (plan/77): brains,
+               payloads, tools catalog and binaries checked
+               against update-state.json, backup first, tools
+               repaired, binaries rebuilt when source is newer,
+               self-verify (gofmt, vet, build, truth, tests,
+               twin gate), automatic rollback on regression.
+               Its flags (--dry-run, --check-only, --source,
+               --rebuild, --payloads, --port) imply --local.
+config/scope.yaml, config/sessions.json and shikari.db are
+never touched by either mode.
 `,
 	"auth": `Usage: shikari auth add --role <role> --paste | shikari auth import <file.json> |
        shikari auth list | shikari auth test | shikari auth identify |
