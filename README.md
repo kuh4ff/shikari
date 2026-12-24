@@ -244,9 +244,8 @@ your consent, never bundled.
 
 ## Author
 
-Built by **Kushal Raj ([@kuh4ff](https://github.com/kuh4ff))** — bug bounty
-hunter and security researcher from India.
-[LinkedIn](https://www.linkedin.com/in/kuashal-kumawat/) ·
+Built by **Kuashal ([@kuh4ff](https://github.com/kuh4ff))** — bug bounty
+hunter and security researcher.
 [GitHub profile](https://github.com/kuh4ff)
 
 <div align="center">
