@@ -27,7 +27,6 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"strconv"
 	"strings"
 	"time"
 )
@@ -160,7 +159,7 @@ func BudgetFromArgv(argv []string, stdin string) (hosts []string, rate int, ok b
 			if !hasVal && i+1 < len(argv) {
 				v = argv[i+1]
 			}
-			if n, err := strconv.Atoi(strings.TrimSpace(v)); err == nil && n > 0 {
+			if n, ok := parseRateFlagValue(v); ok {
 				rate = n
 			}
 			continue
@@ -211,9 +210,26 @@ func BudgetFromArgv(argv []string, stdin string) (hosts []string, rate int, ok b
 				}
 			}
 		}
+		// Lane L (25 Dec 2026): per-tool host flag shapes +
+		// passive/local and few-shot bounded argv shapes
+		// (tool_budget_laneL.go). Rate=1 reservation hai,
+		// target-load accounting -- third-party qps claim nahi.
+		laneLHostScan(tool, argv, addHost, addURL)
 		if r, ok := pacingRateFromArgv(tool, argv); ok {
 			rate = r
 		} else if singleShotRate(tool, argv) {
+			rate = 1
+		} else if passiveLeaseRate(tool, argv, stdin) {
+			rate = 1
+		} else if succPassiveLeaseRate(tool, argv, stdin) {
+			rate = 1
+		} else if fewShotLeaseRate(tool, argv) {
+			rate = 1
+		} else if succFewShotLeaseRate(tool, argv) {
+			rate = 1
+		} else if nextLeaseFewShotRate(tool, argv) {
+			// Next-lease lane: graphw00f detect-only bounded
+			// sequential probe (tool_budget_nextlease.go).
 			rate = 1
 		} else {
 			return nil, 0, false
@@ -260,17 +276,22 @@ func RewriteArgvRate(argv []string, rate int) []string {
 		rate = 1
 	}
 	for i, a := range out {
-		name, _, hasVal := a, "", false
+		name, val, hasVal := a, "", false
 		if eq := strings.Index(a, "="); eq > 0 && strings.HasPrefix(a, "-") {
-			name, hasVal = a[:eq], true
+			name, val, hasVal = a[:eq], a[eq+1:], true
 		}
 		if !rateFlagNames[name] {
 			continue
 		}
+		cur := val
+		if !hasVal && i+1 < len(out) {
+			cur = out[i+1]
+		}
+		rendered := renderRateFlagValue(cur, rate)
 		if hasVal {
-			out[i] = name + "=" + strconv.Itoa(rate)
+			out[i] = name + "=" + rendered
 		} else if i+1 < len(out) {
-			out[i+1] = strconv.Itoa(rate)
+			out[i+1] = rendered
 		}
 	}
 	// Pacing-bounded argv: partial grant par delay badhao,

@@ -73,7 +73,11 @@ func TestFlowSeedManualBuilderConsistency(t *testing.T) {
 	if cov.Gaps["manual"] != manual {
 		t.Fatalf("manual argv gap=%d, want manual gate %d", cov.Gaps["manual"], manual)
 	}
-	if cov.Built+cov.Gaps["manual"]+cov.Gaps["no-builder"]+cov.Gaps["missing-input"]+cov.Gaps["approve-required"] != cov.Total {
+	gapSum := 0
+	for _, n := range cov.Gaps {
+		gapSum += n
+	}
+	if cov.Built+gapSum != cov.Total {
 		t.Fatalf("coverage does not sum: %+v", cov)
 	}
 	// Parser audit after fix: bound = non-manual, gap = manual.

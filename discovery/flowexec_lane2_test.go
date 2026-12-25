@@ -32,8 +32,12 @@ func fullFlowExecTemplate() FlowExecRequest {
 			// flows read missing-input here while the
 			// tools census built them — mirror drift, not
 			// a flow change.
-			AppsFile:   "staged/technologies.json",
-			ScopeHosts: []string{"example.test"}, HostCapRate: 5,
+			AppsFile: "staged/technologies.json",
+			// Successor lane1: {resolvers_file} split from
+			// {input_file} (puredns/shuffledns -r); mirror
+			// tools.fullFlowArgvInput.
+			ResolversFile: "staged/resolvers.txt",
+			ScopeHosts:    []string{"example.test"}, HostCapRate: 5,
 			Targets: 10, UnitsPerTarget: 100,
 		},
 		Stdin: "lab.example.test\n",
@@ -80,6 +84,42 @@ func allApprovals() map[string]bool {
 // All-approve-confirmed scenarios (allowUnverified linux/wsl,
 // windows no-wsl) me koi delta nahi: choke wahan exact
 // exploit approval+confirmation se pass hota hai.
+// Lane L pin update (25 Dec 2026): purane pins (built 159,
+// lease 204, flags 63) Lane A builders se pehle ke the --
+// no-builder 38->0 aur missing-input drift dusri lanes ka hai,
+// yahan absorb ho raha hai, chhupaya nahi. Lane L se pehle ka
+// measured baseline (probe-before): all-approve built 192
+// lease-uncovered 204, verified-only built 138
+// flags-unverified 93, auto-only built 79. Lane L delta:
+// lease 204->100, flags 93->13, built 192->296. Baki named:
+// lease 100 (concurrency-only/DNS-bulk/sequential-no-pacing/
+// local-no-host), flags 13 (nikto/grype/gosec/schemathesis/
+// jwt_tool, wajah ALLRUN-LANE-L.md me).
+// Successor Lane-2 pin update (25 Dec 2026): measured
+// before (probe-before, parallel-lane drift ke saath:
+// missing-input 8->14 shuffledns-side, lease 100->97):
+// all-approve built 293 lease 97, verified-only built 281
+// flags 13 lease 96, auto-only built 192 flags 7 lease 63.
+// Lane-2 delta: lease -16 distinct (xsstrike pacing 2,
+// wafw00f 2, graphql-cop 2, dnsrecon-crt 1, sdlookup 2,
+// hakrevdns 2, gotator/mapcidr offline-seed 5), flags -7
+// distinct (gosec 3, grype 3, schemathesis 1). After:
+// all-approve built 309 lease 81, verified-only built 304
+// flags 6 (nikto 4 + jwt_tool 2 named) lease 80, auto-only
+// built 209 flags 1 lease 52. Approve 135 / manual 38
+// har scenario me unchanged -- gate sacred proof.
+// Parallel missing-input lane usi beech land hui: missing
+// 14->8, unme se 3 supplied flows lease-uncovered nikle
+// (lease 81->84, built 309->312).
+// Next-lease lane (25 Dec): lease -2 distinct (graphw00f
+// detect-only few-shot 1, xnlinkfinder f2 -rl crawl 1);
+// jwt_tool f1 built-unverified -> secret-input gap (token
+// never argv), f2 flags-verified lekin lease named; titus
+// f2 --validate argv fix, lease named. All-approve built
+// 312->313 lease 84->82 secret-input 1; verified-only flags
+// 6->4 (nikto only) lease 83->82; auto built 211->213 lease
+// 54->52 flags 1->0 secret-input 1. Approve 135 / manual 38
+// har scenario me unchanged -- gate sacred proof.
 func TestFlowExecClassifyCounts(t *testing.T) {
 	scenarios := []struct {
 		name  string
@@ -87,33 +127,33 @@ func TestFlowExecClassifyCounts(t *testing.T) {
 		built int
 		gaps  map[string]int
 	}{
-		{"auto-only linux", func(r *FlowExecRequest) {}, 77, map[string]int{"approve-required": 135, "flags-unverified": 37, "lease-uncovered": 125, "manual": 38, "missing-input": 3, "no-builder": 28}},
+		{"auto-only linux", func(r *FlowExecRequest) {}, 213, map[string]int{"approve-required": 135, "lease-uncovered": 52, "manual": 38, "missing-input": 4, "secret-input": 1}},
 		{"all-approve confirmed linux allowUnverified", func(r *FlowExecRequest) {
 			r.Approvals = allApprovals()
 			r.ApproveConfirmed = true
 			r.AllowUnverified = true
-		}, 159, map[string]int{"lease-uncovered": 204, "manual": 38, "missing-input": 3, "no-builder": 38, "platform": 1}},
+		}, 313, map[string]int{"lease-uncovered": 82, "manual": 38, "missing-input": 8, "platform": 1, "secret-input": 1}},
 		{"all-approve confirmed linux verified-only", func(r *FlowExecRequest) {
 			r.Approvals = allApprovals()
 			r.ApproveConfirmed = true
-		}, 135, map[string]int{"flags-unverified": 63, "lease-uncovered": 165, "manual": 38, "missing-input": 3, "no-builder": 38, "platform": 1}},
+		}, 309, map[string]int{"flags-unverified": 4, "lease-uncovered": 82, "manual": 38, "missing-input": 8, "platform": 1, "secret-input": 1}},
 		{"all-approve NOT confirmed linux allowUnverified", func(r *FlowExecRequest) {
 			r.Approvals = allApprovals()
 			r.AllowUnverified = true
-		}, 92, map[string]int{"approve-required": 135, "lease-uncovered": 147, "manual": 38, "missing-input": 3, "no-builder": 28}},
+		}, 213, map[string]int{"approve-required": 135, "lease-uncovered": 52, "manual": 38, "missing-input": 4, "secret-input": 1}},
 		{"all-approve confirmed windows no-wsl allowUnverified", func(r *FlowExecRequest) {
 			r.Approvals = allApprovals()
 			r.ApproveConfirmed = true
 			r.AllowUnverified = true
 			r.GOOS = "windows"
-		}, 107, map[string]int{"lease-uncovered": 165, "manual": 38, "no-builder": 25, "platform": 108}},
+		}, 240, map[string]int{"lease-uncovered": 55, "manual": 38, "missing-input": 1, "platform": 108, "secret-input": 1}},
 		{"all-approve confirmed windows wsl allowUnverified", func(r *FlowExecRequest) {
 			r.Approvals = allApprovals()
 			r.ApproveConfirmed = true
 			r.AllowUnverified = true
 			r.GOOS = "windows"
 			r.WSLAvailable = true
-		}, 159, map[string]int{"lease-uncovered": 205, "manual": 38, "missing-input": 3, "no-builder": 38}},
+		}, 313, map[string]int{"lease-uncovered": 83, "manual": 38, "missing-input": 8, "secret-input": 1}},
 	}
 	for _, sc := range scenarios {
 		req := fullFlowExecTemplate()
@@ -260,12 +300,15 @@ func TestFlowExecAuditDimensions(t *testing.T) {
 		t.Fatalf("seed shape drift: tools=%d gates=%v approveClasses=%d platform=%v builders=%d",
 			len(toolsSeen), gateCount, len(approveClass), platformFlows, len(builderFlows))
 	}
-	if cls.Built != 159 || len(argvSeen) != 86 || dupGroups != 35 || dupFlows != 108 ||
-		offlineBuilt != 40 || leaseBuilt != 120 || len(binaryMismatch) != 7 {
+	// Next-lease: built +1 net (graphw00f/xn-f2 lease-covered
+	// +2, jwt f1 secret-input -1 offline), distinct argv +1,
+	// binary!=tool +1 (xnlinkfinder f2 now built).
+	if cls.Built != 313 || len(argvSeen) != 162 || dupGroups != 72 || dupFlows != 223 ||
+		offlineBuilt != 72 || leaseBuilt != 242 || len(binaryMismatch) != 13 {
 		t.Fatalf("executor-built drift: built=%d distinctArgv=%d dup=%d/%d offline=%d lease=%d binaryMismatch=%d",
 			cls.Built, len(argvSeen), dupGroups, dupFlows, offlineBuilt, leaseBuilt, len(binaryMismatch))
 	}
-	if len(allArgv) != 166 || dg != 101 || df != 299 {
+	if len(allArgv) != 201 || dg != 98 || df != 293 {
 		t.Fatalf("builder collapse drift: distinctArgv=%d dupGroups=%d dupFlows=%d", len(allArgv), dg, df)
 	}
 	for _, e := range dupExamples {
@@ -381,9 +424,17 @@ func TestFlowExecSafetyGates(t *testing.T) {
 		t.Fatalf("stdin in-scope: %+v", out)
 	}
 
-	// Lease-uncovered network argv never launches.
+	// Lease-uncovered network argv never launches. (Lane L:
+	// gau ab passive-lease covered hai; gxss concurrency-only
+	// named lease-uncovered hai -- wahi example hai ab.)
 	req = base
-	req.FlowID = "gau.f1-apex-archive-sweep"
+	req.FlowID = "gxss.f1-chunked-reflection-flow"
+	// Successor Lane-2: gxss gate is approve:payloads, so the
+	// lease example must grant+confirm payloads first or it
+	// gaps approve-required and never reaches the lease check
+	// (pre-existing test bug, Lane L safety.txt same FAIL).
+	req.Approvals = map[string]bool{"payloads": true}
+	req.ApproveConfirmed = true
 	req.AllowUnverified = true
 	if out := ExecuteFlowExec(req); out.GapKind != "lease-uncovered" || out.Status.Ran {
 		t.Fatalf("lease-uncovered: %+v", out)

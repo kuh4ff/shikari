@@ -38,13 +38,24 @@ func TestFlowArgvPhaseFallbackLaneE(t *testing.T) {
 	// unew positional (1 flow) lab-verified flips move 3 built
 	// flows unverified -> verified (298/65 -> 301/62); webanalyze
 	// -apps {apps_file} builds under full synthetic input.
-	if cov.Total != 443 || cov.Built != 363 || cov.BuiltCore != 65 ||
-		cov.BuiltPipeline != 298 || cov.BuiltVerified != 301 ||
-		cov.BuiltUnverified != 62 {
+	// ALLRUN Lane A (25 Dec): 38 former no-builder flows build
+	// 33 distinct argv (verified +3: john/gf/unfurl-keys) and 5
+	// named missing-input gaps; no-builder 38 -> 0.
+	// ALLRUN successor (25 Dec): Lane L upstream-shape flips +
+	// Lane2 gosec/grype/schemathesis verified flips move built
+	// flows unverified -> verified (304/92 -> 390/6); built and
+	// gaps unchanged. Pin is measured truth, not a target.
+	// Next-lease (25 Dec): jwt_tool f1 built-unverified ->
+	// secret-input gap, f2 unverified -> verified (390/6 ->
+	// 391/4, nikto 4 named); built 396 -> 395 pipeline 330.
+	if cov.Total != 443 || cov.Built != 395 || cov.BuiltCore != 65 ||
+		cov.BuiltPipeline != 330 || cov.BuiltVerified != 391 ||
+		cov.BuiltUnverified != 4 {
 		t.Fatalf("argv coverage drift: %+v gaps=%v", cov, cov.Gaps)
 	}
-	if cov.Gaps["manual"] != 38 || cov.Gaps["no-builder"] != 38 ||
-		cov.Gaps["missing-input"] != 3 || cov.Gaps["approve-required"] != 1 {
+	if cov.Gaps["manual"] != 38 || cov.Gaps["no-builder"] != 0 ||
+		cov.Gaps["missing-input"] != 8 || cov.Gaps["approve-required"] != 1 ||
+		cov.Gaps["secret-input"] != 1 {
 		t.Fatalf("argv gaps drift: %v (no-builder flows %v)",
 			cov.Gaps, cov.GapFlows["no-builder"])
 	}
@@ -73,21 +84,33 @@ func TestFlowArgvPhaseFallbackLaneE(t *testing.T) {
 			}
 		}
 	}
-	if fallbackBuilt != 33 {
-		t.Fatalf("phase-fallback built=%d want 33 distinct", fallbackBuilt)
+	// Next-lease: 33 -> 31 (jwt f1 secret-input gap, jwt f2
+	// exact validate-phase invocation; xn/titus f1 variant-
+	// token fallback builds still count as fallback).
+	if fallbackBuilt != 31 {
+		t.Fatalf("phase-fallback built=%d want 31 distinct", fallbackBuilt)
 	}
 
-	// Ambiguous variant sets stay named gaps, never a guessed pick.
+	// ALLRUN Lane A: the former ambiguous variant sets now build
+	// a named argv (unfurl json/keys, jsluice patterns/query, gf
+	// custom pattern) or a named missing-input gap (gf class not
+	// supplied) -- never a guessed variant, never no-builder.
 	for _, id := range []string{
-		"gf.f1-pattern-class-routing-over", "gf.f2-custom-pattern-target-specific",
+		"gf.f2-custom-pattern-target-specific",
 		"unfurl.f1-extract-domains-paths-keys", "unfurl.f2-param-key-frequency-inventory",
 		"jsluice.f3-custom-patterns", "jsluice.f4-query-mode",
 	} {
 		tool, f := flowByID(t, reg, id)
+		if _, err := BuildFlowArgv(tool, f, fullFlowArgvInput()); err != nil {
+			t.Fatalf("%s must build via allrun-laneA, got %v", id, err)
+		}
+	}
+	{
+		tool, f := flowByID(t, reg, "gf.f1-pattern-class-routing-over")
 		_, err := BuildFlowArgv(tool, f, fullFlowArgvInput())
 		g, ok := err.(*FlowArgvGap)
-		if !ok || g.Kind != "no-builder" || !strings.Contains(g.Detail, "ambiguous") {
-			t.Fatalf("%s must stay ambiguous no-builder gap, got %v", id, err)
+		if !ok || g.Kind != "missing-input" || !strings.Contains(g.Detail, "pattern class") {
+			t.Fatalf("gf f1 without class must gap missing-input naming the class, got %v", err)
 		}
 	}
 	// Variant-token match picks the named variant only.

@@ -86,6 +86,13 @@ type FlowArgvInput struct {
 	HashFile   string
 	HashMode   string
 	AppsFile   string // webanalyze technologies.json definitions (resolved beside the binary by the runner)
+	// ResolversFile is the operator DNS resolvers list
+	// (puredns/shuffledns -r), deliberately separate from
+	// InputFile: puredns resolve takes the host list AND
+	// -r resolvers, and one placeholder for both made the
+	// template unbuildable honestly (allrun successor
+	// lane1, Lane M defect 1).
+	ResolversFile string
 
 	// ScopeHosts are the in-scope roots. Required for network
 	// flows (fail-closed); ignored for offline flows.
@@ -312,11 +319,15 @@ func parallelismFlagsFor(tool string) map[string]bool {
 		"--worker": true, "--workers": true,
 	}
 	switch tool {
-	case "httpx", "dnsx", "ffuf", "arjun":
+	case "httpx", "dnsx", "ffuf", "arjun", "xsstrike":
 		m["-t"] = true
 	case "katana", "naabu", "nuclei":
 		m["-c"] = true
 		m["-bs"] = true
+	case "xnlinkfinder":
+		// -p/--processes threads (v8.2 README, default 25);
+		// template pins 1, clamp keeps it there.
+		m["-p"] = true
 	}
 	return m
 }
@@ -369,16 +380,27 @@ func rewriteRateAndParallelism(tool string, argv []string, b DerivedFlowBudget) 
 		}
 		switch {
 		case flowRateFlags[name] && b.RatePerSec > 0:
-			if n, err := strconv.Atoi(strings.TrimSpace(cur)); err != nil || n > b.RatePerSec || n <= 0 {
+			// Successor Lane-2: schemathesis --rate-limit
+			// carries a unit suffix (5/s, 300/m). Bare-int
+			// rewrite turned 5/s into "2", invalid argv.
+			// Clamp the numeric part, preserve the suffix;
+			// a slower template value stays untouched.
+			if n, suffix, ok := parseFlowRateValue(cur); !ok {
 				setVal(strconv.Itoa(b.RatePerSec))
+			} else if suffix == "/m" {
+				if n > b.RatePerSec*60 {
+					setVal(strconv.Itoa(b.RatePerSec*60) + suffix)
+				}
+			} else if n > b.RatePerSec {
+				setVal(strconv.Itoa(b.RatePerSec) + suffix)
 			}
 		case par[name]:
 			if n, err := strconv.Atoi(strings.TrimSpace(cur)); err == nil && n > b.Parallelism {
 				setVal(strconv.Itoa(b.Parallelism))
 			}
 		case name == "--delay" && b.RatePerSec > 0:
-			if tool == "sqlmap" || tool == "ghauri" || tool == "xsser" {
-				// sqlmap/ghauri/xsser --delay is seconds (float);
+			if tool == "sqlmap" || tool == "ghauri" || tool == "xsser" || tool == "commix" {
+				// sqlmap/ghauri/xsser/commix --delay is seconds (float);
 				// dalfox/gobuster ms. Unit galat = 500s delay bug
 				// (gaps lane, 22 Dec 2026).
 				want := 1.0 / float64(b.RatePerSec)
@@ -395,7 +417,9 @@ func rewriteRateAndParallelism(tool string, argv []string, b DerivedFlowBudget) 
 				want := (1000 + b.RatePerSec - 1) / b.RatePerSec
 				curMs, ok := parseDelayMs(cur)
 				if !ok || curMs < want {
-					if tool == "gobuster" {
+					if tool == "gobuster" || tool == "kiterunner" {
+						// kr --delay is a Go duration too
+						// (Lane L): bare ms int invalid argv
 						setVal(strconv.Itoa(want) + "ms")
 					} else {
 						setVal(strconv.Itoa(want))
@@ -540,15 +564,19 @@ func ValidateFlowArgv(tool string, f ToolFlow, argv []string, b DerivedFlowBudge
 			return gap("dangerous-flag", f, name+" requires approve:exploit")
 		}
 		if flowRateFlags[name] {
-			n, err := strconv.Atoi(strings.TrimSpace(cur))
-			if err != nil || n <= 0 {
+			n, suffix, ok := parseFlowRateValue(cur)
+			if !ok {
 				return gap("dangerous-flag", f, "rate flag "+name+" has non-positive value "+strconv.Quote(cur))
 			}
 			if b.Offline {
 				return gap("dangerous-flag", f, "rate flag "+name+" on offline flow")
 			}
-			if n > b.RatePerSec {
-				return gap("dangerous-flag", f, fmt.Sprintf("rate flag %s=%d exceeds derived lease rate %d", name, n, b.RatePerSec))
+			limit := b.RatePerSec
+			if suffix == "/m" {
+				limit = b.RatePerSec * 60
+			}
+			if n > limit {
+				return gap("dangerous-flag", f, fmt.Sprintf("rate flag %s=%s exceeds derived lease rate %d/s", name, cur, b.RatePerSec))
 			}
 		}
 		if par[name] {
@@ -807,7 +835,10 @@ func buildCoreArgv(tool string, f ToolFlow, in FlowArgvInput, b DerivedFlowBudge
 				return nil, "", err
 			}
 		}
-		argv := []string{"hydra", "-L", in.UserList, "-P", in.PassList, "-t", "1", "-f"}
+		// -W 1: wait 1s between connections a task performs
+		// (hydra man) -- pacing-bounded argv, lease derives
+		// rate=1 (Lane L). Gate approve:bruteforce unchanged.
+		argv := []string{"hydra", "-L", in.UserList, "-P", in.PassList, "-t", "1", "-W", "1", "-f"}
 		if in.OutputFile != "" {
 			argv = append(argv, "-o", in.OutputFile)
 		}
@@ -908,6 +939,7 @@ func placeholderVars(in FlowArgvInput) map[string]string {
 		"{output_base}": in.OutputBase, "{wordlist}": in.Wordlist,
 		"{template}": in.Template, "{query}": in.Query,
 		"{keyword}": in.Keyword, "{apps_file}": in.AppsFile,
+		"{resolvers_file}": in.ResolversFile,
 	}
 }
 
@@ -1083,6 +1115,13 @@ func BuildFlowArgv(tool string, f ToolFlow, in FlowArgvInput) (*FlowArgvResult, 
 		verified = true
 	} else if f.ArgvBuilder == "laneN4.newTool" {
 		argv, stdinKind, source, verified, err = buildPipelineArgv(tool, f, in)
+	} else if aargv, astdin, averified, aok, aerr := allrunLaneAArgv(tool, f, in, budget); aok {
+		// ALLRUN Lane A: the 38 former no-builder flows build a
+		// bounded argv or a named missing-input gap; gates were
+		// checked above and are re-checked by ValidateFlowArgv.
+		argv, stdinKind, err = aargv, astdin, aerr
+		source = "allrun-laneA:" + tool
+		verified = averified
 	} else if garg, gstdin, gok, gerr := gapsKeepArgv(tool, f, in); gok {
 		argv, stdinKind, err = garg, gstdin, gerr
 		source = "gaps-keep-builder:" + tool
@@ -1091,10 +1130,13 @@ func BuildFlowArgv(tool string, f ToolFlow, in FlowArgvInput) (*FlowArgvResult, 
 		argv, stdinKind, err = f1argv, f1stdin, f1err
 		source = "laneF1-no-pipeline:" + tool
 		// censys/shodan/cvemap flags help-verified on laptop
-		// 20 Dec 2026; cewl/exploitdb/openssl shapes come from
-		// the named signal runners, binary not present to
-		// help-verify (WSL/manual) -- counted unverified.
-		verified = tool == "censys" || tool == "shodan"
+		// 20 Dec 2026. Lane L 25 Dec 2026: cewl + openssl
+		// VM binary help verified (CeWL 6.1 -d/-m/--lowercase/
+		// -w; openssl s_client -help -connect/-servername/
+		// -verify_hostname/-showcerts); exploitdb upstream
+		// shape proof (searchsploit --json, official README).
+		verified = tool == "censys" || tool == "shodan" ||
+			tool == "cewl" || tool == "exploitdb" || tool == "openssl"
 	} else {
 		argv, stdinKind, source, verified, err = buildPipelineArgv(tool, f, in)
 	}
