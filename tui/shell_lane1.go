@@ -407,6 +407,7 @@ type ShellState struct {
 	Buttons          []FooterAction // main-pane button chips
 	InspectorMD      string
 	Footer           []FooterAction
+	CommandLine      string // visible ":"/palette input line; replaces footer actions while typing
 	Phases           []string
 	ActivePhase      int
 	PhaseStatus      []string // per-Phases status array: done|running|skipped|failed|unknown ("" = unknown)
@@ -696,7 +697,18 @@ func RenderShell(st ShellState, w, h int, reg *HitRegistry) string {
 	if meta != "" {
 		avail -= lipgloss.Width(meta) + 2
 	}
-	foot := " " + RenderFooterActionsAt(st.Footer, avail, footY, 2, st.Hover, st.Pressed, reg)
+	foot := ""
+	if st.CommandLine != "" {
+		// Typing mode (":" command / palette filter): the
+		// input line itself is the footer, cursor included,
+		// so the mode is never blind. Footer actions are
+		// neither drawn nor registered this frame - a click
+		// cannot fire a shortcut the user is typing over.
+		foot = " " + tok.style(tok.Accent, true).Render(truncate(st.CommandLine, avail))
+		meta = ""
+	} else {
+		foot = " " + RenderFooterActionsAt(st.Footer, avail, footY, 2, st.Hover, st.Pressed, reg)
+	}
 	if meta != "" {
 		foot = padVisible(foot, w-3-lipgloss.Width(meta)) + tok.style(tok.Muted, false).Render(meta)
 	}

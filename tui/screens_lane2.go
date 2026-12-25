@@ -103,6 +103,7 @@ func lane2Footer(active string, extra ...FooterAction) []FooterAction {
 	}
 	base := []FooterAction{
 		{Key: "ctrl+k", Label: "palette", Action: "palette", Enabled: true},
+		{Key: ":", Label: "command", Action: "command.mode", Enabled: true},
 		{Key: "/", Label: "search", Action: "search", Enabled: true},
 		{Key: "v", Label: "verbose", Action: "verbose.cycle", Enabled: true},
 		{Key: "?", Label: "help", Action: "help", Enabled: true},
@@ -243,12 +244,21 @@ func StartMenuState(in StartInput) ShellState {
 		"scope guard: only in-scope hosts are ever requested; out-of-scope is listed, never tested",
 		"exploitation is approval-gated per run, never default, never destructive",
 	)
+	// Enter opens the SELECTED row (same action as clicking
+	// it), never a fixed resume: with the cursor on "new hunt"
+	// and 0 sessions, enter used to hit the disabled resume
+	// button and only show a BLOCKED note - the target form
+	// never opened (human test 25 Dec, FAIL 3). Resume keeps
+	// its own key/chip and its row (down + enter).
 	st.Buttons = []FooterAction{
 		{Key: "n", Label: "new hunt", Action: "new", Enabled: true},
-		{Key: "enter", Label: "resume", Action: "resume", Enabled: resumeOK},
+		{Key: "enter", Label: "open selected", Action: "open.selected", Enabled: true},
+		{Key: "R", Label: "resume", Action: "resume", Enabled: resumeOK},
 		{Key: "s", Label: "setup", Action: "setup", Enabled: true},
 		{Key: "K", Label: "keys", Action: "keys.add", Enabled: true},
 	}
+	st.Footer = lane2Footer("start",
+		FooterAction{Key: "enter", Label: "open selected", Action: "open.selected", Enabled: true})
 	st.InspectorMD = "# Start\n\nBare `shikari` lands here. " +
 		"Setup gates are target-independent; test-a/b/c capture is " +
 		"offered only after a target is chosen, never in setup.\n\n" +
@@ -640,7 +650,16 @@ func PaletteScreenState(entries []PaletteEntry, query string, sel int) ShellStat
 		{Key: "enter", Label: "run", Action: "palette.run", Enabled: runOK},
 		{Key: "esc", Label: "close", Action: "palette.close", Enabled: true},
 	}
-	st.InspectorMD = "# Palette\n\nctrl+k / ctrl+p. Suggested " +
+	// Palette is a typing surface: q/v/?//: type into the
+	// filter, so the footer must not advertise them as
+	// shortcuts here (the filter line replaces the footer
+	// band while typing). Only enter/esc are live keys.
+	st.Footer = []FooterAction{
+		{Key: "enter", Label: "run", Action: "palette.run", Enabled: runOK},
+		{Key: "esc", Label: "close", Action: "palette.close", Enabled: true},
+	}
+	st.InspectorMD = "# Palette\n\nctrl+k / ctrl+p, then type to filter " +
+		"(the filter line is in the footer). Suggested " +
 		"commands first on an empty filter. Disabled rows stay " +
 		"visible as BLOCKED with the exact precondition, so the " +
 		"palette never offers a dead action silently."
@@ -887,6 +906,9 @@ type Lane2Model struct {
 	LaneAFrame int    // 0 = hub, else final kept-60 frame number
 	LaneATab   int    // hub group / screen tab
 	Query      string // search screen (frame 56) filter
+	PalQuery   string // palette screen type-to-filter query
+	CmdMode    bool   // ":" command line open (footer line visible)
+	CmdInput   string // ":" command line text, without the colon
 
 	width, height int
 	hits          *HitRegistry
@@ -938,7 +960,10 @@ func (m Lane2Model) State() ShellState {
 		}
 		st = WindowsPanesState(m.width, m.height, modal, depth)
 	case "palette":
-		st = PaletteScreenState(m.Data.Palette, "", m.Sel)
+		// The typed filter must reach the builder: this used
+		// to pass "" always, so palette typing filtered
+		// nothing (human test 25 Dec, FAIL 3).
+		st = PaletteScreenState(m.Data.Palette, m.PalQuery, m.Sel)
 	case "graphs":
 		st = GraphsFlowsState(m.Data.Graph, m.GraphTab)
 	case "book":
@@ -975,6 +1000,15 @@ func (m Lane2Model) State() ShellState {
 			}
 		}
 	}
+	// Visible input line in the footer band: ":" command
+	// mode and the palette filter both render what was
+	// typed, with the cursor - never a blind mode.
+	switch {
+	case m.CmdMode:
+		st.CommandLine = ":" + m.CmdInput + "▌  enter run · esc cancel · try :new :keys :setup :help"
+	case m.Screen == "palette":
+		st.CommandLine = "> " + m.PalQuery + "▌  type to filter · up/down select · enter run · esc close"
+	}
 	st.Verbose = m.Verbose
 	st.Frame = m.frame
 	st.Reduced = currentMotionPrefs().Reduced
@@ -1005,6 +1039,7 @@ func (m Lane2Model) View() tea.View {
 
 func (m Lane2Model) gotoScreen(id string) Lane2Model {
 	m.Screen, m.Sel, m.Note = id, 0, ""
+	m.PalQuery, m.CmdMode, m.CmdInput = "", false, ""
 	if id == "lanea" {
 		m.LaneAFrame, m.LaneATab, m.Query = 0, 0, ""
 	}
@@ -1062,6 +1097,73 @@ func (m Lane2Model) rowClickAction(idx int) (action, note string) {
 	return "", ""
 }
 
+// runShellCommand executes one typed ":" / palette command
+// name in the shell. Only commands with a real shell/host
+// destination run; live-hunt commands (validate, hunter,
+// endpoints...) name where they run instead of fake-running
+// here, and unknown names list what does work.
+func (m Lane2Model) runShellCommand(raw string) Lane2Model {
+	name := strings.ToLower(strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(raw), ":")))
+	if fields := strings.Fields(name); len(fields) > 0 {
+		name = fields[0] // args belong to the live screen
+	}
+	m.CmdMode, m.CmdInput = false, ""
+	switch name {
+	case "":
+		m.Note = "empty command - try :new :keys :setup :help"
+	case "new", "newhunt", "hunt", "target-new":
+		return m.Dispatch("new") // host: target form
+	case "resume":
+		if m.Data.Start.Sessions > 0 {
+			return m.Dispatch("resume")
+		}
+		m.Note = "resume is BLOCKED here - 0 hunt sessions stored, start a new hunt (:new)"
+	case "setup":
+		return m.Dispatch("setup")
+	case "keys":
+		return m.gotoScreen("keys")
+	case "ai", "luna":
+		return m.gotoScreen("luna")
+	case "sessions":
+		return m.gotoScreen("sessions")
+	case "windows":
+		return m.gotoScreen("windows")
+	case "palette":
+		return m.gotoScreen("palette")
+	case "graphs", "flow", "phases":
+		return m.gotoScreen("graphs")
+	case "book", "report":
+		return m.gotoScreen("book")
+	case "targets", "target":
+		return m.gotoScreen("targets")
+	case "screens", "all":
+		return m.gotoScreen("lanea")
+	case "start", "home", "menu":
+		return m.gotoScreen("start")
+	case "help":
+		return m.Dispatch("help")
+	case "search":
+		return m.Dispatch("search")
+	case "verbose":
+		return m.Dispatch("verbose.cycle")
+	case "refresh":
+		if m.Data.Base != "" {
+			return m.Dispatch("lanea.refresh")
+		}
+		m.Note = "refresh BLOCKED here - no data root loaded in this shell"
+	case "quit", "q":
+		return m.Dispatch("back")
+	case "validate", "reject", "export", "copy", "stop", "pause",
+		"mouse", "hunter", "tool", "finding", "payloads", "waf",
+		"stuck", "scope", "proxy", "endpoints", "tools", "manual",
+		"oast", "reportgen":
+		m.Note = ":" + name + " runs on the live hunt screen - start or resume a hunt first (enter on new hunt)"
+	default:
+		m.Note = "unknown command :" + name + " - try :new :keys :setup :sessions :help (ctrl+k lists every command)"
+	}
+	return m
+}
+
 // Dispatch resolves one action id (click, footer, button, key).
 func (m Lane2Model) Dispatch(action string) Lane2Model {
 	// RenderShell registers row/tab regions with action row.N /
@@ -1091,8 +1193,39 @@ func (m Lane2Model) Dispatch(action string) Lane2Model {
 		if action == "palette.close" {
 			m = m.Dispatch("back")
 		}
+	case action == "open.selected":
+		// Enter on a menu row = clicking that row. On start
+		// that is new hunt / resume / setup / keys / Luna /
+		// palette / help by cursor position; info rows past
+		// help explain instead of staying silent.
+		if act, note := m.rowClickAction(m.Sel); act != "" {
+			return m.Dispatch(act)
+		} else if note != "" {
+			m.Note = note
+		} else {
+			m.Note = "info row - nothing to open here; up/down to a menu row, enter opens it (new hunt is first)"
+		}
+	case action == "command.mode":
+		m.CmdMode, m.CmdInput, m.Note = true, "", ""
 	case action == "palette.run":
-		m.Note = "palette run BLOCKED in shell - commands run on the live hunt screen; sidebar/ctrl+k navigates here"
+		// Enter in the palette runs the selected filtered
+		// command through the same shell mapping ":" uses;
+		// live-hunt-only commands say so, never fake-run.
+		filtered := FilterPalette(m.Data.Palette, m.PalQuery)
+		if len(filtered) == 0 {
+			m.Note = "no command matches the filter - backspace to clear it"
+			break
+		}
+		sel := m.Sel
+		if sel < 0 || sel >= len(filtered) {
+			sel = 0
+		}
+		e := filtered[sel]
+		if !e.Enabled {
+			m.Note = e.Title + " is BLOCKED here - " + firstNonEmpty(e.DisabledReason, "precondition unmet")
+			break
+		}
+		return m.runShellCommand(firstNonEmpty(e.RunName, e.Name))
 	case action == "windows.next" || action == "windows.inspector":
 		m.Note = action + " BLOCKED in shell - panes tile fixed, inspector is the right pane (overlay under 100 cols is not built)"
 	case action == "luna.clear":
@@ -1293,6 +1426,71 @@ func (m Lane2Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.Quit = true
 			return m, tea.Quit
 		}
+		// ":" command line: every printable key types into
+		// the visible footer line; enter runs it, esc
+		// cancels. This must win over registry shortcuts
+		// (typing ":keys" must not fire k/e/y/s actions).
+		if m.CmdMode {
+			switch {
+			case key == "esc":
+				m.CmdMode, m.CmdInput = false, ""
+			case key == "enter":
+				m = m.runShellCommand(m.CmdInput)
+				if m.Quit {
+					return m, tea.Quit
+				}
+			case key == "backspace":
+				if len(m.CmdInput) > 0 {
+					m.CmdInput = m.CmdInput[:len(m.CmdInput)-1]
+				}
+			case len(key) == 1 && key[0] >= 32 && key[0] < 127:
+				m.CmdInput += key
+			}
+			return m, nil
+		}
+		// Palette screen: typing filters (footer line shows
+		// the query), up/down move in the FILTERED list,
+		// enter runs the selected command, esc closes.
+		// Digits/q/v/? type into the filter here instead of
+		// navigating away mid-word.
+		if m.Screen == "palette" && !IsPaletteKey(key) {
+			filtered := FilterPalette(m.Data.Palette, m.PalQuery)
+			switch {
+			case key == "esc":
+				m = m.Dispatch("palette.close")
+			case key == "enter":
+				m = m.Dispatch("palette.run")
+				if m.Quit {
+					return m, tea.Quit
+				}
+			case key == "backspace":
+				if len(m.PalQuery) > 0 {
+					m.PalQuery = m.PalQuery[:len(m.PalQuery)-1]
+				}
+				m.Sel = 0
+			case key == "down" || key == "ctrl+n":
+				if m.Sel < len(filtered)-1 {
+					m.Sel++
+				}
+			case key == "up" || key == "ctrl+p":
+				if m.Sel > 0 {
+					m.Sel--
+				}
+			case m.PalQuery == "" && len(key) == 1 && key[0] >= '0' && key[0] <= '9':
+				// Sidebar digit jump survives on an empty
+				// filter (no command name starts with a
+				// digit); once typing, digits are filter text.
+				if key == "0" {
+					m = m.gotoScreen("lanea")
+				} else {
+					m = m.gotoScreen(Lane2Screens()[key[0]-'1'].ID)
+				}
+			case len(key) == 1 && key[0] >= 32 && key[0] < 127:
+				m.PalQuery += key
+				m.Sel = 0
+			}
+			return m, nil
+		}
 		// Search screen (frame 56): printable keys type the
 		// filter; esc returns to the hub. Palette key still wins.
 		if m.Screen == "lanea" && m.LaneAFrame == 56 && !IsPaletteKey(key) {
@@ -1328,6 +1526,12 @@ func (m Lane2Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		switch {
+		case key == ":":
+			// Fallback if a screen's footer ever drops the
+			// ":" segment: command mode still opens.
+			m = m.Dispatch("command.mode")
+		case key == "enter" && m.Screen == "start":
+			m = m.Dispatch("open.selected")
 		case IsPaletteKey(key):
 			m = m.gotoScreen("palette")
 		case key == "esc" || key == "q":

@@ -30,6 +30,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"sort"
 	"strings"
@@ -336,6 +337,87 @@ func highestVersionDirsOnly(dirs []string) []string {
 	return out
 }
 
+// prefixRubyVersion returns the highest rubyX.Y interpreter
+// version present in the prefix (usr/bin/ruby3.3 -> "3.3"), or
+// "" when the prefix has no versioned ruby executable.
+func prefixRubyVersion(root string) string {
+	matches, _ := filepath.Glob(filepath.Join(root, "usr", "bin", "ruby[0-9].[0-9]"))
+	best := ""
+	for _, m := range matches {
+		if isExecutableBinary(m) {
+			if v := strings.TrimPrefix(filepath.Base(m), "ruby"); v > best {
+				best = v
+			}
+		}
+	}
+	return best
+}
+
+// prefixRubySymlinkVersion returns the version usr/bin/ruby
+// points at (ruby -> ruby3.2), or "" when there is no such
+// symlink. Env-shebang ruby scripts (whatweb, cewl) resolve
+// `ruby` through the launcher PATH, i.e. this symlink —
+// their RUBYLIB must match IT, not the highest rubyX.Y in
+// the prefix (kali ruby3.3 beside ubuntu ruby3.2 broke
+// whatweb in the tools152 run2 even after the highest-match
+// fix that saved wpscan). Kali-subset tools are the inverse:
+// their closure is the kali ruby stack, launcher execs the
+// highest rubyX.Y explicitly.
+func prefixRubySymlinkVersion(root string) string {
+	target, err := os.Readlink(filepath.Join(root, "usr", "bin", "ruby"))
+	if err != nil {
+		return ""
+	}
+	base := filepath.Base(target)
+	if strings.HasPrefix(base, "ruby") && len(base) == len("ruby3.2") {
+		return strings.TrimPrefix(base, "ruby")
+	}
+	return ""
+}
+
+// rubyVersionDirsOnly keeps version dirs matching the prefix
+// ruby executable's major.minor. Highest-version-wins broke
+// in the tools152 ek-run: wpscan's closure legitimately
+// carries libruby3.3 (ruby-ostruct provider) beside the
+// ubuntu ruby3.2 executable, so RUBYLIB pointing at 3.3.0
+// rbconfig killed every ruby launcher written afterwards
+// (wpscan + whatweb "ruby lib version doesn't match").
+// The interpreter's own version is the only safe match;
+// non-version dirs pass through.
+func rubyVersionDirsOnly(dirs []string, exeVer string) []string {
+	if exeVer == "" {
+		return highestVersionDirsOnly(dirs)
+	}
+	var out []string
+	for _, d := range dirs {
+		keep := true
+		for _, seg := range strings.Split(d, "/") {
+			parts := strings.Split(seg, ".")
+			if len(parts) >= 2 && len(parts) <= 3 {
+				numeric := true
+				for _, part := range parts {
+					if part == "" {
+						numeric = false
+					}
+					for _, c := range part {
+						if c < '0' || c > '9' {
+							numeric = false
+						}
+					}
+				}
+				if numeric {
+					keep = parts[0]+"."+parts[1] == exeVer
+					break
+				}
+			}
+		}
+		if keep {
+			out = append(out, d)
+		}
+	}
+	return out
+}
+
 // existingAptInterpreterEnv returns PYTHONPATH / RUBYLIB /
 // GEM_PATH / PERL5LIB assignments pointing at the interpreter
 // module dirs that actually exist in the extraction prefix.
@@ -346,6 +428,13 @@ func highestVersionDirsOnly(dirs []string) []string {
 // existing dirs are emitted, $ROOT-relative so the launcher
 // stays relocatable.
 func existingAptInterpreterEnv(root string) []string {
+	return existingAptInterpreterEnvFor(root, "")
+}
+
+// existingAptInterpreterEnvFor is existingAptInterpreterEnv
+// with an explicit ruby version to match RUBYLIB/GEM_PATH
+// dirs to ("" = highest rubyX.Y in prefix).
+func existingAptInterpreterEnvFor(root, rubyVer string) []string {
 	globDirs := func(patterns ...string) []string {
 		var out []string
 		seen := map[string]bool{}
@@ -381,6 +470,21 @@ func existingAptInterpreterEnv(root string) []string {
 		}
 		return key + "=" + strings.Join(parts, ":") + "${" + key + ":+:$" + key + "}", true
 	}
+	assignRuby := func(key string, dirs []string) (string, bool) {
+		ver := rubyVer
+		if ver == "" {
+			ver = prefixRubyVersion(root)
+		}
+		dirs = rubyVersionDirsOnly(dirs, ver)
+		if len(dirs) == 0 {
+			return "", false
+		}
+		var parts []string
+		for _, d := range dirs {
+			parts = append(parts, "\"$ROOT/"+d+"\"")
+		}
+		return key + "=" + strings.Join(parts, ":") + "${" + key + ":+:$" + key + "}", true
+	}
 	var out []string
 	if kv, ok := assign("PYTHONPATH", globDirs(
 		"usr/lib/python3/dist-packages",
@@ -390,7 +494,7 @@ func existingAptInterpreterEnv(root string) []string {
 	)); ok {
 		out = append(out, kv)
 	}
-	if kv, ok := assign("RUBYLIB", globDirs(
+	if kv, ok := assignRuby("RUBYLIB", globDirs(
 		"usr/lib/ruby/vendor_ruby",
 		// Version subdirs only: vendor_ruby/* also matches
 		// stdlib subdirs (xmlrpc, rubygems, racc, ...) and
@@ -407,7 +511,7 @@ func existingAptInterpreterEnv(root string) []string {
 	)); ok {
 		out = append(out, kv)
 	}
-	if kv, ok := assign("GEM_PATH", globDirs(
+	if kv, ok := assignRuby("GEM_PATH", globDirs(
 		"var/lib/gems/*",
 		"usr/lib/ruby/gems/*",
 		"usr/lib/*/rubygems-integration/*",
@@ -568,6 +672,17 @@ func fixPrefixJavaWrappers(root string) {
 	patched = strings.ReplaceAll(patched,
 		"/usr/share/java", filepath.Join(root, "usr", "share", "java"))
 	patched = collapseDoubledRoot(patched, root)
+	// The wrapper ends `exec ruby "$@"`: PATH ruby is the
+	// ubuntu ruby3.2 symlink while the kali stack (RUBYLIB/
+	// GEM_PATH in the launcher) is 3.3 — "ruby lib version
+	// doesn't match" (metasploit verify-fail, tools152
+	// run2+run3). Pin the wrapper to the highest rubyX.Y
+	// actually in the prefix. Idempotent: re-patching an
+	// already-pinned wrapper is a no-op.
+	if v := prefixRubyVersion(root); v != "" {
+		patched = regexp.MustCompile(`(?m)^exec ruby([0-9]\.[0-9])? `).
+			ReplaceAllString(patched, "exec ruby"+v+" ")
+	}
 	if patched != string(data) {
 		_ = os.WriteFile(p, []byte(patched), 0o644)
 	}
@@ -634,7 +749,13 @@ func writeAptLauncher(entry *Tool, realRel string) (string, error) {
 	// modules/gems live in the prefix, not the system).
 	b.WriteString("PATH=\"$ROOT/usr/bin:$ROOT/usr/sbin:$PATH\"\n")
 	b.WriteString("export PATH\n")
-	for _, kv := range existingAptInterpreterEnv(AptRootDir()) {
+	rubyVer := prefixRubyVersion(AptRootDir())
+	if !kaliSourceAptPackages[entry.Package] {
+		if v := prefixRubySymlinkVersion(AptRootDir()); v != "" {
+			rubyVer = v
+		}
+	}
+	for _, kv := range existingAptInterpreterEnvFor(AptRootDir(), rubyVer) {
 		fmt.Fprintf(&b, "%s\n", kv)
 		if key, _, ok := strings.Cut(kv, "="); ok && key != "" {
 			fmt.Fprintf(&b, "export %s\n", key)
@@ -706,8 +827,25 @@ func writeAptLauncher(entry *Tool, realRel string) (string, error) {
 		// the script with the prefix interpreter the closure
 		// actually downloaded. Falls back to direct exec
 		// when the prefix has no such interpreter.
-		fmt.Fprintf(&b, "if [ -x \"$ROOT/usr/bin/%s\" ]; then\n", interp)
-		fmt.Fprintf(&b, "  exec \"$ROOT/usr/bin/%s\" \"$ROOT/%s\" \"$@\"\n", interp, realRel)
+		interpBin := interp
+		if interp == "ruby" {
+			// usr/bin/ruby may be the ubuntu ruby3.2 symlink
+			// while the closure's gems/libs are kali ruby3.3
+			// (wpscan, tools152 ek-run): exec the highest
+			// versioned ruby actually in the prefix, whose
+			// version RUBYLIB is matched to above.
+			v := prefixRubyVersion(AptRootDir())
+			if !kaliSourceAptPackages[entry.Package] {
+				if sv := prefixRubySymlinkVersion(AptRootDir()); sv != "" {
+					v = sv
+				}
+			}
+			if v != "" {
+				interpBin = "ruby" + v
+			}
+		}
+		fmt.Fprintf(&b, "if [ -x \"$ROOT/usr/bin/%s\" ]; then\n", interpBin)
+		fmt.Fprintf(&b, "  exec \"$ROOT/usr/bin/%s\" \"$ROOT/%s\" \"$@\"\n", interpBin, realRel)
 		b.WriteString("fi\n")
 		fmt.Fprintf(&b, "exec \"$ROOT/%s\" \"$@\"\n", realRel)
 	} else {

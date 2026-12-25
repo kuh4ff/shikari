@@ -84,3 +84,38 @@ func TestTools152ProbeConfigDirsFreshHome(t *testing.T) {
 		t.Fatalf("~/.config not created under fresh HOME: %v", err)
 	}
 }
+
+// Mixed ruby prefix (ubuntu ruby3.2 exe + kali libruby3.3):
+// RUBYLIB version dirs must match the executable, not highest.
+func TestTools152RubyDirsMatchExecutable(t *testing.T) {
+	dirs := []string{
+		"usr/lib/ruby/vendor_ruby",
+		"usr/lib/ruby/3.2.0",
+		"usr/lib/ruby/3.3.0",
+		"usr/lib/x86_64-linux-gnu/ruby/3.2.0",
+		"usr/lib/x86_64-linux-gnu/ruby/3.3.0",
+		"var/lib/gems/3.2.0",
+	}
+	got := rubyVersionDirsOnly(dirs, "3.2")
+	for _, d := range got {
+		if strings.Contains(d, "3.3") {
+			t.Fatalf("3.3 dir leaked for ruby3.2 exe: %v", got)
+		}
+	}
+	if len(got) != 4 {
+		t.Fatalf("got %v, want vendor_ruby + 3.2 dirs", got)
+	}
+	root := t.TempDir()
+	bin := filepath.Join(root, "usr", "bin")
+	if err := os.MkdirAll(bin, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, n := range []string{"ruby3.2", "ruby3.3"} {
+		if err := os.WriteFile(filepath.Join(bin, n), []byte("#!/bin/sh\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if v := prefixRubyVersion(root); v != "3.3" {
+		t.Fatalf("prefixRubyVersion = %q, want 3.3", v)
+	}
+}

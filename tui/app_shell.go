@@ -258,6 +258,11 @@ func (m AppModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 		}
 	case tea.KeyPressMsg:
+		// Typing modes own every key: in ":" command mode or
+		// the palette filter, n/s/K/enter are text/run, not
+		// shell shortcuts (typing ":keys" quit into keys.add
+		// before this guard existed in spirit).
+		typing := m.Lane.CmdMode || m.Lane.Screen == "palette"
 		switch msg.String() {
 		case "pgdn", "pgdown", "pagedown", "pgup", "pageup", "ctrl+d", "ctrl+u", "home", "end":
 			m.refreshPanes()
@@ -266,12 +271,12 @@ func (m AppModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				return m, nil
 			}
 		case "n":
-			if m.Lane.Screen == "start" {
+			if !typing && m.Lane.Screen == "start" {
 				m.Action = "new"
 				return m, tea.Quit
 			}
 		case "s":
-			if m.Lane.Screen == "start" {
+			if !typing && m.Lane.Screen == "start" {
 				m.Action = "setup"
 				return m, tea.Quit
 			}
@@ -279,17 +284,17 @@ func (m AppModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			// K is advertised only on start/keys; elsewhere
 			// (palette, graphs, book...) it must not quit
 			// the shell into keys.add unannounced.
-			if m.Lane.Screen != "start" && m.Lane.Screen != "keys" {
+			if typing || (m.Lane.Screen != "start" && m.Lane.Screen != "keys") {
 				break
 			}
 			m.Action = "keys.add"
 			return m, tea.Quit
-		case "enter":
-			if m.Lane.Screen == "start" && m.Lane.Data.Start.Sessions > 0 {
-				m.Action = "resume"
-				return m, tea.Quit
-			}
 		}
+		// No enter shortcut here: enter opens the SELECTED
+		// main-menu row in Lane2Model (new hunt -> host
+		// target form via LastAction below). The old fixed
+		// enter=resume made Enter dead on the new-hunt row
+		// whenever resume was blocked (25 Dec FAIL 3).
 	}
 	prevScreen := m.Lane.Screen
 	nm, cmd := m.Lane.Update(msg)

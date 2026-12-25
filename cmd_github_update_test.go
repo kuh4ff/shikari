@@ -393,3 +393,106 @@ func TestValidateDownloadURLPinning(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// Regression (lane1): one shared validator pinned to github.com
+// refused the releases-API call itself, so `shikari update
+// --check` with the default endpoint always failed with
+// "refusing asset host api.github.com (expected github.com)".
+// The API host and the asset host are pinned separately now.
+func TestValidateAPIURLDefaultHostRegression(t *testing.T) {
+	t.Setenv("SHIKARI_UPDATE_API_URL", "")
+	if err := validateAPIURL(ghUpdateDefaultAPI); err != nil {
+		t.Fatalf("default API URL must validate: %v", err)
+	}
+	// Asset pin intact: api.github.com is not an asset host,
+	// github.com is not an API host, neither accepts strangers.
+	if err := validateDownloadURL(ghUpdateDefaultAPI); err == nil {
+		t.Fatal("api.github.com must still refuse as an asset host")
+	}
+	if err := validateAPIURL("https://github.com/repos/kuh4ff/shikari/releases/latest"); err == nil {
+		t.Fatal("github.com must refuse as an API host")
+	}
+	if err := validateAPIURL("https://evil.example/repos/kuh4ff/shikari/releases/latest"); err == nil {
+		t.Fatal("stranger API host must refuse")
+	}
+	if err := validateAPIURL("http://api.github.com/repos/kuh4ff/shikari/releases/latest"); err == nil {
+		t.Fatal("plain http API URL must refuse")
+	}
+	// Mirror override: API pinned to exactly the mirror host.
+	t.Setenv("SHIKARI_UPDATE_API_URL", "http://127.0.0.1:9999/releases/latest")
+	if err := validateAPIURL("http://127.0.0.1:9999/releases/latest"); err != nil {
+		t.Fatal(err)
+	}
+	if err := validateAPIURL("https://api.github.com/repos/kuh4ff/shikari/releases/latest"); err == nil {
+		t.Fatal("API URL off the configured mirror host must refuse")
+	}
+}
+
+// Redirect hops: github.com asset downloads bounce to GitHub's
+// asset CDN — allowed in default mode; any other host refused.
+// API hops stay on api.github.com.
+func TestValidateUpdateRedirectHosts(t *testing.T) {
+	t.Setenv("SHIKARI_UPDATE_API_URL", "")
+	for _, ok := range []string{
+		"https://github.com/kuh4ff/shikari/releases/download/v0.162.12/x.tar.gz",
+		"https://objects.githubusercontent.com/github-production-release-asset/x",
+		"https://release-assets.githubusercontent.com/github-production-release-asset/x",
+	} {
+		if err := validateUpdateRedirect(ghUpdateAsset, ok); err != nil {
+			t.Fatalf("asset redirect %s: %v", ok, err)
+		}
+	}
+	for _, bad := range []string{
+		"https://evil.example/x.tar.gz",
+		"https://api.github.com/x.tar.gz",
+		"http://objects.githubusercontent.com/x",
+	} {
+		if err := validateUpdateRedirect(ghUpdateAsset, bad); err == nil {
+			t.Fatalf("asset redirect %s must refuse", bad)
+		}
+	}
+	if err := validateUpdateRedirect(ghUpdateAPI, "https://api.github.com/repos/kuh4ff/shikari/releases/latest"); err != nil {
+		t.Fatal(err)
+	}
+	if err := validateUpdateRedirect(ghUpdateAPI, "https://github.com/kuh4ff/shikari"); err == nil {
+		t.Fatal("API redirect off api.github.com must refuse")
+	}
+}
+
+// A mirror asset URL that 302s within the mirror still downloads
+// (redirect validation must not break the override path).
+func TestGhUpdateGetMirrorRedirect(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/dl/x.tar.gz", func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "/cdn/x.tar.gz", http.StatusFound)
+	})
+	mux.HandleFunc("/cdn/x.tar.gz", func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte("archive-bytes"))
+	})
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+	t.Setenv("SHIKARI_UPDATE_API_URL", srv.URL+"/releases/latest")
+	body, err := ghUpdateGet(context.Background(), ghUpdateAsset, srv.URL+"/dl/x.tar.gz", 1<<20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(body) != "archive-bytes" {
+		t.Fatalf("body=%q", body)
+	}
+}
+
+// Top-level help must describe the GitHub update, not the old
+// "no remote update server" local-only text.
+func TestUsageUpdateHelpCurrent(t *testing.T) {
+	out, err := wkCapture(t, func() error { usage(); return nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, "update    [--check] [--yes]") ||
+		!strings.Contains(out, "github.com/kuh4ff/shikari") {
+		t.Fatal("usage update entry is not the GitHub release update")
+	}
+	if strings.Contains(out, "No remote update server") {
+		t.Fatal("usage still carries the stale no-remote-server text")
+	}
+}

@@ -28,8 +28,9 @@ package main
 // disables the passive notices (explicit `update` still works).
 // SHIKARI_UPDATE_API_URL overrides the releases endpoint
 // (mirror/test); asset downloads must then be https, or http on
-// localhost only — with the default endpoint they must be
-// github.com https URLs.
+// localhost only — with the default endpoint the API call is
+// pinned to api.github.com and asset downloads to github.com
+// https URLs (redirect hops to GitHub's asset CDN hosts only).
 
 import (
 	"archive/tar"
@@ -165,31 +166,71 @@ func ghUpdateOptedOut() bool {
 	return v != "" && v != "0"
 }
 
-// validateDownloadURL pins where an update archive may come
-// from: https always, except http on loopback (local mirror /
-// test server). With the default GitHub endpoint the asset host
-// must be github.com, so a tampered API response cannot point
-// the updater at an arbitrary https host.
-func validateDownloadURL(raw string) error {
+// The updater talks to TWO different GitHub hosts and each is
+// pinned separately: the releases API lives on api.github.com,
+// the asset browser_download_url on github.com. One shared
+// validator pinned to github.com refused the API call itself
+// ("refusing asset host api.github.com"), so --check could
+// never succeed with the default endpoint.
+type ghUpdateKind int
+
+const (
+	ghUpdateAPI ghUpdateKind = iota
+	ghUpdateAsset
+)
+
+// parseUpdateURL parses raw and enforces the scheme rule shared
+// by both kinds: https always, except http on loopback (local
+// mirror / test server).
+func parseUpdateURL(raw string) (*url.URL, error) {
 	u, err := url.Parse(raw)
 	if err != nil || u.Host == "" {
-		return fmt.Errorf("update: bad download URL %q", raw)
+		return nil, fmt.Errorf("update: bad download URL %q", raw)
 	}
-	loopback := false
+	loopback := u.Hostname() == "localhost"
 	if ip := net.ParseIP(u.Hostname()); ip != nil && ip.IsLoopback() {
-		loopback = true
-	}
-	if u.Hostname() == "localhost" {
 		loopback = true
 	}
 	switch u.Scheme {
 	case "https":
 	case "http":
 		if !loopback {
-			return fmt.Errorf("update: refusing non-https download URL %q (http allowed on localhost only)", raw)
+			return nil, fmt.Errorf("update: refusing non-https download URL %q (http allowed on localhost only)", raw)
 		}
 	default:
-		return fmt.Errorf("update: refusing download URL scheme %q", u.Scheme)
+		return nil, fmt.Errorf("update: refusing download URL scheme %q", u.Scheme)
+	}
+	return u, nil
+}
+
+// validateAPIURL pins the releases-API call to the configured
+// endpoint's host: api.github.com with the default endpoint, or
+// exactly the SHIKARI_UPDATE_API_URL mirror host when overridden.
+func validateAPIURL(raw string) error {
+	u, err := parseUpdateURL(raw)
+	if err != nil {
+		return err
+	}
+	cfg, err := url.Parse(ghUpdateAPIURL())
+	if err != nil || cfg.Host == "" {
+		return fmt.Errorf("update: bad SHIKARI_UPDATE_API_URL %q", ghUpdateAPIURL())
+	}
+	if !strings.EqualFold(u.Host, cfg.Host) {
+		return fmt.Errorf("update: refusing API host %q (expected %s)", u.Hostname(), cfg.Hostname())
+	}
+	return nil
+}
+
+// validateDownloadURL pins where an update archive may come
+// from. With the default GitHub endpoint the asset host must be
+// github.com, so a tampered API response cannot point the
+// updater at an arbitrary https host. With a mirror/test
+// endpoint override, any https (or loopback http) host the
+// mirror names is accepted, as before.
+func validateDownloadURL(raw string) error {
+	u, err := parseUpdateURL(raw)
+	if err != nil {
+		return err
 	}
 	if ghUpdateAPIURL() == ghUpdateDefaultAPI && u.Hostname() != "github.com" {
 		return fmt.Errorf("update: refusing asset host %q (expected github.com)", u.Hostname())
@@ -197,8 +238,46 @@ func validateDownloadURL(raw string) error {
 	return nil
 }
 
-func ghUpdateGet(ctx context.Context, rawURL string, maxBytes int64) ([]byte, error) {
-	if err := validateDownloadURL(rawURL); err != nil {
+// ghAssetRedirectHosts are the CDN hosts github.com redirects
+// release-asset downloads to. Redirect hops were previously
+// followed unchecked, which would have let a github.com URL
+// bounce the download anywhere; now every hop is validated.
+var ghAssetRedirectHosts = map[string]bool{
+	"github.com":                           true,
+	"objects.githubusercontent.com":        true,
+	"release-assets.githubusercontent.com": true,
+}
+
+// validateUpdateRedirect validates one redirect hop for kind.
+// Default endpoint: API hops stay on api.github.com, asset hops
+// stay on github.com / its asset CDN. Mirror override: scheme
+// rule only (the mirror may redirect to its own CDN).
+func validateUpdateRedirect(kind ghUpdateKind, raw string) error {
+	u, err := parseUpdateURL(raw)
+	if err != nil {
+		return err
+	}
+	if ghUpdateAPIURL() != ghUpdateDefaultAPI {
+		return nil
+	}
+	if kind == ghUpdateAPI {
+		if u.Hostname() != "api.github.com" {
+			return fmt.Errorf("update: refusing API redirect host %q (expected api.github.com)", u.Hostname())
+		}
+		return nil
+	}
+	if !ghAssetRedirectHosts[u.Hostname()] {
+		return fmt.Errorf("update: refusing asset redirect host %q (expected github.com or its asset CDN)", u.Hostname())
+	}
+	return nil
+}
+
+func ghUpdateGet(ctx context.Context, kind ghUpdateKind, rawURL string, maxBytes int64) ([]byte, error) {
+	validate := validateDownloadURL
+	if kind == ghUpdateAPI {
+		validate = validateAPIURL
+	}
+	if err := validate(rawURL); err != nil {
 		return nil, err
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
@@ -207,7 +286,16 @@ func ghUpdateGet(ctx context.Context, rawURL string, maxBytes int64) ([]byte, er
 	}
 	req.Header.Set("User-Agent", "SHIKARI/"+version+" (update)")
 	req.Header.Set("Accept", "application/vnd.github+json")
-	resp, err := ghUpdateClient.Do(req)
+	// Clone so the shared client is never mutated; validate
+	// every redirect hop for this kind, cap the chain.
+	client := *ghUpdateClient
+	client.CheckRedirect = func(r *http.Request, via []*http.Request) error {
+		if len(via) >= 10 {
+			return fmt.Errorf("update: too many redirects")
+		}
+		return validateUpdateRedirect(kind, r.URL.String())
+	}
+	resp, err := client.Do(req)
 	if err != nil {
 		return nil, err
 	}
@@ -220,7 +308,7 @@ func ghUpdateGet(ctx context.Context, rawURL string, maxBytes int64) ([]byte, er
 
 func fetchLatestRelease(ctx context.Context) (*ghRelease, error) {
 	api := ghUpdateAPIURL()
-	body, err := ghUpdateGet(ctx, api, 4<<20)
+	body, err := ghUpdateGet(ctx, ghUpdateAPI, api, 4<<20)
 	if err != nil {
 		return nil, fmt.Errorf("update check failed (offline or GitHub unreachable): %w", err)
 	}
@@ -561,7 +649,7 @@ func applyReleaseUpdate(ctx context.Context, rel *ghRelease, exePath string, out
 	if !ok {
 		return fmt.Errorf("update: release v%s has no checksums.txt — refusing unverified download", latest)
 	}
-	sumsData, err := ghUpdateGet(ctx, sumsAsset.BrowserDownloadURL, 1<<20)
+	sumsData, err := ghUpdateGet(ctx, ghUpdateAsset, sumsAsset.BrowserDownloadURL, 1<<20)
 	if err != nil {
 		return fmt.Errorf("update: checksums.txt download failed: %w", err)
 	}
@@ -578,7 +666,7 @@ func applyReleaseUpdate(ctx context.Context, rel *ghRelease, exePath string, out
 	defer os.RemoveAll(tmpDir)
 
 	fmt.Fprintf(out, "update: downloading %s (v%s)...\n", assetName, latest)
-	archive, err := ghUpdateGet(ctx, asset.BrowserDownloadURL, ghUpdateMaxArchive)
+	archive, err := ghUpdateGet(ctx, ghUpdateAsset, asset.BrowserDownloadURL, ghUpdateMaxArchive)
 	if err != nil {
 		return fmt.Errorf("update: download failed: %w", err)
 	}

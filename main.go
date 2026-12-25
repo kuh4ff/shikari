@@ -575,16 +575,20 @@ Commands:
   install-path [--write-ps1 [path]]
             print the exact steps that make "shikari" a global
             command (Linux ~/bin symlink; Windows user-PATH .ps1)
-  update    [--dry-run | --check-only] [--source <dir>] [--rebuild]
-            [--payloads] [--safe] [--port 12805]
-            one-command self-update (plan/77): check brains,
-            payloads, tools catalog + binaries against the
-            baseline, apply what is available (backup first),
-            then self-verify (truth + go test + twin gate) and
-            roll back automatically on any regression.
-            --check-only exits 0 (up to date) / 2 (updates
-            available). No remote update server exists — checks
-            are against local state unless --source <dir> is given.
+  update    [--check] [--yes]
+            GitHub release self-update: check the latest release
+            of github.com/kuh4ff/shikari; --check only reports
+            (exit 0 up to date / 2 update available / 1 check
+            failed). Installing needs consent (prompt or --yes),
+            verifies the archive SHA-256 against the release
+            checksums.txt before replacing the binary, and keeps
+            a rollback copy. shikari update --local is the
+            legacy local-state updater (plan/77: brains,
+            payloads, tools catalog vs baseline, backup +
+            self-verify + automatic rollback); its flags
+            (--dry-run | --check-only | --source <dir> |
+            [--rebuild] [--payloads] [--safe] [--port 12805])
+            imply --local. See: shikari help update.
 
 Rules: scope first, no out-of-scope requests, destructive OFF,
 --aggressive is depth only: never approval, never a gate bypass, never default-on.

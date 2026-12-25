@@ -77,16 +77,22 @@ func TestNavTruthFooterHintsDispatchSameAction(t *testing.T) {
 			}
 		}
 	}
-	// q label truth: quit only on start, back elsewhere; no
-	// dead [enter open] segment anywhere in the footer.
+	// q label truth: quit only on start, back elsewhere.
+	// Start footer [enter] is live since the lane-fix-enter
+	// repair: it opens the selected row (new hunt first),
+	// it is not the old dead [enter open] segment.
 	start := NewLane2Model(Lane2Data{})
+	enterLive := false
 	for _, a := range start.State().Footer {
-		if a.Key == "enter" {
-			t.Fatal("footer still advertises dead [enter open]")
+		if a.Key == "enter" && a.Action == "open.selected" && a.Enabled {
+			enterLive = true
 		}
 		if a.Key == "q" && a.Label != "quit" {
 			t.Fatalf("start footer q label %q want quit", a.Label)
 		}
+	}
+	if !enterLive {
+		t.Fatal("start footer lacks live [enter] open selected segment")
 	}
 	keys := NewLane2Model(Lane2Data{})
 	keys.Screen = "keys"
@@ -134,10 +140,17 @@ func TestNavTruthButtonKeyParity(t *testing.T) {
 	if got := navKey(t, m, "K"); got.LastAction != "keys.add" {
 		t.Fatalf("start K: last=%q want keys.add", got.LastAction)
 	}
-	// Disabled [enter] resume explains, never dispatches.
+	// Enter opens the selected row (new hunt -> host target
+	// form), even with resume blocked; the disabled resume
+	// chip key R explains, never dispatches.
 	m = navKey(t, m, "enter")
+	if m.LastAction != "new" {
+		t.Fatalf("enter on new hunt row: last=%q note=%q want new", m.LastAction, m.Note)
+	}
+	m = NewLane2Model(Lane2Data{})
+	m = navKey(t, m, "R")
 	if m.LastAction == "resume" || !strings.Contains(m.Note, "BLOCKED") {
-		t.Fatalf("disabled resume enter: last=%q note=%q", m.LastAction, m.Note)
+		t.Fatalf("disabled resume R: last=%q note=%q", m.LastAction, m.Note)
 	}
 	// Disabled esc segment never traps global back.
 	m = NewLane2Model(Lane2Data{})

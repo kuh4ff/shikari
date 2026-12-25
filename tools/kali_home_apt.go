@@ -179,11 +179,19 @@ func setupKaliHomeAptState() (string, error) {
 	// Kali python3.14 needs libc6 >= 2.38, Ubuntu 24.04 has
 	// 2.39. The launcher runs the prefix python3 for
 	// /usr/bin/python3-shebang scripts (aptpersist.go).
+	// ruby*/libruby* ride along for the same reason: with
+	// complete ubuntu lists (gpgv fix, tools152 ek-run) the
+	// pin-100 system ruby3.2 + ubuntu gems (activesupport
+	// 6.1) won wpscan's closure while kali libruby3.3 came
+	// in as ruby-ostruct provider — mixed stack, verify
+	// died "ruby lib version doesn't match" and
+	// activesupport >= 7.1 was missing. Kali ruby tools
+	// need the kali ruby stack whole.
 	// libssl3* rides along: Kali python3-cryptography's
 	// _rust .so needs OPENSSL_3.2.0, Ubuntu 24.04 libssl is
 	// 3.0 (proven 25 Dec kali9, sslyze ImportError).
 	prefs := "Package: *\nPin: release a=kali-rolling\nPin-Priority: 100\n\n" +
-		"Package: python3* libpython3* libssl3*\nPin: release a=kali-rolling\nPin-Priority: 600\n"
+		"Package: python3* libpython3* libssl3* ruby* libruby*\nPin: release a=kali-rolling\nPin-Priority: 600\n"
 	if err := writeFileIfChanged(filepath.Join(state, "preferences"), []byte(prefs), 0o644); err != nil {
 		return "", fmt.Errorf("kali home apt state: cannot write preferences: %w", err)
 	}
@@ -472,6 +480,24 @@ func kaliSystemSatisfiedPkgs(state string, pkgs []string) map[string]bool {
 	return drop
 }
 
+// debLooksValid reports whether a cached .deb is a readable
+// Debian archive (dpkg-deb --info succeeds). A proxy-truncated
+// download leaves a size>0 corrupt .deb in the cache; the old
+// size-only cache hit then fed it to every later closure
+// (jadx + zaproxy both died "tar: Unexpected EOF" on the same
+// truncated openjdk-21-jre-headless .deb, tools152 run2).
+func debLooksValid(path string) bool {
+	dpkgDeb, err := sysToolPath("dpkg-deb")
+	if err != nil {
+		return true // cannot judge; extract will name it
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, dpkgDeb, "--info", path)
+	cmd.Env = aptEnv()
+	return cmd.Run() == nil
+}
+
 // kaliDownloadPkgs is aptDownloadPkgs against the home state.
 func kaliDownloadPkgs(state string, pkgs []string, cacheDir string) ([]string, error) {
 	if drop := kaliSystemSatisfiedPkgs(state, pkgs); len(drop) > 0 {
@@ -529,6 +555,10 @@ func kaliDownloadPkgs(state string, pkgs []string, cacheDir string) ([]string, e
 		byName := map[string]string{}
 		for _, f := range files {
 			if st, serr := os.Stat(filepath.Join(cacheDir, f)); serr == nil && st.Size() > 0 {
+				if !debLooksValid(filepath.Join(cacheDir, f)) {
+					_ = os.Remove(filepath.Join(cacheDir, f))
+					continue
+				}
 				name := strings.SplitN(strings.TrimSuffix(f, ".deb"), "_", 2)[0]
 				if candidates != nil {
 					if v, ok := candidates[name]; ok {

@@ -2,6 +2,7 @@ package tools
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -32,9 +33,30 @@ func TestKali9DownloadPartialCacheSkipsZeroByte(t *testing.T) {
 	// apt-get download stub the call would hit the network, so
 	// instead assert the all-cached path: both present and
 	// non-empty returns without apt.
+	// Real minimal .debs: cache-hit now validates archive
+	// integrity (tools152: proxy-truncated JRE .deb poisoned
+	// jadx/zaproxy/burpsuite closures), so fake bytes no
+	// longer count as cached.
+	if _, err := exec.LookPath("dpkg-deb"); err != nil {
+		t.Skip("dpkg-deb not available")
+	}
 	for _, f := range []string{"commix_4.1_all.deb", "tzdata_2026f_all.deb"} {
-		if err := os.WriteFile(filepath.Join(cache, f), []byte("deb"), 0o644); err != nil {
+		pkg := f[:len(f)-len("_4.1_all.deb")]
+		if f[0] == 't' {
+			pkg = "tzdata"
+		}
+		root := filepath.Join(t.TempDir(), pkg)
+		if err := os.MkdirAll(filepath.Join(root, "DEBIAN"), 0o755); err != nil {
 			t.Fatal(err)
+		}
+		_ = os.Chmod(root, 0o755)
+		_ = os.Chmod(filepath.Join(root, "DEBIAN"), 0o755)
+		control := "Package: " + pkg + "\nVersion: 1.0\nArchitecture: all\nMaintainer: t <t@t>\nDescription: t\n"
+		if err := os.WriteFile(filepath.Join(root, "DEBIAN", "control"), []byte(control), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if out, err := exec.Command("dpkg-deb", "--build", root, filepath.Join(cache, f)).CombinedOutput(); err != nil {
+			t.Fatalf("dpkg-deb --build %s: %v %s", f, err, out)
 		}
 	}
 	got, err := kaliDownloadPkgs("/tmp/state", []string{"commix", "tzdata"}, cache)
@@ -121,7 +143,7 @@ func TestKali9PythonPinAndShebang(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(prefs), "Package: python3* libpython3* libssl3*") ||
+	if !strings.Contains(string(prefs), "Package: python3* libpython3* libssl3* ruby* libruby*") ||
 		!strings.Contains(string(prefs), "Pin-Priority: 600") {
 		t.Fatalf("preferences missing python-stack pin:\n%s", prefs)
 	}
