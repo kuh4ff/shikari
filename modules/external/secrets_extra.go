@@ -971,6 +971,7 @@ func runGitleaksDetect(dir string, strat *strategy.Strategy) ([]secretHit, error
 	// done (not degraded-empty) and exit 1 (leaks found) is
 	// done (not failed).
 	var hits []secretHit
+	exitNoReport := false
 	parseFn := func(out []byte, exit int) int {
 		data, rerr := os.ReadFile(reportName)
 		if rerr != nil || len(data) == 0 {
@@ -978,9 +979,20 @@ func runGitleaksDetect(dir string, strat *strategy.Strategy) ([]secretHit, error
 			// is a proven 0 hits (gitleaks writes "[]" or
 			// nothing when clean).
 			hits = nil
+			// Lane suitefix-C: exit 1 is tolerated ONLY as
+			// leaks-found with a report. An old gitleaks
+			// (detect/protect verbs only) dies "unknown
+			// command dir" with exit 1 and no report; that
+			// was journaled as a clean done parsed=0.
+			if exit != 0 {
+				exitNoReport = true
+			}
 			return 0
 		}
 		hits = parseGitleaks(data)
+		if exit != 0 && len(hits) == 0 {
+			exitNoReport = true
+		}
 		return len(hits)
 	}
 	_, _, timedOut, runErr := runReconWithStrategyParsed("", secretScanTimeout, 1, strat, parseFn, argv...)
@@ -989,6 +1001,9 @@ func runGitleaksDetect(dir string, strat *strategy.Strategy) ([]secretHit, error
 	}
 	if runErr != nil {
 		return nil, fmt.Errorf("gitleaks failed: %v (output suppressed: may contain secrets)", runErr)
+	}
+	if exitNoReport {
+		return nil, fmt.Errorf("gitleaks exited non-zero with no findings report (old binary without the git/dir/stdin verbs? reinstall the pinned release: shikari tools install gitleaks) — scan NOT proven clean")
 	}
 	return hits, nil
 }

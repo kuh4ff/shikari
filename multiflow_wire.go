@@ -263,7 +263,11 @@ type multiflowJobRecord struct {
 
 // maybeMultiflow is the hunt checkpoint hook. It never fails
 // the hunt: ledger/store problems are named on stdout.
-func maybeMultiflow(runDir, checkpoint string, s *core.Scope, inv discovery.Inventory, args []string, liveSessions int, oastReady bool) {
+// sessions is the live-checked own-session set (chain lane
+// 2): auth-flow header values stamp from it at execution,
+// never from signals, never into the ledger. liveSessions
+// stays the count the gate/accounting layers read.
+func maybeMultiflow(runDir, checkpoint string, s *core.Scope, inv discovery.Inventory, args []string, liveSessions int, oastReady bool, sessions []core.Session) {
 	mode := multiflowMode()
 	if mode == "off" {
 		return
@@ -351,7 +355,7 @@ func maybeMultiflow(runDir, checkpoint string, s *core.Scope, inv discovery.Inve
 	before := len(multiflowWL.Records())
 	var runner multiflow.Runner
 	if mode == "on" {
-		runner = multiflowJobRunner(runDir, s, args)
+		runner = multiflowJobRunner(runDir, s, args, sessions)
 	} else {
 		runner = func(multiflow.Job) multiflow.Result { return multiflow.Result{} }
 	}
@@ -515,6 +519,17 @@ func multiflowRunnerGateBlock(job multiflow.Job, args []string) string {
 	if manual {
 		return "manual:task-card-only:" + job.FlowID
 	}
+	// Pipeline lane (25 Dec 2026): secretz.f1 seed gate is
+	// auto but its contract is credential-channel manual only
+	// (Travis CI org fetcher, API key in Vault, never
+	// auto-hunt -- tools/contracts_wave9.go). The lab audit
+	// caught it egressing to the Travis API on a loopback
+	// target. Runner-side guard until the seed gate itself
+	// is corrected (manual census churn is a separate lane):
+	// no approval class unlocks it in the worklist.
+	if job.Tool == "secretz" {
+		return "manual:credential-channel-only:secretz (Travis org + Vault key; never auto-hunt)"
+	}
 	approvals := flowRoutingApprovals(args)
 	if exploitClassTool(job.Tool) && (gate == "" || gate == "auto" || gate == "approve:payloads") && !approvals["exploit"] {
 		return "approve-required:exploit-class tool " + job.Tool + " needs exact --approve exploit; payloads does not cover it"
@@ -536,7 +551,7 @@ func multiflowRunnerGateBlock(job multiflow.Job, args []string) string {
 // own argv builders, bridge jobs (every other seeded flow)
 // go through the generic seeded-flow executor. An unseeded
 // unowned flow is a named blocked record, never a guess.
-func multiflowJobRunner(runDir string, s *core.Scope, args []string) multiflow.Runner {
+func multiflowJobRunner(runDir string, s *core.Scope, args []string, sessions []core.Session) multiflow.Runner {
 	rate := discovery.SubprocessRate(s)
 	pilot := multiflow.PilotVariants()
 	recon := multiflow.ReconVariants()
@@ -549,7 +564,7 @@ func multiflowJobRunner(runDir string, s *core.Scope, args []string) multiflow.R
 		case "pilot":
 			return multiflowRunPilotJob(runDir, s, job, rate)
 		case "recon", "scan":
-			return multiflowRunGenericJob(runDir, s, multiflowVariantCategory(job.FlowID, pilot, recon, scan), job, rate)
+			return multiflowRunGenericJob(runDir, s, multiflowVariantCategory(job.FlowID, pilot, recon, scan), job, rate, sessions)
 		default:
 			// Bridge job: generic executor dispatch
 			// (multiflow_bridge_wire.go). An id that is
@@ -567,15 +582,30 @@ func multiflowJobRunner(runDir string, s *core.Scope, args []string) multiflow.R
 // hosts/endpoints/candidates become signals and asset-store
 // rows; unparseable non-empty output ends the job failed
 // with a named degraded reason -- no fabricated signal.
-func multiflowRunGenericJob(runDir string, s *core.Scope, category string, job multiflow.Job, rate int) multiflow.Result {
+func multiflowRunGenericJob(runDir string, s *core.Scope, category string, job multiflow.Job, rate int, sessions []core.Session) multiflow.Result {
 	// Chain lane: execution attrs no signal producer can
 	// prove are stamped here, at execution, from run state --
 	// arjun output_file (a runDir path) and the own OAST
 	// collaborator (scope/env, only when actually configured).
-	// Wordlist/template paths stay named argv gaps until a
-	// provisioning lane owns them; never guessed here.
+	// Chain lane 2: wordlist/template paths stamp from the
+	// consent-provisioned pinned cache or user env
+	// (multiflow_provision_lane.go); a miss is a named
+	// provision-missing argv-gap, never a guessed path.
 	if job.Attrs == nil {
 		job.Attrs = map[string]string{}
+	}
+	if block := multiflowProvisionStamp(&job); block != "" {
+		return multiflow.Result{BlockedReason: block}
+	}
+	if block := multiflowImportGuard(job, s); block != "" {
+		return multiflow.Result{BlockedReason: block}
+	}
+	if multiflowAuthFlows[job.FlowID] && job.Attrs["header"] == "" {
+		// Own-session header value: live-checked session set
+		// only, host-filtered, argv-only (ledger redacted).
+		if hdr := multiflowSessionHeaderValue(job, sessions, s); hdr != "" {
+			job.Attrs["header"] = hdr
+		}
 	}
 	if job.Attrs["output_file"] == "" && runDir != "" {
 		job.Attrs["output_file"] = filepath.Join(runDir,
@@ -606,11 +636,16 @@ func multiflowRunGenericJob(runDir string, s *core.Scope, category string, job m
 	if len(argv) == 0 || argv[0] != job.Tool {
 		return multiflow.Result{BlockedReason: "argv-gap:argv/tool mismatch for " + job.FlowID}
 	}
-	for _, a := range argv {
-		if strings.Contains(a, "{{") {
-			// Auth placeholder: session header value execution
-			// par session store se aana hai, literal placeholder
-			// kabhi launch nahi hoga.
+	for i, a := range argv {
+		if a == multiflow.SessionHeaderPlaceholder {
+			// Recon auth placeholder: substitute the live
+			// own-session header stamped above; without one
+			// the literal placeholder never launches.
+			if job.Attrs["header"] == "" {
+				return multiflow.Result{BlockedReason: "signal-producer-missing:session-header-value:" + job.FlowID + " (no live own session sends material to this host)"}
+			}
+			argv[i] = job.Attrs["header"]
+		} else if strings.Contains(a, "{{") {
 			return multiflow.Result{BlockedReason: "signal-producer-missing:session-header-value:" + job.FlowID}
 		}
 	}
@@ -628,7 +663,7 @@ func multiflowRunGenericJob(runDir string, s *core.Scope, category string, job m
 		}
 	}
 	out, st := discovery.RunToolVariant(s, runDir, job.Target, job.Tool, argv,
-		stdin, multiflowJobTimeout(job.Cost))
+		stdin, multiflowWordlistTimeout(job, rate, multiflowJobTimeout(job.Cost)))
 	if !st.Found {
 		return multiflow.Result{BlockedReason: "tool-missing:" + job.Tool}
 	}

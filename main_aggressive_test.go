@@ -30,7 +30,7 @@ func aggressiveHuntSetup(t *testing.T, srv *httptest.Server) string {
 	if err := os.MkdirAll(filepath.Join(dir, "config"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	scopeYAML := "target: 127.0.0.1\nin_scope:\n  - 127.0.0.1\nrate_limit: 5\ndestructive_tests: false\nallowed:\n  - GET\n  - HEAD\n"
+	scopeYAML := "target: 127.0.0.1\nin_scope:\n  - 127.0.0.1\nrate_limit: 100\ndestructive_tests: false\nallowed:\n  - GET\n  - HEAD\n"
 	if err := os.WriteFile(filepath.Join(dir, "config", "scope.yaml"), []byte(scopeYAML), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -113,8 +113,8 @@ func TestAggressiveWithoutApproveRunsPayloadFree(t *testing.T) {
 	if m["aggressive"] != true || m["aggression"] != "aggressive" {
 		t.Fatalf("run manifest must record aggression on: %+v", m)
 	}
-	if m["rate_limit"] != float64(5) {
-		t.Fatalf("run manifest rate_limit must stay at the scope rate 5: %+v", m)
+	if m["rate_limit"] != float64(100) {
+		t.Fatalf("run manifest rate_limit must stay at the scope rate 100 (aggression is depth, not speed): %+v", m)
 	}
 }
 
@@ -215,7 +215,7 @@ func TestAggressiveScopeFileRefusesHunt(t *testing.T) {
 	}))
 	defer srv.Close()
 	dir := aggressiveHuntSetup(t, srv)
-	scopeYAML := "target: 127.0.0.1\nin_scope:\n  - 127.0.0.1\nrate_limit: 5\naggressive: true\n"
+	scopeYAML := "target: 127.0.0.1\nin_scope:\n  - 127.0.0.1\nrate_limit: 100\naggressive: true\n"
 	if err := os.WriteFile(filepath.Join(dir, "config", "scope.yaml"), []byte(scopeYAML), 0o644); err != nil {
 		t.Fatal(err)
 	}

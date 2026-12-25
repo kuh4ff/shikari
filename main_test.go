@@ -127,7 +127,7 @@ func TestValidateNotConfirmedRecorded(t *testing.T) {
 	dir := t.TempDir()
 	chdir(t, dir)
 	writeValidateFixture(t, dir,
-		"target: 127.0.0.1\nin_scope:\n  - 127.0.0.1\nrate_limit: 5\ndestructive_tests: false\nallowed:\n  - GET\n  - HEAD\n",
+		"target: 127.0.0.1\nin_scope:\n  - 127.0.0.1\nrate_limit: 100\ndestructive_tests: false\nallowed:\n  - GET\n  - HEAD\n",
 		`[{"id":"EV-H02-001","module":"h02_bundle","title":"bundle surface","url":"`+srv.URL+`/missing.js","severity":"Medium","confidence":"Low","owasp":"OWASP:2025 A05","cwe":"CWE-200","proof":"x"}]`)
 	if err := cmdValidate(nil); err != nil {
 		t.Fatalf("cmdValidate: %v", err)
@@ -152,7 +152,7 @@ func TestValidateA01ReplayCandidateConfirmsDespiteLabel(t *testing.T) {
 	dir := t.TempDir()
 	chdir(t, dir)
 	writeValidateFixture(t, dir,
-		"target: 127.0.0.1\nin_scope:\n  - 127.0.0.1\nrate_limit: 5\ndestructive_tests: false\nallowed:\n  - GET\n  - HEAD\n",
+		"target: 127.0.0.1\nin_scope:\n  - 127.0.0.1\nrate_limit: 100\ndestructive_tests: false\nallowed:\n  - GET\n  - HEAD\n",
 		`[{"id":"EV-A01-R001","module":"a01_access","title":"Cross-account replay: session B receives session A's object (candidate)","url":"`+srv.URL+`/api/deal/123","severity":"Medium","confidence":"High","owasp":"OWASP:2025 A01","cwe":"CWE-639","proof":"GET `+srv.URL+`/api/deal/123 with session test-a -> 200; same URL with session test-b -> 200 with identical body; random-id and bumped-id controls pass."}]`)
 	inv := `{"target":"127.0.0.1","endpoints":[
 		{"subdomain":"127.0.0.1","method":"GET","path":"/api/user/me","url":"` + srv.URL + `/api/user/me","protocol":"rest","source":"twin"},
@@ -193,7 +193,7 @@ func TestValidateH16ReflectionStillRejectedDespiteReconfirm(t *testing.T) {
 	dir := t.TempDir()
 	chdir(t, dir)
 	writeValidateFixture(t, dir,
-		"target: 127.0.0.1\nin_scope:\n  - 127.0.0.1\nrate_limit: 5\ndestructive_tests: false\nallowed:\n  - GET\n  - HEAD\n",
+		"target: 127.0.0.1\nin_scope:\n  - 127.0.0.1\nrate_limit: 100\ndestructive_tests: false\nallowed:\n  - GET\n  - HEAD\n",
 		`[{"id":"EV-H16-003","module":"h16_payload","title":"Reflected input: parameter value appears verbatim in the response (candidate)","url":"`+srv.URL+`/api/search-orm?cmd=%5BPAYLOAD%5D","severity":"Medium","confidence":"Low","owasp":"OWASP:2025 A03","cwe":"CWE-79","proof":"magic:xss-reflected sha256:ac0c9a1b4448f1a225105f5a016286acc90bccd7766032b5d21056b91b4d7c19 param=cmd | reflected at body offset 14, status 200, body length 72. Reflection is not exploitation: confirm the sink/context with a live DOM check before reporting."}]`)
 	if err := cmdValidate(nil); err != nil {
 		t.Fatalf("cmdValidate: %v", err)
@@ -225,7 +225,7 @@ func TestValidateA01Guest200NeverConfirmsOnReGET(t *testing.T) {
 	dir := t.TempDir()
 	chdir(t, dir)
 	writeValidateFixture(t, dir,
-		"target: 127.0.0.1\nin_scope:\n  - 127.0.0.1\nrate_limit: 5\ndestructive_tests: false\nallowed:\n  - GET\n  - HEAD\n",
+		"target: 127.0.0.1\nin_scope:\n  - 127.0.0.1\nrate_limit: 100\ndestructive_tests: false\nallowed:\n  - GET\n  - HEAD\n",
 		`[{"id":"EV-A01-001","module":"a01_access","title":"Auth-gated path returns 200 to unauthenticated guest (candidate)","url":"`+srv.URL+`/dashboard","severity":"Medium","confidence":"Low","owasp":"OWASP:2025 A01","cwe":"CWE-862","proof":"GET as guest -> HTTP 200, body 25539 bytes. Requires L8 validation + cross-account replay (Wave 2) before it is a finding."}]`)
 	if err := cmdValidate(nil); err != nil {
 		t.Fatalf("cmdValidate: %v", err)
@@ -257,7 +257,7 @@ func TestMatrixUnmeasuredNote(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(dir, "config"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	scopeYAML := "target: 127.0.0.1\nin_scope:\n  - 127.0.0.1\nrate_limit: 5\ndestructive_tests: false\nallowed:\n  - GET\n  - HEAD\n"
+	scopeYAML := "target: 127.0.0.1\nin_scope:\n  - 127.0.0.1\nrate_limit: 100\ndestructive_tests: false\nallowed:\n  - GET\n  - HEAD\n"
 	if err := os.WriteFile(filepath.Join(dir, "config", "scope.yaml"), []byte(scopeYAML), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -312,7 +312,7 @@ func TestHuntResume(t *testing.T) {
 	if err := os.MkdirAll("config", 0o755); err != nil {
 		t.Fatal(err)
 	}
-	scopeYAML := "target: 127.0.0.1\nin_scope:\n  - 127.0.0.1\nrate_limit: 5\ndestructive_tests: false\nallowed:\n  - GET\n  - HEAD\n"
+	scopeYAML := "target: 127.0.0.1\nin_scope:\n  - 127.0.0.1\nrate_limit: 100\ndestructive_tests: false\nallowed:\n  - GET\n  - HEAD\n"
 	if err := os.WriteFile(filepath.Join("config", "scope.yaml"), []byte(scopeYAML), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -586,7 +586,7 @@ func TestPayloadModeApprovalGate(t *testing.T) {
 		if err := os.MkdirAll(filepath.Join(dir, "config"), 0o755); err != nil {
 			t.Fatal(err)
 		}
-		scopeYAML := "target: 127.0.0.1\nin_scope:\n  - 127.0.0.1\nrate_limit: 5\ndestructive_tests: false\nallowed:\n  - GET\n  - HEAD\n"
+		scopeYAML := "target: 127.0.0.1\nin_scope:\n  - 127.0.0.1\nrate_limit: 100\ndestructive_tests: false\nallowed:\n  - GET\n  - HEAD\n"
 		if err := os.WriteFile(filepath.Join(dir, "config", "scope.yaml"), []byte(scopeYAML), 0o644); err != nil {
 			t.Fatal(err)
 		}
@@ -853,7 +853,7 @@ func TestEventsStreamTwinHunt(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(dir, "config"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	scope := "target: 127.0.0.1\nin_scope:\n  - 127.0.0.1\nrate_limit: 5\ndestructive_tests: false\nallowed:\n  - GET\n  - HEAD\n  - POST\n"
+	scope := "target: 127.0.0.1\nin_scope:\n  - 127.0.0.1\nrate_limit: 100\ndestructive_tests: false\nallowed:\n  - GET\n  - HEAD\n  - POST\n"
 	if err := os.WriteFile(filepath.Join(dir, "config", "scope.yaml"), []byte(scope), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -964,7 +964,7 @@ func TestSSRFConfirmTwin(t *testing.T) {
 		t.Fatal(err)
 	}
 	// The twin is its own collaborator (oast_url = the test server).
-	scope := "target: 127.0.0.1\nin_scope:\n  - 127.0.0.1\nrate_limit: 5\ndestructive_tests: false\nallowed:\n  - GET\n  - HEAD\n  - POST\noast_url: " + srv.URL + "\n"
+	scope := "target: 127.0.0.1\nin_scope:\n  - 127.0.0.1\nrate_limit: 100\ndestructive_tests: false\nallowed:\n  - GET\n  - HEAD\n  - POST\noast_url: " + srv.URL + "\n"
 	if err := os.WriteFile(filepath.Join(dir, "config", "scope.yaml"), []byte(scope), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -1073,7 +1073,7 @@ func TestValidateToolsNucleiDalfox(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(dir, "config"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	scope := "target: 127.0.0.1\nin_scope:\n  - 127.0.0.1\nrate_limit: 5\ndestructive_tests: false\nallowed:\n  - GET\n  - HEAD\n  - POST\n"
+	scope := "target: 127.0.0.1\nin_scope:\n  - 127.0.0.1\nrate_limit: 100\ndestructive_tests: false\nallowed:\n  - GET\n  - HEAD\n  - POST\n"
 	if err := os.WriteFile(filepath.Join(dir, "config", "scope.yaml"), []byte(scope), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -1129,7 +1129,7 @@ func TestValidateH13SecondRoleConfirms(t *testing.T) {
 	dir := t.TempDir()
 	chdir(t, dir)
 	writeValidateFixture(t, dir,
-		"target: 127.0.0.1\nin_scope:\n  - 127.0.0.1\nrate_limit: 5\ndestructive_tests: false\nallowed:\n  - GET\n  - HEAD\n",
+		"target: 127.0.0.1\nin_scope:\n  - 127.0.0.1\nrate_limit: 100\ndestructive_tests: false\nallowed:\n  - GET\n  - HEAD\n",
 		`[{"id":"EV-H13-001","module":"h13_cache","title":"Cacheable response sets a cookie (cache deception surface, candidate)","url":"`+srv.URL+`/page","severity":"Low","confidence":"Low","owasp":"OWASP:2025 A05","cwe":"CWE-524","proof":"Response has Cache-Control: public AND Set-Cookie."}]`)
 	if err := cmdValidate(nil); err != nil {
 		t.Fatalf("cmdValidate: %v", err)
@@ -1159,7 +1159,7 @@ func TestValidateH13SecondRoleRejectsStaticCookie(t *testing.T) {
 	dir := t.TempDir()
 	chdir(t, dir)
 	writeValidateFixture(t, dir,
-		"target: 127.0.0.1\nin_scope:\n  - 127.0.0.1\nrate_limit: 5\ndestructive_tests: false\nallowed:\n  - GET\n  - HEAD\n",
+		"target: 127.0.0.1\nin_scope:\n  - 127.0.0.1\nrate_limit: 100\ndestructive_tests: false\nallowed:\n  - GET\n  - HEAD\n",
 		`[{"id":"EV-H13-001","module":"h13_cache","title":"Cacheable response sets a cookie (cache deception surface, candidate)","url":"`+srv.URL+`/page","severity":"Low","confidence":"Low","owasp":"OWASP:2025 A05","cwe":"CWE-524","proof":"Response has Cache-Control: public AND Set-Cookie."}]`)
 	if err := cmdValidate(nil); err != nil {
 		t.Fatalf("cmdValidate: %v", err)

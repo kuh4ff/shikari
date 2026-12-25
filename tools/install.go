@@ -201,6 +201,12 @@ func findGo() (string, error) {
 	if p, err := exec.LookPath("go"); err == nil {
 		return p, nil
 	}
+	// A previously consented per-user bootstrap toolchain
+	// (go_bootstrap.go) counts as found: consent was given when
+	// it was downloaded, reusing it downloads nothing.
+	if bundledGoReady() {
+		return bundledGoBin(), nil
+	}
 	if runtime.GOOS == "windows" {
 		return "", fmt.Errorf("go toolchain not found (checked C:\\Program Files\\Go\\bin\\go.exe, C:\\Go\\bin\\go.exe and PATH) — install Go from https://go.dev/dl/ and reopen the terminal, then retry: shikari tools install <name>")
 	}
@@ -543,8 +549,8 @@ func InstallContext(ctx context.Context, name string) (*InstallResult, error) {
 	switch entry.Method {
 	case "go":
 		// fix1628, generalized: every go-method tool with a
-		// pinned prebuilt asset (63 distinct: core six + 47
-		// upstream linux/amd64 pins + 10 gohost pins) installs prebuilt-first (pinned
+		// pinned prebuilt asset (70 distinct: core six + 47
+		// upstream linux/amd64 pins + 17 gohost pins) installs prebuilt-first (pinned
 		// upstream release asset, SHA-256 verified, no Go
 		// toolchain needed); `go install` is only the fallback
 		// when Go is present. See core_prebuilt.go. Go-method
@@ -587,9 +593,13 @@ func installGo(ctx context.Context, entry *Tool) (*InstallResult, error) {
 	if _, err := CheckDisk(); err != nil {
 		return nil, err
 	}
-	goBin, err := findGo()
+	// System Go when present; else the consented per-user Go
+	// bootstrap (go_bootstrap.go) — the route for tools that
+	// can never be hosted prebuilts (no LICENSE, CGO,
+	// govulncheck) and for any go tool without a pin.
+	goBin, bootstrapped, goNote, err := ensureGo(ctx, entry.Name)
 	if err != nil {
-		return nil, fmt.Errorf("install %s: %w", entry.Name, err)
+		return nil, err
 	}
 	ctx, cancel := context.WithTimeout(ctx, goInstallTimeout)
 	defer cancel()
@@ -614,6 +624,11 @@ func installGo(ctx context.Context, entry *Tool) (*InstallResult, error) {
 	runGoInstall := func(cgo0 bool) (string, error) {
 		c := buildGoInstall(ctx, goBin, entry.Package, BundledDir(), entry.Name)
 		c.Env = append(c.Env, "GOTMPDIR="+workDir)
+		if bootstrapped {
+			// Pinned toolchain only: no surprise toolchain
+			// auto-download / version drift mid-install.
+			c.Env = append(c.Env, "GOTOOLCHAIN=local")
+		}
 		if cgo0 {
 			c.Env = append(c.Env, "CGO_ENABLED=0")
 		}
@@ -638,9 +653,17 @@ func installGo(ctx context.Context, entry *Tool) (*InstallResult, error) {
 			return nil, fmt.Errorf("install %s: go install %s timed out (cap %s, sooner under a repair-pass budget): %w\n%s", entry.Name, entry.Package, goInstallTimeout, ctx.Err(), tailString(stderrStr, 2048))
 		}
 		lower := strings.ToLower(stderrStr)
-		if strings.Contains(lower, "cgo") || strings.Contains(lower, "cc1.exe") || strings.Contains(lower, "64-bit mode") {
+		if strings.Contains(lower, "cgo") || strings.Contains(lower, "cc1.exe") || strings.Contains(lower, "64-bit mode") || strings.Contains(lower, "\"gcc\"") || strings.Contains(lower, "\"cc\"") {
 			if stderrStr2, err2 := runGoInstall(true); err2 != nil {
-				return nil, fmt.Errorf("install %s: go install %s failed (and the CGO_ENABLED=0 retry failed): %w\n%s", entry.Name, entry.Package, err2, tailString(stderrStr2, 2048))
+				// jsluice-class: CGO is mandatory (tree-sitter),
+				// so the retry cannot save it and a Go
+				// bootstrap alone is not enough — name the
+				// missing C compiler instead of a bare tail.
+				hint := ""
+				if entry.Name == "jsluice" {
+					hint = "\njsluice needs CGO (tree-sitter): a system C compiler (gcc/clang; 64-bit mingw on Windows) is a named prerequisite on top of Go — SHIKARI never runs sudo to install one"
+				}
+				return nil, fmt.Errorf("install %s: go install %s failed (and the CGO_ENABLED=0 retry failed): %w\n%s%s", entry.Name, entry.Package, err2, tailString(stderrStr2, 2048), hint)
 			}
 		} else {
 			return nil, fmt.Errorf("install %s: go install %s failed: %w\n%s", entry.Name, entry.Package, err, tailString(stderrStr, 2048))
@@ -670,7 +693,7 @@ func installGo(ctx context.Context, entry *Tool) (*InstallResult, error) {
 	} else {
 		_ = ver
 	}
-	return &InstallResult{Name: entry.Name, Method: entry.Method, Path: p, Status: "installed"}, nil
+	return &InstallResult{Name: entry.Name, Method: entry.Method, Path: p, Status: "installed", Note: goNote}, nil
 }
 
 // takeoverDataFiles: go install ships the binary but NOT the

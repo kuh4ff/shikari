@@ -152,6 +152,18 @@ func scanHeader(flowID string, attrs map[string]string) (string, error) {
 	return v, nil
 }
 
+// scanHeaderOptional validates the own-session header when
+// present (master-wave IDOR/AUTH lane: auth rides to every
+// scan tool whose argv supports it, not only the dedicated
+// authenticated flows). "" = no session captured; the flow
+// runs unauthenticated exactly as before, never blocked.
+func scanHeaderOptional(flowID string, attrs map[string]string) (string, error) {
+	if strings.TrimSpace(attrs["header"]) == "" {
+		return "", nil
+	}
+	return scanHeader(flowID, attrs)
+}
+
 // BuildScanArgv builds the argv for one scan variant job.
 // flowID must be a ScanVariants FlowID; unknown ids error.
 func BuildScanArgv(flowID, target string, attrs map[string]string, rate int) ([]string, error) {
@@ -177,6 +189,11 @@ func BuildScanArgv(flowID, target string, attrs map[string]string, rate int) ([]
 		}
 		argv := []string{"ffuf", "-u", u, "-w", wl, "-mc", "200,301,302,403",
 			"-s", "-rate", r, "-t", "2", "-ac", "-timeout", "5"}
+		if hdr, herr := scanHeaderOptional(flowID, attrs); herr != nil {
+			return nil, herr
+		} else if hdr != "" {
+			argv = append(argv, "-H", hdr)
+		}
 		switch flowID {
 		case "ffuf.f2-extension-pass":
 			ext, err := scanToken(flowID, "extensions", attrs["extensions"])
@@ -265,34 +282,49 @@ func BuildScanArgv(flowID, target string, attrs map[string]string, rate int) ([]
 			argv = []string{"arjun", "-u", raw}
 		}
 		switch flowID {
-		case "arjun.json-body-params":
-			argv = append(argv, "-m", "JSON")
-		case "arjun.fb2-post-json-flow":
-			argv = append(argv, "-m", "POST")
 		case "arjun.f4-passive":
 			wl, err := scanPath(flowID, "wordlist", attrs)
 			if err != nil {
 				return nil, err
 			}
 			argv = append(argv, "-m", "GET", "-w", wl)
-		case "arjun.fb1-ranked-get-flow":
-			wl, err := scanPath(flowID, "wordlist", attrs)
-			if err != nil {
-				return nil, err
-			}
-			params, err := scanToken(flowID, "params", attrs["params"])
-			if err != nil {
-				return nil, err
-			}
-			argv = append(argv, "-m", "GET", "-w", wl, "--include", params)
-		case "arjun.f5-stable":
-			argv = append(argv, "--stable")
 		case "arjun.fb3-authenticated-flow":
 			hdr, err := scanHeader(flowID, attrs)
 			if err != nil {
 				return nil, err
 			}
 			argv = append(argv, "--headers", hdr)
+		case "arjun.hidden-params", "arjun.json-body-params", "arjun.fb1-ranked-get-flow",
+			"arjun.fb2-post-json-flow", "arjun.f5-stable":
+			// hidden-params is the plain unauthenticated run; the
+			// authenticated run is fb3. Stamping the session header
+			// here made both argv identical (duplicate job, wasted
+			// probes). Other flows stay distinct via their own flags.
+			if hdr, herr := scanHeaderOptional(flowID, attrs); herr != nil && flowID != "arjun.hidden-params" {
+				return nil, herr
+			} else if hdr != "" && flowID != "arjun.hidden-params" {
+				argv = append(argv, "--headers", hdr)
+			}
+			if flowID == "arjun.json-body-params" {
+				argv = append(argv, "-m", "JSON")
+			}
+			if flowID == "arjun.fb2-post-json-flow" {
+				argv = append(argv, "-m", "POST")
+			}
+			if flowID == "arjun.f5-stable" {
+				argv = append(argv, "--stable")
+			}
+			if flowID == "arjun.fb1-ranked-get-flow" {
+				wl, err := scanPath(flowID, "wordlist", attrs)
+				if err != nil {
+					return nil, err
+				}
+				params, err := scanToken(flowID, "params", attrs["params"])
+				if err != nil {
+					return nil, err
+				}
+				argv = append(argv, "-m", "GET", "-w", wl, "--include", params)
+			}
 		case "arjun.fb4-chunk-retry-flow":
 			chunk := strings.TrimSpace(attrs["chunk_size"])
 			if chunk == "" {
@@ -369,6 +401,13 @@ func BuildScanArgv(flowID, target string, attrs map[string]string, rate int) ([]
 			// absence is the shape, and the template attr is
 			// the one that already matched.
 		}
+		if flowID != "nuclei.f5-authenticated-shard" {
+			if hdr, herr := scanHeaderOptional(flowID, attrs); herr != nil {
+				return nil, herr
+			} else if hdr != "" {
+				argv = append(argv, "-H", hdr)
+			}
+		}
 		return argv, nil
 
 	// ---- dalfox -----------------------------------------
@@ -422,6 +461,13 @@ func BuildScanArgv(flowID, target string, attrs map[string]string, rate int) ([]
 			argv = append(argv, "--data", data)
 		case "dalfox.f6-waf-evasion-flow":
 			argv = append(argv, "--waf-evasion")
+		}
+		if flowID != "dalfox.f2-raw-request-authenticated-flow" {
+			if hdr, herr := scanHeaderOptional(flowID, attrs); herr != nil {
+				return nil, herr
+			} else if hdr != "" {
+				argv = append(argv, "-H", hdr)
+			}
 		}
 		return argv, nil
 	}

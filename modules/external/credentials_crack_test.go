@@ -610,6 +610,14 @@ func TestB7JohnLiveLocal(t *testing.T) {
 	wl := b7Wordlist(t, "wrong1", b7LivePassword, "wrong2")
 	cands, st, skips := RunJohn(nil, testScope(), true, hashFile, wl, outDir, nil)
 	if len(skips) != 0 {
+		// Stock (non-jumbo) john cannot run the seeded argv;
+		// that is the test environment, named like hashcat's
+		// no-device skip — never a fake crack PASS.
+		for _, sk := range skips {
+			if strings.Contains(sk, "stock john") {
+				t.Skipf("john live run: stock john incapable (named env skip lane-suitefix-C): %s", sk)
+			}
+		}
 		t.Fatalf("john live run skips = %v", skips)
 	}
 	if st.Cracked != 1 || len(cands) != 1 {

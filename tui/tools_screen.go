@@ -9,6 +9,7 @@ package tui
 
 import (
 	"fmt"
+	"runtime"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -28,9 +29,19 @@ type catalogToolRow struct {
 	Note        string
 }
 
-// buildCatalogToolRows builds display rows from a catalog. resolve reports
-// whether the binary is installed (tools.Resolve in production).
+// buildCatalogToolRows builds display rows from a catalog for the
+// runtime platform. resolve reports whether the binary is installed
+// (tools.Resolve in production).
 func buildCatalogToolRows(cat *tools.Catalog, resolve func(binary string) bool) []catalogToolRow {
+	return buildCatalogToolRowsForOS(cat, resolve, runtime.GOOS, runtime.GOARCH)
+}
+
+// buildCatalogToolRowsForOS is buildCatalogToolRows for an explicit
+// platform, so the linux-only verdict is deterministic on any test
+// host (the old form read the host GOOS, so a linux-only fixture row
+// was "missing+installable" on a Linux host and the Windows-authored
+// expectation failed there).
+func buildCatalogToolRowsForOS(cat *tools.Catalog, resolve func(binary string) bool, goos, goarch string) []catalogToolRow {
 	rows := make([]catalogToolRow, 0, len(cat.Tools))
 	for i := range cat.Tools {
 		t := &cat.Tools[i]
@@ -38,7 +49,7 @@ func buildCatalogToolRows(cat *tools.Catalog, resolve func(binary string) bool) 
 		switch {
 		case r.Installed:
 			r.Note = "installed"
-		case !t.SupportsCurrentOS():
+		case !t.SupportsOS(goos, goarch):
 			r.Note = "linux-only"
 		default:
 			r.Note = "missing"

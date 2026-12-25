@@ -62,8 +62,8 @@ import (
 // verdict) are listed separately so the ledger never claims
 // them as always-on.
 var multiflowLane3ProducerMissing = []string{
-	"signal-producer-missing:port.changed (needs prior port-set history across checkpoints)",
-	"signal-producer-missing:run.degraded (worklist ignores signals on Err/Blocked; needs core result-shape change)",
+	"signal-producer-conditional:port.changed (worklist-derived: aggregate port.open set differs from remembered set for the target; first set is baseline)",
+	"signal-producer-conditional:run.degraded (worklist-derived: port-producer job Err or Result.Degraded; one recheck retry, never from the retry itself)",
 	"signal-producer-conditional:file.staged:* (validated staged-manifest.json only)",
 	"signal-producer-conditional:cidr.in-scope (scope entry must literally be a CIDR)",
 	"signal-producer-conditional:dns.cname-dangling (dnsx NXDOMAIN+CNAME or takeover verdict parse only)",
@@ -441,7 +441,10 @@ func multiflowStagedSignals(runDir string) ([]multiflow.Signal, []string) {
 	seen := map[string]bool{}
 	for _, e := range entries {
 		kind := strings.ToLower(strings.TrimSpace(e.Kind))
-		if !seeded[kind] {
+		// Chain lane 2: arjun-import is the one tuned-flow
+		// staging kind (arjun.f3-import-mode Match import_file);
+		// it mints endpoint.selected below, not file.staged.
+		if !seeded[kind] && kind != "arjun-import" {
 			problems = append(problems, "staged-kind-not-seeded:"+kind)
 			continue
 		}
@@ -468,6 +471,45 @@ func multiflowStagedSignals(runDir string) ([]multiflow.Signal, []string) {
 			continue
 		}
 		seen[key] = true
+		if kind == "arjun-import" {
+			// Import file = one URL per line (arjun -i shape).
+			// Producer validates URL shape + count only; the
+			// execution guard re-checks every host in scope
+			// before launch (multiflowImportGuard).
+			var first string
+			count := 0
+			valid := true
+			for _, line := range strings.Split(string(raw), "\n") {
+				line = strings.TrimSpace(line)
+				if line == "" {
+					continue
+				}
+				count++
+				u, uerr := url.Parse(line)
+				if uerr != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" {
+					valid = false
+					break
+				}
+				if first == "" {
+					first = line
+				}
+			}
+			if !valid || count == 0 || count > 500 {
+				problems = append(problems, "staged-arjun-import-invalid:"+rel)
+				continue
+			}
+			sigs = append(sigs, multiflow.Signal{
+				Kind:        "endpoint.selected",
+				Target:      first,
+				Fingerprint: multiflow.Fingerprint("arjun-import", digest),
+				Attrs: map[string]string{
+					"url": first, "import_file": full,
+					"import_count": strconv.Itoa(count),
+					"sha256":       digest, "source": e.Source,
+				},
+			})
+			continue
+		}
 		sigs = append(sigs, multiflow.Signal{
 			Kind:        "file.staged:" + kind,
 			Target:      rel,

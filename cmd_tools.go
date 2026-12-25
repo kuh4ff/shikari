@@ -340,6 +340,14 @@ func cmdToolsInstall(args []string) error {
 		return fmt.Errorf("usage: shikari tools install <name|category:<cat>|all> [--yes] (see `shikari tools list`)")
 	}
 	yes := hasFlag(args, "--yes")
+	if yes {
+		// --yes is also consent for the per-user Go bootstrap
+		// fallback (pinned official Go tarball, SHA-256
+		// verified, no sudo) when a go tool has no prebuilt
+		// route and no system Go. Without --yes it is never
+		// fetched silently; the error names the re-run.
+		tools.SetGoBootstrapConsent(true)
+	}
 	for _, t := range targets {
 		if err := validateToolsInstallTarget(cat, t); err != nil {
 			return err
@@ -417,6 +425,9 @@ func cmdToolsInstall(args []string) error {
 				fmt.Println("install all: aborted")
 				return nil
 			}
+			// Interactive install-all confirmation is consent
+			// for the per-user Go bootstrap fallback too.
+			tools.SetGoBootstrapConsent(true)
 		}
 	case strings.HasPrefix(target, "category:"):
 		want := strings.TrimPrefix(target, "category:")

@@ -44,6 +44,21 @@ func labDNSServer(t *testing.T) string {
 	srv := &dns.Server{PacketConn: pc, Handler: mux}
 	go func() { _ = srv.ActivateAndServe() }()
 	t.Cleanup(func() { _ = srv.Shutdown() })
+	// Serve TCP on the same port, like every real resolver
+	// (RFC 7766). Required in sandboxes that block
+	// unconnected UDP replies (sendmsg: operation not
+	// permitted — proven 25 Dec 2026: the query reached the
+	// handler, the UDP reply was refused, the client timed
+	// out): the resolver's TCP fallback then answers the
+	// same zone. On a normal machine UDP answers first and
+	// TCP is never used.
+	ln, err := net.Listen("tcp", pc.LocalAddr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	tsrv := &dns.Server{Listener: ln, Handler: mux}
+	go func() { _ = tsrv.ActivateAndServe() }()
+	t.Cleanup(func() { _ = tsrv.Shutdown() })
 	return pc.LocalAddr().String()
 }
 

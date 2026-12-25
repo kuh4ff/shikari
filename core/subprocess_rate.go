@@ -12,8 +12,7 @@ package core
 // Fix: a subprocess lane RESERVES rate from the same per-host budget
 // the core client uses. hostGateState.subReserved is subtracted from
 // the core client's effective rate (ratelimit_wave5.go), and leases
-// for one host can never sum above the strictest scope cap seen for
-// that host. A lane that cannot get even 1 req/sec waits (bounded by
+// for one host can never sum above that host's recorded scope cap. A lane that cannot get even 1 req/sec waits (bounded by
 // its context) instead of bursting past the cap. A subprocess 429 is
 // fed back through hostGateReport, so backoff/breaker apply to every
 // lane, and tool traffic is counted as a labelled estimate, never
@@ -63,20 +62,32 @@ func HostsFromURLs(urls []string) []string {
 	return out
 }
 
-func clampRate(rate int) int {
+// clampRateForHosts bounds a scope rate by the strictest host
+// cap in the set: any non-loopback host keeps the 5/sec hard
+// cap; an all-loopback set (twin/lab) honours the explicit
+// scope rate up to the loopback sanity cap, matching gateFor —
+// otherwise recording a clamped 5 here would drag a loopback
+// hunt's gate back down to 5/sec.
+func clampRateForHosts(rate int, hosts []string) int {
 	if rate < 1 {
 		return 1
 	}
-	if rate > 5 {
-		return 5
+	capRate := MaxLoopbackRatePerSec
+	for _, h := range hosts {
+		if c := MaxRatePerSecForHost(h); c < capRate {
+			capRate = c
+		}
+	}
+	if rate > capRate {
+		return capRate
 	}
 	return rate
 }
 
 // AcquireSubprocessRate reserves up to desired req/sec on EVERY host
-// in hosts, bounded by the strictest scope cap known per host
-// (scopeRate is this run's cap; a stricter cap recorded earlier for
-// the host wins, same rule as gateFor). The grant is the minimum
+// in hosts, bounded by this run's scope cap (scopeRate, hard-capped
+// per host by clampRateForHosts and recorded on the gate, same rule
+// as gateFor). The grant is the minimum
 // free slice across hosts, at least 1: if any host has no free
 // slice the call waits until one frees or ctx ends. If a host's
 // 429 circuit breaker is open the call fails fast with
@@ -113,13 +124,6 @@ func AcquireSubprocessRateArgv(ctx context.Context, hosts []string, rate int) (*
 }
 
 func acquireSubprocessRate(ctx context.Context, hosts []string, scopeRate, desired int, exact, recordCap bool) (*SubprocessLease, error) {
-	capRate := clampRate(scopeRate)
-	if desired < 1 {
-		desired = capRate
-	}
-	if desired > capRate {
-		desired = capRate
-	}
 	uniq := map[string]bool{}
 	var hs []string
 	for _, h := range hosts {
@@ -130,6 +134,13 @@ func acquireSubprocessRate(ctx context.Context, hosts []string, scopeRate, desir
 		}
 	}
 	sort.Strings(hs)
+	capRate := clampRateForHosts(scopeRate, hs)
+	if desired < 1 {
+		desired = capRate
+	}
+	if desired > capRate {
+		desired = capRate
+	}
 	if len(hs) == 0 {
 		return &SubprocessLease{Rate: desired}, nil
 	}
@@ -137,10 +148,10 @@ func acquireSubprocessRate(ctx context.Context, hosts []string, scopeRate, desir
 	gates := make([]*hostGateState, len(hs))
 	// Exact leases carry the TOOL's argv rate, not the scope cap:
 	// recording it via gateFor would let a slow tool (naabu
-	// rate-low fragment -rate 2) permanently lower the host's
-	// strictest-wins cap, after which every rate-5 tool exact-waits
-	// the full bound and never launches. Only a real scope cap
-	// (non-exact path / core client) may record the cap.
+	// rate-low fragment -rate 2) lower the host's recorded cap,
+	// after which every rate-5 tool exact-waits the full bound
+	// and never launches. Only a real scope cap (non-exact path /
+	// core client) may record the cap.
 	gateRate := 0
 	if recordCap {
 		gateRate = capRate

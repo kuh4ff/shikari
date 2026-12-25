@@ -233,6 +233,8 @@ func main() {
 		err = cmdInstallPath(args)
 	case "payloads":
 		err = cmdPayloads(args)
+	case "provision":
+		err = cmdProvision(args)
 	case "tools":
 		err = cmdTools(args)
 	case "chains":
@@ -475,6 +477,14 @@ Commands:
             with explicit --yes consent; status shows cache
             state. Without it payload mode is named-degraded
             and built-in magic payloads still run
+  provision fetch [--yes] | status
+            wordlists (SecLists subset, MIT) + nuclei templates
+            subset (http/dast/helpers, MIT): not bundled - fetch
+            downloads the pinned-commit data from upstream
+            GitHub, SHA-256 verified, only with explicit --yes
+            consent; status shows cache state. Without it the
+            ffuf/arjun/nuclei/dnsx-brute multiflow flows stay
+            named provision-missing argv-gap
   keys      list [--show-sources] | test <identity>|--all |
             add <identity> | remove <identity> |
             rotate <identity> | fix-perms | import <identity>|--all
@@ -657,6 +667,12 @@ cookie in config/sessions.json; without one they stay -1
 Runs hunters and writes candidates.json + evidence/ (candidates are
 NOT findings — run validate next).
   --safe     required; without it hunt refuses to run.
+  --hunt-timeout <dur>  overall hunt deadline (e.g. 90s, 10m, 2h;
+             or SHIKARI_HUNT_TIMEOUT_SEC). On expiry in-flight
+             requests cancel, unstarted steps skip by name
+             (hunt-deadline), partial candidates merge and the
+             hunt ends rc0 so validate/report still run. Unset =
+             per-step watchdogs only.
   --run <dir>  read inventory.json + write candidates.json, payload-stats.json and evidence/ under <dir> (default ".").
   --target   hunt this host instead of the scope target — refused
              unless the host is already in scope.yaml.
@@ -1230,6 +1246,23 @@ Explicit consent only: without --yes it prints what would
 happen and downloads nothing. status reports whether the
 cached subset is ready. Without the fetch, payload mode is
 named-degraded; built-in magic payloads still run.
+  fetch --yes   consent to the one-time upstream download
+  status        show cache state (fetched or not, and where)
+`,
+	"provision": `Usage: shikari provision fetch [--yes] | shikari provision status
+
+Wordlists and nuclei templates are not bundled with SHIKARI.
+fetch downloads the pinned SecLists wordlist subset (MIT:
+web-content common, DNS subdomains, parameter names) and the
+nuclei-templates http/dast/helpers subset (MIT) from upstream
+GitHub at pinned commits into the per-user cache, per-file +
+archive SHA-256 verified. Explicit consent only: without
+--yes it prints what would happen and downloads nothing.
+status reports whether the cache is ready. Without the fetch,
+the tuned ffuf/arjun/nuclei/dnsx-brute multiflow flows stay
+named provision-missing argv-gap (or set SHIKARI_WEB_WORDLIST
+/ SHIKARI_DNS_WORDLIST / SHIKARI_PARAM_WORDLIST /
+SHIKARI_NUCLEI_TEMPLATES to your own files).
   fetch --yes   consent to the one-time upstream download
   status        show cache state (fetched or not, and where)
 `,
@@ -1843,6 +1876,18 @@ func watchedDeep[S any](step, item string, timeout time.Duration, ckpt *checkpoi
 	var cands []core.Candidate
 	var stats S
 	var skips []string
+	// Hunt deadline: a runner that has not started when the
+	// deadline fires skips by name instead of starting a fresh
+	// 10m watchdog window; a running one's watchdog is capped
+	// to the time left so the hunt ends at the deadline, not
+	// deadline+runner-timeout.
+	if huntDeadlineExceeded() {
+		var zero S
+		return nil, zero, []string{fmt.Sprintf("hunt-deadline: %s/%s not started - hunt deadline %s reached, partial candidates kept, hunt continues to validate/report", step, item, huntDeadlineDur)}
+	}
+	if rem, armed := huntRemaining(); armed && rem < timeout {
+		timeout = rem
+	}
 	// Lane C: deep runner soft=timeout, hard=1.5x - a
 	// progressing runner (real payload/request events)
 	// earns extension instead of a flat kill; silent dies
@@ -1880,7 +1925,11 @@ func watchedDeep[S any](step, item string, timeout time.Duration, ckpt *checkpoi
 // sqli-deep orphan fix). The shared opts value is never
 // mutated: the next runner gets its own context.
 func deepOpts(ctx context.Context, opts core.RunOptions) core.RunOptions {
-	opts.Ctx = ctx
+	// Merge, never replace: ctx is the watchdog step context
+	// (Background-rooted), the hunt context carries stop +
+	// hunt deadline. Replacing lost stop/deadline cancellation
+	// inside deep runners (suitefix-D unwind root cause).
+	opts.Ctx = mergeContexts(ctx, huntContext())
 	return opts
 }
 
@@ -3811,6 +3860,19 @@ func cmdHunt(args []string) error {
 	if !safe {
 		return fmt.Errorf("refusing to hunt without --safe in Phase 0")
 	}
+	// Hunt deadline (suitefix-D): opt-in overall bound. Armed
+	// before any client/module work so every request, deep
+	// runner and subprocess shares the one context; disarmed
+	// on return so later phases in this process (auto/TUI)
+	// are not poisoned by an expired hunt context.
+	huntTimeout, err := parseHuntTimeout(args)
+	if err != nil {
+		return err
+	}
+	if huntTimeout > 0 {
+		defer armHuntDeadline(huntTimeout)()
+		fmt.Printf("hunt: deadline %s armed (--hunt-timeout/SHIKARI_HUNT_TIMEOUT_SEC) - on expiry steps skip by name, partial candidates merge, hunt ends rc0 for validate/report\n", huntTimeout)
+	}
 	// R7 (DESIGN Â§9.5): --plan consumes a plan instead of the
 	// fixed hunter order. The plan is loaded + validated
 	// BEFORE any request is sent; a missing or invalid plan
@@ -4262,7 +4324,7 @@ func cmdHunt(args []string) error {
 	// Multiflow (SHIKARI_MULTIFLOW off|observe|on, default
 	// observe): payload-signal worklist hisaab; on executes
 	// the nmap/naabu pilot variants. See multiflow_wire.go.
-	maybeMultiflow(runDir, "hunt-start", s, inv, args, len(liveSessions), oastValid)
+	maybeMultiflow(runDir, "hunt-start", s, inv, args, len(liveSessions), oastValid, liveSessions)
 	// Lane C run-2: huntStartNoSkip existed but had NO caller,
 	// so h05 config/flows.json was never generated and
 	// coverage-holes.json never written. Generate defaults in
@@ -4338,6 +4400,12 @@ func cmdHunt(args []string) error {
 		} else if brainRegistryErr != nil && mod == mods[0] {
 			fmt.Println("brain registry unavailable:", brainRegistryErr)
 		}
+		if huntDeadlineExceeded() {
+			fmt.Printf("hunt: %s skipped - hunt deadline %s reached (partial candidates kept)\n", mod, huntDeadlineDur)
+			_ = ckpt.Skipped("hunt", mod, "hunt-deadline reached")
+			events.Emit(events.HunterResult(mod, 0, false, 0, "hunt-deadline reached"))
+			continue
+		}
 		before := len(cands)
 		ran := true
 		skipReason := ""
@@ -4363,7 +4431,13 @@ func cmdHunt(args []string) error {
 			// live check above printed their re-prompt); with
 			// fewer than 2 live the replay is skipped, never faked.
 			if len(liveSessions) >= 2 {
-				replayed, deepRep := a01.DeepReplay(c, inv, liveSessions, selReason)
+				// Advanced IDOR lane: discovery + swap matrix +
+				// two-signal always run; stateful arms (body-id
+				// POST, write method-swap) need their own gates.
+				replayed, deepRep := a01.DeepReplayWithOpts(c, inv, liveSessions, selReason, a01.DeepReplayOpts{
+					ApproveBodyID: approveWithConsent(args, ".", "idor-body"),
+					ApproveWrite:  approveWithConsent(args, ".", "idor-write"),
+				})
 				cands = append(cands, replayed...)
 				replayRan = true
 				updateMatrixWithReplay(replayed, runDir)
@@ -4762,7 +4836,7 @@ func cmdHunt(args []string) error {
 	}
 	// Lane D: mid-hunt flow re-selection checkpoint (flag OFF = strict no-op).
 	maybeReselectFlowRouting(runDir, "post-modules", inv, args, len(liveSessions), nil)
-	maybeMultiflow(runDir, "post-modules", s, inv, args, len(liveSessions), oastValid)
+	maybeMultiflow(runDir, "post-modules", s, inv, args, len(liveSessions), oastValid, liveSessions)
 	_ = replayRan
 	// Payload mode (plan/24): OFF unless BOTH --payloads and
 	// --approve payloads are given. Without both flags the hunt
@@ -4794,7 +4868,11 @@ func cmdHunt(args []string) error {
 		fmt.Printf("hunt: gf %d input URL(s), %d total match(es) (xss=%d sqli=%d ssrf=%d redirect=%d) — routed first into payload queue\n",
 			gfSum.InputURLs, gfSum.Total(), gfSum.Count("xss"), gfSum.Count("sqli"), gfSum.Count("ssrf"), gfSum.Count("redirect"))
 	}
-	if payloadMode && !payloadDone {
+	if payloadMode && !payloadDone && huntDeadlineExceeded() {
+		fmt.Printf("payload skip (hunt-deadline): payloads step not started - hunt deadline %s reached, partial candidates kept\n", huntDeadlineDur)
+		_ = ckpt.Skipped("hunt", "payloads", "hunt-deadline reached")
+	}
+	if payloadMode && !payloadDone && !huntDeadlineExceeded() {
 		_ = ckpt.Running("hunt", "payloads", "")
 		// Resilience Phase A (watchdog, A2): the whole
 		// payloads step runs under a deadline
@@ -4846,7 +4924,19 @@ func cmdHunt(args []string) error {
 		huntGatePending = g.Pending
 		payloadOpts := watchdog.Options{Timeout: watchdog.PayloadsTimeout(), HardCap: watchdog.PayloadsTimeout() + watchdog.PayloadsTimeout()/2, GatePending: g.Pending} // lane C soft extension on measured progress
 		payloadOpts.StallTimeout = 6 * time.Minute                                                                                                                       // next20261222 arjun subprocess heartbeat
+		// Hunt deadline caps the payloads step too: without this
+		// the step watchdog (60m) outlived a 90s hunt deadline
+		// and only the deep-runner guards ended it.
+		if rem, armed := huntRemaining(); armed && rem < payloadOpts.Timeout {
+			payloadOpts.Timeout = rem
+			payloadOpts.HardCap = rem
+		}
+		savedOptsCtx := opts.Ctx
 		payloadsErr := watchdog.RunStep("hunt", "payloads", payloadOpts, ckpt, runDir, func(wstep *watchdog.Step) error {
+			// Non-deep payload stages read opts.Ctx directly;
+			// give them the merged watchdog+hunt context too
+			// (deep runners re-merge via deepOpts).
+			opts.Ctx = mergeContexts(wstep.Context(), huntContext())
 			// Lane B run-2: name every sub-step with Beat so
 			// heartbeat/stuck.json say WHERE the step is, and
 			// build every gate card in this step through
@@ -5316,8 +5406,11 @@ func cmdHunt(args []string) error {
 
 			return nil
 		})
+		opts.Ctx = savedOptsCtx
 		if payloadsErr != nil {
-			if errors.Is(payloadsErr, watchdog.ErrStall) {
+			if huntDeadlineExceeded() {
+				fmt.Printf("payload skip (hunt-deadline): payloads step ended at hunt deadline %s - partial candidates kept via sink, continuing to validate/report\n", huntDeadlineDur)
+			} else if errors.Is(payloadsErr, watchdog.ErrStall) {
 				fmt.Printf("payload skip (watchdog): payloads step stalled (no progress, stall watchdog) - continuing to the next step (see stuck.json)\n")
 			} else if errors.Is(payloadsErr, watchdog.ErrTimeout) {
 				fmt.Printf("payload skip (watchdog): payloads step timed out after %s — continuing to the next step (see stuck.json)\n", watchdog.PayloadsTimeout())
@@ -5367,8 +5460,12 @@ func cmdHunt(args []string) error {
 	// opt in, --no-external to opt out of any hunt.
 	// Lane D: re-select flows on the grown surface before the external tail.
 	maybeReselectFlowRouting(runDir, "pre-external", inv, args, len(liveSessions), nil)
-	maybeMultiflow(runDir, "pre-external", s, inv, args, len(liveSessions), oastValid)
+	maybeMultiflow(runDir, "pre-external", s, inv, args, len(liveSessions), oastValid, liveSessions)
 	externalWanted, externalWhy := externalTailWanted(args, mods)
+	if externalWanted && huntDeadlineExceeded() {
+		externalWanted = false
+		externalWhy = fmt.Sprintf("hunt deadline %s reached - external tail skipped, partial candidates kept", huntDeadlineDur)
+	}
 	writeCandidatesSnapshot(runDir, cands, "pre-external")
 	var toolCands []core.Candidate
 	var toolSkips []string

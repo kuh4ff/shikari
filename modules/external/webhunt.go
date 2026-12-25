@@ -945,8 +945,19 @@ func ConfirmNoSQLWithNosqli(c *core.Client, scope *core.Scope, cands []core.Cand
 		stats.Reason = "nosqli: payload-gated — needs --approve payloads"
 		return stats, []string{stats.Reason}
 	}
+	// Lane suitefix-C: candidate truth first (kxss order). With
+	// no inj_nosql candidates the named gate is "no candidates",
+	// even when the binary is also missing; reporting
+	// binary-not-found there mis-journals why nothing ran.
+	hasCandidate := false
+	for i := range cands {
+		if cands[i].Module == "inj_nosql" {
+			hasCandidate = true
+			break
+		}
+	}
 	bin, hint := resolveNative("nosqli")
-	if bin == "" {
+	if bin == "" && hasCandidate {
 		stats.SkippedAll = true
 		stats.Reason = "nosqli: binary not found — " + hint
 		return stats, []string{stats.Reason}

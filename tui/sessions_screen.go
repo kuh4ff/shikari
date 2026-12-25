@@ -210,6 +210,12 @@ func (s *SessionsScreen) applyTestDone(m sessionTestDoneMsg) {
 	}
 	s.live[m.Role] = m.Result
 	s.note = fmt.Sprintf("%s: %s (probe HTTP %d)", m.Role, m.Result.State, m.Result.StatusCode)
+	// Keep the readiness verdict visible after the live-test
+	// lands too: the probe result alone does not say whether
+	// the required pair is complete.
+	if strings.Contains(s.idorReadinessLine(), "IDOR READY") {
+		s.note += " - " + s.idorReadinessLine()
+	}
 	s.refresh()
 }
 
@@ -273,36 +279,76 @@ func (s *SessionsScreen) startEdit(role string) {
 	}
 }
 
+// nextRequiredMissing returns the next REQUIRED role (test-a/
+// test-b) still missing, or "". Master-wave IDOR lane: the
+// guided loop auto-advances only through the required pair.
+// Optional test-c/test-admin forms opening by themselves after
+// test-b were the user's "enter-enter bekar" complaint - the
+// loop kept demanding captures IDOR does not need. Optional
+// roles stay one explicit 'a' press away.
+func (s *SessionsScreen) nextRequiredMissing() string {
+	stored, _ := s.store.Load()
+	for _, role := range []string{"test-a", "test-b"} {
+		if s.skipped[role] {
+			continue
+		}
+		if _, ok := sessions.FindForTarget(stored, s.target, role); !ok {
+			return role
+		}
+	}
+	return ""
+}
+
+// idorReadinessLine is the one-line verdict the screen always
+// shows: IDOR ready or blocked, and the single next action.
+func (s *SessionsScreen) idorReadinessLine() string {
+	stored, _ := s.store.Load()
+	_, hasA := sessions.FindForTarget(stored, s.target, "test-a")
+	_, hasB := sessions.FindForTarget(stored, s.target, "test-b")
+	switch {
+	case hasA && hasB:
+		return "IDOR READY: test-a + test-b captured for " + s.target + " - hunt runs discovery + swap matrix + two-signal confirm automatically (optional test-c/test-admin: press a)"
+	case hasA:
+		return "IDOR BLOCKED: test-b missing - capture a SECOND, different account (same account twice proves nothing)"
+	case hasB:
+		return "IDOR BLOCKED: test-a missing - capture the first account"
+	default:
+		return "IDOR BLOCKED: no sessions - capture test-a, then test-b (two different own accounts)"
+	}
+}
+
 // saveEdit parses the pasted cookie and stores it (add or replace
 // by role — Store.Add upserts). Values are never shown or logged.
-func (s *SessionsScreen) saveEdit() {
+// Returns a live-test command when the required pair just
+// completed, so capture ends with proof, not another form.
+func (s *SessionsScreen) saveEdit() tea.Cmd {
 	role := strings.TrimSpace(s.roleInput.Value())
 	paste := strings.TrimSpace(s.pasteInput.Value())
 	if role == "" {
 		s.note = "role is required (e.g. test-a)"
-		return
+		return nil
 	}
 	// Guided/edit role is LOCKED: editing test-b's role field
 	// to test-a must never overwrite test-a (audit case 19).
 	if s.editRole != "" && role != s.editRole {
 		s.note = fmt.Sprintf("role is locked to %s for this capture — paste %s cookies, or esc to skip", s.editRole, s.editRole)
 		s.roleInput.SetValue(s.editRole)
-		return
+		return nil
 	}
 	if paste == "" {
-		s.note = "paste a cookie first — nothing was saved"
-		return
+		s.note = "nothing saved - paste " + role + " cookie first: browser me " + s.target + " par " + role + " account se login -> DevTools (F12) -> Network -> koi request -> Request Headers -> Cookie value copy -> yaha paste -> enter"
+		return nil
 	}
 	sess, warnings, err := sessions.ParseSessionInputWithWarnings([]byte(paste), role)
 	if err != nil {
 		s.note = "cookie rejected: " + err.Error()
-		return
+		return nil
 	}
 	existing, _ := s.store.Load()
 	if err := sessions.ValidateCapture(sess, s.target, existing); err != nil {
 		s.note = err.Error() + " (esc to skip)"
 		s.pasteInput.SetValue("")
-		return
+		return nil
 	}
 	if sess.Target == "" {
 		sess.Target = s.target
@@ -314,23 +360,37 @@ func (s *SessionsScreen) saveEdit() {
 	_ = warnNote
 	if err := s.store.Add(sess); err != nil {
 		s.note = "could not save: " + err.Error()
-		return
+		return nil
 	}
 	view := sess.View()
 	saved := fmt.Sprintf("saved session %s for %s (%d cookie(s), stored 0600, distinct + domain verified - value never shown)%s", role, s.target, len(view.Cookies), warnNote)
 	s.editing = false
 	s.editRole = ""
 	s.refresh()
-	// Auto-advance the guided loop (wave8-B bug 2): after
-	// test-a the form for test-b opens by itself, then
-	// test-c, then test-admin. Esc skips with consequence.
-	stored, _ := s.store.Load()
-	if next := sessions.NextMissingRole(stored, s.target, s.skipped); next != "" {
-		s.note = saved + " - next: capture " + next + " (esc = skip " + next + ": " + sessions.SkipConsequence(next) + ")"
+	// Auto-advance ONLY through the required pair (test-a ->
+	// test-b). After test-b the loop STOPS: readiness verdict
+	// + automatic live-test of the just-saved role. Optional
+	// test-c/test-admin never open by themselves.
+	if next := s.nextRequiredMissing(); next != "" {
+		s.note = saved + " - next: capture " + next + " (DIFFERENT account; esc = skip " + next + ": " + sessions.SkipConsequence(next) + ")"
 		s.startEdit(next)
-	} else {
-		s.note = saved + " - all guided roles captured for " + s.target
+		return nil
 	}
+	for i, r := range s.rows {
+		if r.Role == role {
+			s.sel = i
+		}
+	}
+	cmd := s.testSelectedCmd()
+	// testSelectedCmd overwrites s.note with "testing <role>…",
+	// which erased the readiness verdict the capture loop just
+	// earned (wave8-B: after test-b the note must carry IDOR
+	// READY). Restore the verdict alongside the live-test state;
+	// a refused live-test (cmd nil) keeps its named reason.
+	if cmd != nil {
+		s.note = saved + " - " + s.idorReadinessLine() + " - live-testing " + role + " now"
+	}
+	return cmd
 }
 
 // skipEdit skips the role being captured (esc while editing),
@@ -349,13 +409,12 @@ func (s *SessionsScreen) skipEdit() {
 	s.editing = false
 	s.editRole = ""
 	s.refresh()
-	stored, _ := s.store.Load()
 	note := "skipped " + role + " - consequence: " + sessions.SkipConsequence(role)
-	if next := sessions.NextMissingRole(stored, s.target, s.skipped); next != "" {
+	if next := s.nextRequiredMissing(); next != "" {
 		s.note = note + " - next: capture " + next + " (esc = skip)"
 		s.startEdit(next)
 	} else {
-		s.note = note
+		s.note = note + " - " + s.idorReadinessLine()
 	}
 }
 
@@ -371,6 +430,7 @@ func (s *SessionsScreen) bodyLines() []string {
 	next := NextSessionRole(roles)
 	lines := []string{
 		"IDOR accounts for " + s.target + ": test-a + test-b required (distinct), test-c + test-admin optional",
+		s.idorReadinessLine(),
 		"next to capture: " + next + " — press a (skip test-b = IDOR blocked; skip test-c/admin = narrower matrix)",
 		"",
 	}
@@ -397,10 +457,15 @@ func (s *SessionsScreen) bodyLines() []string {
 		}
 	}
 	if s.editing {
-		lines = append(lines, "", "add / edit session (same parse + 0600 save as `tui auth`):")
+		role := s.roleInput.Value()
+		lines = append(lines, "", "capture "+role+" (same parse + 0600 save as `tui auth`):")
+		lines = append(lines, "  1. browser me "+s.target+" kholo, "+role+" wale OWN account se login karo")
+		lines = append(lines, "  2. DevTools F12 -> Network -> page reload -> koi request -> Request Headers -> Cookie: poori value copy")
+		lines = append(lines, "     (ya Authorization: Bearer <token> paste karo; value yaha masked dikhegi, kabhi print nahi hoti)")
+		lines = append(lines, "  3. neeche paste -> enter. test-a/test-b ALAG account hone chahiye - same account FAIL hoga")
 		lines = append(lines, "  role: "+s.roleInput.View())
 		lines = append(lines, "  paste cookie: "+s.pasteInput.View())
-		lines = append(lines, "  tab next field · enter save + next role · esc skip this role (consequence shown)")
+		lines = append(lines, "  tab next field · enter save · esc skip this role (consequence shown)")
 	}
 	if s.note != "" {
 		lines = append(lines, "", s.note)
@@ -461,8 +526,7 @@ func (s *SessionsScreen) Update(msg tea.Msg) (Dialog, tea.Cmd) {
 				}
 				return s, nil
 			case "enter":
-				s.saveEdit()
-				return s, nil
+				return s, s.saveEdit()
 			}
 			var cmd tea.Cmd
 			if s.focus == 0 {

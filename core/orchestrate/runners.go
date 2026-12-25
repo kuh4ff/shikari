@@ -1739,10 +1739,11 @@ func (r *runnerEnv) urlForHost(host string) string {
 // (5 req/sec), else a plain 15s client. Only same-host URLs are
 // fetched; anything else is an error, never a request.
 func (r *runnerEnv) fetch(ctx context.Context, rawURL string) (string, error) {
-	// Strict same-host check against target/base host only (the
-	// in-process fallbacks have no live-host list of their own).
-	// Anything else is an error, never a request.
-	if hostOf(rawURL) != r.cfg.Target && hostOf(rawURL) != hostOf(r.base) {
+	// Scope-aware check: with a wildcard scope, enumerated
+	// subdomains are fetchable; without scope, target-only
+	// (hostAllowed encodes both). Anything else is an error,
+	// never a request.
+	if !r.hostAllowed(hostOf(rawURL)) {
 		return "", fmt.Errorf("fetch refused: %s is out of scope", hostOf(rawURL))
 	}
 	if r.cfg.Client != nil {
@@ -1766,7 +1767,7 @@ func (r *runnerEnv) fetch(ctx context.Context, rawURL string) (string, error) {
 		return "", err
 	}
 	client := &http.Client{Timeout: 15 * time.Second, CheckRedirect: func(req *http.Request, via []*http.Request) error {
-		if len(via) >= 10 || (req.URL.Hostname() != r.cfg.Target && req.URL.Hostname() != hostOf(r.base)) {
+		if len(via) >= 10 || !r.hostAllowed(req.URL.Hostname()) {
 			return fmt.Errorf("fetch refused: redirect to %s is out of scope", req.URL.Hostname())
 		}
 		return nil
@@ -1790,7 +1791,7 @@ func (r *runnerEnv) fetch(ctx context.Context, rawURL string) (string, error) {
 // fetchRaw GETs a URL and returns the response (headers only are
 // read by the caller; body is discarded).
 func (r *runnerEnv) fetchRaw(ctx context.Context, rawURL string) (*http.Response, error) {
-	if hostOf(rawURL) != r.cfg.Target && hostOf(rawURL) != hostOf(r.base) {
+	if !r.hostAllowed(hostOf(rawURL)) {
 		return nil, fmt.Errorf("fetch refused: %s is out of scope", hostOf(rawURL))
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
@@ -1804,7 +1805,7 @@ func (r *runnerEnv) fetchRaw(ctx context.Context, rawURL string) (*http.Response
 		return nil, err
 	}
 	client := &http.Client{Timeout: 15 * time.Second, CheckRedirect: func(req *http.Request, via []*http.Request) error {
-		if len(via) >= 10 || (req.URL.Hostname() != r.cfg.Target && req.URL.Hostname() != hostOf(r.base)) {
+		if len(via) >= 10 || !r.hostAllowed(req.URL.Hostname()) {
 			return fmt.Errorf("fetch refused: redirect to %s is out of scope", req.URL.Hostname())
 		}
 		return nil

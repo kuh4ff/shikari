@@ -109,6 +109,13 @@ func kaliHomeAptOpts(state string) []string {
 		"-o", "Dir::Etc::preferencesparts=/dev/null",
 		"-o", "Dir::State::lists=" + filepath.Join(state, "lists"),
 		"-o", "Dir::Cache=" + filepath.Join(state, "cache"),
+		// Derived pkgcache .bin files measured 172 MB and
+		// their write is what dies first on a tight home-dir
+		// quota ("IO Error saving source cache" then every
+		// apt-cache call fails, 25 Dec kali9 proof). Point
+		// them at /dev/null: apt regenerates in memory.
+		"-o", "Dir::Cache::pkgcache=/dev/null",
+		"-o", "Dir::Cache::srcpkgcache=/dev/null",
 		"-o", "APT::Sandbox::User=" + sandboxUser,
 		"-o", "Acquire::Languages=none",
 		// Keep indexes gzipped on disk: uncompressed Ubuntu+Kali
@@ -118,6 +125,20 @@ func kaliHomeAptOpts(state string) []string {
 		"-o", "Acquire::IndexTargets::deb::DEP-11-icons::DefaultEnabled=false",
 		"-o", "Acquire::IndexTargets::deb::CNF::DefaultEnabled=false",
 	}
+}
+
+// writeFileIfChanged writes data only when the file content
+// differs. setupKaliHomeAptState runs on every Kali install;
+// rewriting identical keyring/source/preference files made
+// installs fail on a full home-dir quota before apt even
+// started, even though the state was already correct
+// (25 Dec kali9, wpscan).
+func writeFileIfChanged(path string, data []byte, perm os.FileMode) error {
+	if existing, err := os.ReadFile(path); err == nil &&
+		string(existing) == string(data) {
+		return nil
+	}
+	return os.WriteFile(path, data, perm)
 }
 
 // setupKaliHomeAptState creates/refreshes the state dir and
@@ -138,18 +159,32 @@ func setupKaliHomeAptState() (string, error) {
 		}
 	}
 	keyringPath := filepath.Join(state, "kali-archive-keyring.gpg")
-	if err := os.WriteFile(keyringPath, kaliArchiveKeyring, 0o644); err != nil {
+	if err := writeFileIfChanged(keyringPath, kaliArchiveKeyring, 0o644); err != nil {
 		return "", fmt.Errorf("kali home apt state: cannot write keyring: %w", err)
 	}
 	kaliList := fmt.Sprintf(kaliRollingSourceLine, keyringPath)
-	if err := os.WriteFile(filepath.Join(state, "sources.list.d", "shikari-kali.list"), []byte(kaliList), 0o644); err != nil {
+	if err := writeFileIfChanged(filepath.Join(state, "sources.list.d", "shikari-kali.list"), []byte(kaliList), 0o644); err != nil {
 		return "", fmt.Errorf("kali home apt state: cannot write kali source: %w", err)
 	}
 	// Pin Kali below every system source: system versions win
-	// wherever they exist (libc, interpreters), Kali supplies
-	// only what the system sources do not have.
-	prefs := "Package: *\nPin: release a=kali-rolling\nPin-Priority: 100\n"
-	if err := os.WriteFile(filepath.Join(state, "preferences"), []byte(prefs), 0o644); err != nil {
+	// wherever they exist (libc), Kali supplies only what the
+	// system sources do not have. Exception: the Python stack
+	// (python3*/libpython3*) is pinned ABOVE system, because a
+	// Kali Python tool's compiled extensions are built for
+	// Kali's python3 (3.13/3.14) and its library versions
+	// (sslyze needs pydantic v2; Ubuntu 24.04 ships 1.10 and
+	// python3.12, and python3-nassl's _nassl .so is
+	// cpython-313/314 only — mixed closure ImportErrors,
+	// proven 25 Dec kali9). libc still resolves to system:
+	// Kali python3.14 needs libc6 >= 2.38, Ubuntu 24.04 has
+	// 2.39. The launcher runs the prefix python3 for
+	// /usr/bin/python3-shebang scripts (aptpersist.go).
+	// libssl3* rides along: Kali python3-cryptography's
+	// _rust .so needs OPENSSL_3.2.0, Ubuntu 24.04 libssl is
+	// 3.0 (proven 25 Dec kali9, sslyze ImportError).
+	prefs := "Package: *\nPin: release a=kali-rolling\nPin-Priority: 100\n\n" +
+		"Package: python3* libpython3* libssl3*\nPin: release a=kali-rolling\nPin-Priority: 600\n"
+	if err := writeFileIfChanged(filepath.Join(state, "preferences"), []byte(prefs), 0o644); err != nil {
 		return "", fmt.Errorf("kali home apt state: cannot write preferences: %w", err)
 	}
 	copySystemAptSources(filepath.Join(state, "sources.list.d"))
@@ -279,10 +314,15 @@ func ensureKaliHomeLists(state, pkg string, force bool) error {
 }
 
 // kaliDepClosure is aptDepClosure against the home-state lists.
-func kaliDepClosure(state, pkg string) []string {
+// An apt-cache failure is a named error, never a silent
+// single-package "closure": the 25 Dec kali9 commix install
+// degraded to [commix] when apt-cache died on the pkgcache
+// quota write, extracted only commix itself, and then
+// verify-failed with a misleading hardcoded-path message.
+func kaliDepClosure(state, pkg string) ([]string, error) {
 	aptCache, err := sysToolPath("apt-cache")
 	if err != nil {
-		return []string{pkg}
+		return nil, err
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
@@ -293,55 +333,226 @@ func kaliDepClosure(state, pkg string) []string {
 	cmd.Env = aptEnv()
 	out, err := cmd.CombinedOutput()
 	if err != nil {
-		return []string{pkg}
+		return nil, fmt.Errorf("apt-cache depends %s failed: %w\n%s", pkg, err, tailString(string(out), 1024))
 	}
-	seen := map[string]bool{pkg: true}
-	closure := []string{pkg}
+	return parseAptDependsClosure(out, pkg), nil
+}
+
+// kaliCandidateVersions returns pkg -> candidate version from
+// one apt-cache policy call, or nil when policy fails (caller
+// then falls back to name-only cache matching).
+func kaliCandidateVersions(state string, pkgs []string) map[string]string {
+	if _, err := os.Stat(filepath.Join(state, "lists")); err != nil {
+		return nil // no home lists: policy would answer from system state
+	}
+	aptCache, err := sysToolPath("apt-cache")
+	if err != nil {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	args := append(kaliHomeAptOpts(state), "policy")
+	args = append(args, pkgs...)
+	cmd := exec.CommandContext(ctx, aptCache, args...)
+	cmd.Env = aptEnv()
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		return nil
+	}
+	versions := map[string]string{}
+	pkg := ""
 	for _, line := range strings.Split(string(out), "\n") {
-		line = strings.TrimSpace(line)
-		var dep string
-		if strings.HasPrefix(line, "Depends: ") {
-			dep = strings.TrimSpace(strings.TrimPrefix(line, "Depends: "))
-		} else if strings.HasPrefix(line, "PreDepends: ") {
-			dep = strings.TrimSpace(strings.TrimPrefix(line, "PreDepends: "))
-		} else {
+		if line != "" && !strings.HasPrefix(line, " ") && strings.HasSuffix(line, ":") {
+			pkg = strings.TrimSuffix(line, ":")
 			continue
 		}
-		// Alternatives ("a | b") and virtuals (<foo>): apt-cache
-		// lists each alternative on its own line in recurse
-		// mode; a literal "a | b" token is not downloadable.
-		if dep == "" || strings.HasPrefix(dep, "<") || strings.Contains(dep, "|") || seen[dep] {
-			continue
+		trimmed := strings.TrimSpace(line)
+		if pkg != "" && strings.HasPrefix(trimmed, "Candidate:") {
+			v := strings.TrimSpace(strings.TrimPrefix(trimmed, "Candidate:"))
+			if v != "" && v != "(none)" {
+				versions[pkg] = v
+			}
+			pkg = ""
 		}
-		seen[dep] = true
-		closure = append(closure, dep)
 	}
-	return closure
+	if len(versions) == 0 {
+		return nil
+	}
+	return versions
+}
+
+// aptPolicyInfo is one package's apt-cache policy summary.
+type aptPolicyInfo struct {
+	installed    string
+	downloadable bool // a version-table source line with a URL
+}
+
+// parseAptPolicyInfo parses `apt-cache policy` output into
+// pkg -> installed version + whether any version is actually
+// downloadable from a configured source. A package can have a
+// candidate that exists only in /var/lib/dpkg/status (already
+// installed on the system, absent from the home lists because
+// that suite's index never landed — libjpeg8 8c-2ubuntu11 in
+// the 25 Dec kali9 ghidra proof: noble base lists missing,
+// candidate only from dpkg status). `apt-get download` then
+// dies with "Can't find a source to download" and takes the
+// whole closure with it, even though the system copy already
+// satisfies the dependency.
+func parseAptPolicyInfo(out []byte) map[string]aptPolicyInfo {
+	infos := map[string]aptPolicyInfo{}
+	pkg := ""
+	for _, line := range strings.Split(string(out), "\n") {
+		if line != "" && !strings.HasPrefix(line, " ") && strings.HasSuffix(line, ":") {
+			pkg = strings.TrimSuffix(line, ":")
+			if _, ok := infos[pkg]; !ok {
+				infos[pkg] = aptPolicyInfo{}
+			}
+			continue
+		}
+		if pkg == "" {
+			continue
+		}
+		trimmed := strings.TrimSpace(line)
+		info := infos[pkg]
+		if strings.HasPrefix(trimmed, "Installed:") {
+			info.installed = strings.TrimSpace(strings.TrimPrefix(trimmed, "Installed:"))
+		}
+		// Version-table source lines look like
+		// "100 https://http.kali.org/kali kali-rolling/main amd64 Packages"
+		// or "100 /var/lib/dpkg/status" (not downloadable).
+		if strings.Contains(trimmed, "://") && strings.HasSuffix(trimmed, "Packages") {
+			info.downloadable = true
+		}
+		infos[pkg] = info
+	}
+	return infos
+}
+
+// kaliSystemSatisfiedPkgs returns the closure packages that are
+// already installed on the system but have no downloadable
+// source in the home lists. Dropping exactly those from the
+// download set is safe: the system copy satisfies the dep, and
+// one source-less package must not fail the whole closure
+// (ghidra/libjpeg8, 25 Dec kali9). A package that is neither
+// installed nor downloadable stays in the set so the download
+// error surfaces named instead of a silent broken extract.
+// The first package (the tool itself) is never dropped.
+func kaliSystemSatisfiedPkgs(state string, pkgs []string) map[string]bool {
+	if len(pkgs) < 2 {
+		return nil
+	}
+	if _, err := os.Stat(filepath.Join(state, "lists")); err != nil {
+		return nil
+	}
+	aptCache, err := sysToolPath("apt-cache")
+	if err != nil {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	args := append(kaliHomeAptOpts(state), "policy")
+	args = append(args, pkgs...)
+	cmd := exec.CommandContext(ctx, aptCache, args...)
+	cmd.Env = aptEnv()
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		return nil
+	}
+	infos := parseAptPolicyInfo(out)
+	drop := map[string]bool{}
+	for _, pkg := range pkgs[1:] {
+		info, ok := infos[pkg]
+		if ok && !info.downloadable && info.installed != "" && info.installed != "(none)" {
+			drop[pkg] = true
+		}
+	}
+	if len(drop) == 0 {
+		return nil
+	}
+	return drop
 }
 
 // kaliDownloadPkgs is aptDownloadPkgs against the home state.
 func kaliDownloadPkgs(state string, pkgs []string, cacheDir string) ([]string, error) {
-	// Cache hit: every closure .deb already in the persistent
-	// cache — skip the network entirely (reinstall/repair and
-	// shared closures across Kali tools stay fast offline).
+	if drop := kaliSystemSatisfiedPkgs(state, pkgs); len(drop) > 0 {
+		kept := pkgs[:1]
+		for _, pkg := range pkgs[1:] {
+			if !drop[pkg] {
+				kept = append(kept, pkg)
+			}
+		}
+		pkgs = kept
+	}
+	// Already-extracted closure packages are not re-downloaded:
+	// the extracted marker (candidate-version exact) proves the
+	// prefix already carries them, and on a tight home quota
+	// re-downloading a shared JRE/ruby closure just to skip its
+	// extraction is what dies (ghidra 488M .deb + 697M extract,
+	// 25 Dec kali9 rerun). The .deb cache may legitimately be
+	// pruned between installs; repair then names the missing
+	// cache .deb instead of faking it. Only applied when the
+	// candidate version is known, so a version move re-fetches.
+	if candidates := kaliCandidateVersions(state, pkgs); candidates != nil {
+		markerDir := filepath.Join(AptRootDir(), ".shikari-extracted")
+		var kept []string
+		for _, pkg := range pkgs {
+			v, ok := candidates[pkg]
+			if ok {
+				enc := strings.ReplaceAll(v, ":", "%3a")
+				if matches, _ := filepath.Glob(filepath.Join(markerDir, pkg+"_"+enc+"_*.deb.sha256")); len(matches) > 0 {
+					continue
+				}
+			}
+			kept = append(kept, pkg)
+		}
+		if len(kept) == 0 {
+			return nil, nil
+		}
+		pkgs = kept
+	}
+	// Cache hit: closure .debs already in the persistent cache
+	// are not re-downloaded (reinstall/repair and shared
+	// closures across Kali tools stay fast offline; a partial
+	// closure interrupted by quota only fetches what is
+	// missing). A zero-byte .deb is a truncated download, not
+	// a cache hit (tzdata 0 B, 25 Dec kali9 proof).
+	var cached, missing []string
+	var candidates map[string]string
 	if files, err := aptDownloadList(cacheDir); err == nil && len(files) > 0 {
+		// A cached .deb only counts when its version is the
+		// current candidate: the python-stack pin change
+		// (25 Dec kali9) made name-only hits return the old
+		// Ubuntu python3-pydantic 1.10 deb for a closure that
+		// now resolves pydantic 2.x from Kali. Epochs are
+		// %-encoded in .deb filenames (libcrypt1 1%3a...).
+		candidates = kaliCandidateVersions(state, pkgs)
 		byName := map[string]string{}
 		for _, f := range files {
-			byName[strings.SplitN(strings.TrimSuffix(f, ".deb"), "_", 2)[0]] = f
-		}
-		var cached []string
-		all := true
-		for _, pkg := range pkgs {
-			f, ok := byName[pkg]
-			if !ok {
-				all = false
-				break
+			if st, serr := os.Stat(filepath.Join(cacheDir, f)); serr == nil && st.Size() > 0 {
+				name := strings.SplitN(strings.TrimSuffix(f, ".deb"), "_", 2)[0]
+				if candidates != nil {
+					if v, ok := candidates[name]; ok {
+						enc := strings.ReplaceAll(v, ":", "%3a")
+						if !strings.HasPrefix(f, name+"_"+enc+"_") {
+							continue
+						}
+					}
+				}
+				byName[name] = f
 			}
-			cached = append(cached, f)
 		}
-		if all && len(cached) > 0 {
-			return cached, nil
+		for _, pkg := range pkgs {
+			if f, ok := byName[pkg]; ok {
+				cached = append(cached, f)
+			} else {
+				missing = append(missing, pkg)
+			}
 		}
+	} else {
+		missing = pkgs
+	}
+	if len(missing) == 0 && len(cached) > 0 {
+		return cached, nil
 	}
 	aptGet, err := sysToolPath("apt-get")
 	if err != nil {
@@ -350,13 +561,13 @@ func kaliDownloadPkgs(state string, pkgs []string, cacheDir string) ([]string, e
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
 	defer cancel()
 	args := append(kaliHomeAptOpts(state), "download")
-	args = append(args, pkgs...)
+	args = append(args, missing...)
 	cmd := exec.CommandContext(ctx, aptGet, args...)
 	cmd.Dir = cacheDir
 	cmd.Env = aptEnv()
 	out, err := cmd.CombinedOutput()
 	if err != nil {
-		return nil, fmt.Errorf("home-dir apt-get download %s failed: %w\n%s", strings.Join(pkgs, " "), err, tailString(string(out), 2048))
+		return nil, fmt.Errorf("home-dir apt-get download %s failed: %w\n%s", strings.Join(missing, " "), err, tailString(string(out), 2048))
 	}
 	want := map[string]bool{}
 	for _, p := range pkgs {
@@ -370,7 +581,20 @@ func kaliDownloadPkgs(state string, pkgs []string, cacheDir string) ([]string, e
 	for _, f := range files {
 		name := strings.SplitN(strings.TrimSuffix(f, ".deb"), "_", 2)[0]
 		if want[name] {
-			fetched = append(fetched, f)
+			// Same candidate-version filter as the cache hit:
+			// a stale wrong-version .deb sitting in the cache
+			// must not be extracted alongside the fresh one.
+			if candidates != nil {
+				if v, ok := candidates[name]; ok {
+					enc := strings.ReplaceAll(v, ":", "%3a")
+					if !strings.HasPrefix(f, name+"_"+enc+"_") {
+						continue
+					}
+				}
+			}
+			if st, serr := os.Stat(filepath.Join(cacheDir, f)); serr == nil && st.Size() > 0 {
+				fetched = append(fetched, f)
+			}
 		}
 	}
 	return fetched, nil
@@ -398,28 +622,52 @@ func downloadKaliHomeClosure(pkg, cacheDir string) ([]string, error) {
 	// regenerates; they measured 172 MB in the fresh proof and
 	// must not squat in the home state between installs.
 	defer func() {
-		for _, f := range []string{"pkgcache.bin", "srcpkgcache.bin"} {
-			_ = os.Remove(filepath.Join(state, "cache", f))
+		for _, pat := range []string{"pkgcache.bin*", "srcpkgcache.bin*"} {
+			// Glob, not exact names: a quota-interrupted apt
+			// leaves pkgcache.bin.<rand> temp files behind
+			// (156 MB measured, 25 Dec kali9 proof).
+			matches, _ := filepath.Glob(filepath.Join(state, "cache", pat))
+			for _, f := range matches {
+				_ = os.Remove(f)
+			}
 		}
 	}()
 	if err := ensureKaliHomeLists(state, pkg, false); err != nil {
 		return nil, fmt.Errorf("kali home apt %s: %w — SHIKARI never runs sudo; a working system binary is counted as installed if you install %s yourself", pkg, err, pkg)
 	}
-	fetched, err := kaliDownloadPkgs(state, kaliDepClosure(state, pkg), cacheDir)
-	if err == nil && len(fetched) > 0 {
+	closure, cerr := kaliDepClosure(state, pkg)
+	var fetched []string
+	if cerr != nil {
+		err = cerr
+	} else {
+		fetched, err = kaliDownloadPkgs(state, closure, cacheDir)
+	}
+	// Empty fetched with no error means every closure package
+	// was already extracted (marker) or system-satisfied:
+	// nothing to download is success, not stale lists. The
+	// caller's binary lookup + verify still judge the result.
+	if err == nil {
 		return fetched, nil
+	}
+	if err != nil && strings.Contains(err.Error(), "Disk quota exceeded") {
+		// Quota is not stale lists: a forced apt-get update
+		// only burns more quota/time (jadx retry loop,
+		// 25 Dec kali9). Name it and stop; partial cache
+		// makes the next attempt fetch only what is missing.
+		return nil, fmt.Errorf("kali home apt %s: disk quota exceeded during download — free home-dir space and retry (partial .deb cache is kept): %w", pkg, err)
 	}
 	// Stale rolling lists 404 / lose candidates: one forced
 	// refresh, then retry once.
 	if uerr := ensureKaliHomeLists(state, pkg, true); uerr != nil {
 		return nil, fmt.Errorf("kali home apt %s: %w (first attempt: %v)", pkg, uerr, err)
 	}
-	fetched, err = kaliDownloadPkgs(state, kaliDepClosure(state, pkg), cacheDir)
+	closure, cerr = kaliDepClosure(state, pkg)
+	if cerr != nil {
+		return nil, fmt.Errorf("kali home apt %s: %w (first attempt: %v)", pkg, cerr, err)
+	}
+	fetched, err = kaliDownloadPkgs(state, closure, cacheDir)
 	if err != nil {
 		return nil, fmt.Errorf("kali home apt %s: %w — home-dir apt state at %s, no sudo used; SHIKARI never runs sudo", pkg, err, state)
-	}
-	if len(fetched) == 0 {
-		return nil, fmt.Errorf("kali home apt %s: download reported success but no .deb for the closure landed in %s", pkg, cacheDir)
 	}
 	return fetched, nil
 }

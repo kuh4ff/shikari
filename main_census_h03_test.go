@@ -36,7 +36,7 @@ func censusH03Setup(t *testing.T, har string) string {
 	if err := os.MkdirAll(filepath.Join(dir, "config"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	scope := "target: 127.0.0.1\nin_scope:\n  - 127.0.0.1\nrate_limit: 5\ndestructive_tests: false\nallowed:\n  - GET\n  - HEAD\n  - POST\n"
+	scope := "target: 127.0.0.1\nin_scope:\n  - 127.0.0.1\nrate_limit: 100\ndestructive_tests: false\nallowed:\n  - GET\n  - HEAD\n  - POST\n"
 	if err := os.WriteFile(filepath.Join(dir, "config", "scope.yaml"), []byte(scope), 0o644); err != nil {
 		t.Fatal(err)
 	}

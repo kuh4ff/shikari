@@ -49,7 +49,7 @@ func TestHuntClassifiesTarget(t *testing.T) {
 	if err := os.MkdirAll("config", 0o755); err != nil {
 		t.Fatal(err)
 	}
-	scopeYAML := "target: 127.0.0.1\nin_scope:\n  - 127.0.0.1\nrate_limit: 5\ndestructive_tests: false\nallowed:\n  - GET\n  - HEAD\n  - POST\n"
+	scopeYAML := "target: 127.0.0.1\nin_scope:\n  - 127.0.0.1\nrate_limit: 100\ndestructive_tests: false\nallowed:\n  - GET\n  - HEAD\n  - POST\n"
 	if err := os.WriteFile(filepath.Join("config", "scope.yaml"), []byte(scopeYAML), 0o644); err != nil {
 		t.Fatal(err)
 	}

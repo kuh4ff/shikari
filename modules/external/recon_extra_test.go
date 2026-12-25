@@ -67,7 +67,27 @@ func skipIfOffline(t *testing.T, dialAddr string) {
 		if err != nil {
 			t.Skipf("offline: TCP preflight to %s failed: %v", dialAddr, err)
 		}
-		_ = conn.Close()
+		defer conn.Close()
+		// Lane suitefix-C: a bare connect can succeed through
+		// an intercepting egress proxy that then resets on
+		// data (proven 25 Dec 2026: connect OK, whois exit 2
+		// "connection reset"). Port 43 must answer a real
+		// query before the live test is held to run.
+		if strings.HasSuffix(dialAddr, ":43") {
+			_ = conn.SetDeadline(time.Now().Add(5 * time.Second))
+			if _, err := conn.Write([]byte("example.com\r\n")); err != nil {
+				t.Skipf("offline: whois port-43 egress write to %s failed (named env skip lane-suitefix-C): %v", dialAddr, err)
+			}
+			buf := make([]byte, 4096)
+			n, err := conn.Read(buf)
+			resp := strings.ToLower(string(buf[:n]))
+			// An intercepting egress answers with its own
+			// banner, not whois data (proven 25 Dec 2026);
+			// only a whois-shaped reply proves port 43.
+			if n == 0 || !(strings.Contains(resp, "domain") || strings.Contains(resp, "registrar") || strings.HasPrefix(resp, "%")) {
+				t.Skipf("offline: whois port-43 egress to %s gave no whois response (named env skip lane-suitefix-C): %v", dialAddr, err)
+			}
+		}
 	}
 }
 

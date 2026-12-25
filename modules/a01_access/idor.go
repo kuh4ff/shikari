@@ -91,6 +91,13 @@ func classifyIDOR(ep discovery.Endpoint) (kind, param, note string) {
 			return "query-id", p, "id-like query param"
 		}
 	}
+	if strings.EqualFold(ep.Method, "POST") {
+		for _, f := range ep.JSONFields {
+			if idParamRe.MatchString(f) {
+				return "body-id", f, "object id in JSON body field " + f + " (approve-gated POST arm)"
+			}
+		}
+	}
 	if looksGated(ep.Path) {
 		return "gated", "", "auth-gated path, no visible id — field-level BOLA only"
 	}
@@ -124,6 +131,14 @@ type PairResult struct {
 	Verdict    string  `json:"verdict,omitempty"`
 	Similarity float64 `json:"similarity,omitempty"`
 	MarkerHit  bool    `json:"marker_hit,omitempty"`
+	// Advanced lane: two-signal accounting. Signals names each
+	// independent signal/control that carried the verdict;
+	// Reconfirmed is true only after signal-2 repeat + benign
+	// controls passed. ObjectID is the harvested own id used
+	// (body-id arm) - an own-object id, never a stranger's.
+	Signals     []string `json:"signals,omitempty"`
+	Reconfirmed bool     `json:"reconfirmed,omitempty"`
+	ObjectID    string   `json:"object_id,omitempty"`
 }
 
 // VariantResult is one deep variant's outcome on an endpoint that
@@ -159,6 +174,11 @@ type DeepReport struct {
 	// SentinelState: ok|invalid-same-principal|unknown-route
 	SentinelState string `json:"sentinel_state,omitempty"`
 	SentinelNote  string `json:"sentinel_note,omitempty"`
+	// Advanced lane: object discovery account + swap matrix.
+	Discovered   int                `json:"discovered_candidates,omitempty"`
+	Discovery    []DiscoveryRecord  `json:"discovery,omitempty"`
+	Matrix       []MatrixCellRecord `json:"swap_matrix,omitempty"`
+	MatrixCounts map[string]int     `json:"swap_matrix_counts,omitempty"`
 }
 
 // bumpIDBy returns the URL with its numeric id shifted by delta
@@ -288,7 +308,9 @@ func probeOneKind(c *core.Client, rawURL string, a, b core.Session, kind string)
 		}
 		pr.Note = sem.Reason
 	}
-	return pr, ""
+	// Baseline body always returns (advanced lane: readable-
+	// bodies pool for the benign own-object control).
+	return pr, base.Body
 }
 
 // SkippedReport builds the deep-report shape for a run that
@@ -316,6 +338,14 @@ func SkippedReport(cands []IDORCandidate, selection, reason string) *DeepReport 
 // ..." / "ai-planner: ...") — it names the primary dive only;
 // the pair loop below is what tries each cookie in turn.
 func DeepReplay(c *core.Client, inv discovery.Inventory, sessions []core.Session, selection string) ([]core.Candidate, *DeepReport) {
+	return DeepReplayWithOpts(c, inv, sessions, selection, DeepReplayOpts{})
+}
+
+// DeepReplayWithOpts is DeepReplay with the approve gates for
+// the stateful arms (body-id POST, write method-swap). The
+// advanced lane (discovery, swap matrix, two-signal reconfirm,
+// benign controls) always runs; only state-changing arms gate.
+func DeepReplayWithOpts(c *core.Client, inv discovery.Inventory, sessions []core.Session, selection string, opts DeepReplayOpts) ([]core.Candidate, *DeepReport) {
 	sessions = bindSessionsForClient(c, sessions)
 	rep := &DeepReport{Selection: selection}
 	if len(sessions) < 2 {
@@ -336,7 +366,36 @@ func DeepReplay(c *core.Client, inv discovery.Inventory, sessions []core.Session
 		return nil, rep
 	}
 	cands := ExtractCandidates(inv)
+	// Advanced lane: object discovery from own sessions'
+	// authenticated list/gated responses. Discovered object
+	// surfaces merge into the candidate set (deduped by URL);
+	// Extracted counts distinct inventory+discovered.
+	var idPool []string
+	cands, rep.Discovery, idPool = discoverObjects(c, cands, sessions)
+	for _, d := range rep.Discovery {
+		rep.Discovered += d.NewCandidates
+	}
 	rep.Extracted = len(cands)
+	// Readable-bodies pool (benign own-object control): one
+	// baseline read per id candidate per session, bounded.
+	readable := readableBodies{}
+	{
+		n := 0
+		for _, cand := range cands {
+			if cand.Kind != "path-numeric" && cand.Kind != "path-uuid" && cand.Kind != "query-id" {
+				continue
+			}
+			if n >= 60 {
+				break
+			}
+			n++
+			for _, sess := range sessions {
+				if res, err := getAs(c, cand.Endpoint.URL, sess, "", ""); err == nil && res.Status == 200 && !core.IsBlocked(res) {
+					readable.add(cand.Endpoint.URL, sess.Role, res.Body)
+				}
+			}
+		}
+	}
 	// Identity sentinel bracket (improvement 1).
 	base := ""
 	if len(cands) > 0 {
@@ -392,6 +451,13 @@ func DeepReplay(c *core.Client, inv discovery.Inventory, sessions []core.Session
 			rep.Endpoints = append(rep.Endpoints, er)
 			continue
 		}
+		if cand.Kind == "body-id" && !opts.ApproveBodyID {
+			er.Skipped = "body-id arm gated: POST with object id in " + cand.Param + " may mutate state - needs --approve idor-body (planned, not run, named)"
+			rep.Matrix = append(rep.Matrix, MatrixCellRecord{Endpoint: cand.Endpoint.URL, Arm: "body-id",
+				Actor: "test-a/test-b", Expected: "gated", Actual: er.Skipped, Verdict: "gated-not-run"})
+			rep.Endpoints = append(rep.Endpoints, er)
+			continue
+		}
 		rep.Tested++
 		var leakPair *PairResult
 		var leakBody string
@@ -408,7 +474,22 @@ func DeepReplay(c *core.Client, inv discovery.Inventory, sessions []core.Session
 						Note: "same identity fingerprint - pair invalid, nothing probed for this pair"})
 					continue
 				}
-				pr, body := probeOneKind(c, cand.Endpoint.URL, sessions[i], sessions[j], cand.Kind)
+				var pr PairResult
+				var body string
+				if cand.Kind == "body-id" {
+					pr, body = probeBodyID(c, cand, sessions[i], sessions[j], idPool)
+				} else {
+					pr, body = probeOneKind(c, cand.Endpoint.URL, sessions[i], sessions[j], cand.Kind)
+				}
+				if body != "" {
+					readable.add(cand.Endpoint.URL, sessions[i].Role, body)
+				}
+				if pr.Leak {
+					// Two-signal gate: signal-1 alone never
+					// becomes a candidate.
+					rep.Matrix = append(rep.Matrix, reconfirmLeak(c, cand, sessions[i], sessions[j], &pr, body, readable, idPool, opts)...)
+				}
+				rep.Matrix = append(rep.Matrix, matrixCellsForPair(cand, pr)...)
 				er.Pairs = append(er.Pairs, pr)
 				if pr.Leak && leakPair == nil {
 					p := pr
@@ -434,6 +515,7 @@ func DeepReplay(c *core.Client, inv discovery.Inventory, sessions []core.Session
 			}
 		}
 		er.Variants = runVariants(c, cand.Endpoint.URL, a, b, leakBody)
+		rep.Matrix = append(rep.Matrix, writeMethodCells(c, cand, a, b, leakBody, opts)...)
 		rep.Endpoints = append(rep.Endpoints, er)
 		if seenURL[cand.Endpoint.URL] {
 			continue
@@ -451,7 +533,7 @@ func DeepReplay(c *core.Client, inv discovery.Inventory, sessions []core.Session
 			CWE:        "CWE-639",
 			Proof: fmt.Sprintf("GET %s with session %s -> 200; "+
 				"same URL with session %s -> 200 with identical body; "+
-				"guest control passes; guessed/neighbour ids never probed. "+
+				"two-signal confirmed (repeat cross-request reproduced, guest + own-object benign controls passed - see swap_matrix in idor-report.json); guessed/neighbour ids never probed. "+
 				"Deep variants tested with the leaking pair (field-level, encoded id - see idor-report.json). "+
 				"Requires L8 validation + Burp Repeater confirm.",
 				cand.Endpoint.URL, leakPair.A, leakPair.B),
@@ -506,6 +588,11 @@ func DeepReplay(c *core.Client, inv discovery.Inventory, sessions []core.Session
 			}
 		}
 		out = kept
+	}
+	rep.MatrixCounts = map[string]int{}
+	for _, cell := range rep.Matrix {
+		rep.MatrixCounts[cell.Verdict]++
+		rep.MatrixCounts["cells"]++
 	}
 	return out, rep
 }

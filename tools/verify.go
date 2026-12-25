@@ -5,7 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"os"
 	"os/exec"
+	"os/user"
+	"path/filepath"
 	"regexp"
 	"runtime"
 	"shikari/core/procguard"
@@ -212,6 +215,62 @@ func probeArgsFor(name, binary string) [][]string {
 	return [][]string{{"--version"}, {"--help"}}
 }
 
+// ghidraHeadlessUsageOK reports whether analyzeHeadless no-args
+// output is the real usage screen (JDK check passed, main
+// reached) rather than a JDK/java failure. launch.sh prints
+// "ERROR: The JDK ..." / java-not-found style lines and never
+// reaches the usage screen when the JDK is missing or the
+// wrong major, so requiring the usage screen plus rejecting
+// the broken/JDK markers keeps a broken install uncounted.
+func ghidraHeadlessUsageOK(text string) bool {
+	if isBrokenProbeOutput(text) {
+		return false
+	}
+	lower := strings.ToLower(text)
+	for _, marker := range []string{
+		"error: the jdk",
+		"jdk not found",
+		"java_home is not set",
+		"unsupported java version",
+		"could not find a java",
+		"no java runtime",
+	} {
+		if strings.Contains(lower, marker) {
+			return false
+		}
+	}
+	return strings.Contains(lower, "analyzeheadless") &&
+		strings.Contains(lower, "usage")
+}
+
+// runGhidraHeadlessProbe runs analyzeHeadless with no arguments
+// (usage screen, no project, no GUI) with the same one-retry
+// timeout discipline as the version probe. JVM startup is slow
+// under load, hence the retry window.
+func runGhidraHeadlessProbe(path string, timeout time.Duration) (string, bool, bool) {
+	for attempt, window := range []time.Duration{timeout, 3 * timeout} {
+		ctx, cancel := context.WithTimeout(context.Background(), window)
+		cmd := exec.CommandContext(ctx, path)
+		cmd.WaitDelay = probeWaitDelay
+		cmd.Stdin = strings.NewReader("")
+		out, _ := procguard.CombinedOutput(cmd)
+		timedOut := ctx.Err() == context.DeadlineExceeded
+		cancel()
+		if timedOut {
+			if attempt == 0 {
+				continue
+			}
+			return "", false, true
+		}
+		text := strings.TrimSpace(string(out))
+		if ghidraHeadlessUsageOK(text) {
+			return "(analyzeHeadless usage OK; JDK headless check passed)", true, false
+		}
+		return "", false, false
+	}
+	return "", false, false
+}
+
 // isBrokenProbeOutput: loader/runtime failures that exit 1 with
 // output are NOT a version (adb libbase.so.0, hashid
 // PackageNotFoundError, apktool java missing). Counting them
@@ -231,6 +290,23 @@ func isBrokenProbeOutput(text string) bool {
 		"modulenotfounderror",
 		"unicodeencodeerror",
 		"cannot find module",
+		// Ruby fatal errors exit 1 with output, which the
+		// exit-code rule would otherwise count as a version
+		// (wpscan rbconfig/URI failures counted ok, 25 Dec
+		// kali9 rerun).
+		"(runtimeerror)",
+		"(loaderror)",
+		"(nameerror)",
+		"cannot load such file",
+		"uninitialized constant",
+		"gem::missingspecerror",
+		"doesn't match executable version",
+		// Java fatal: exit 1 with banner output counted as a
+		// version (zaproxy java.security InternalError, 25 Dec
+		// kali9 rerun).
+		"exception in thread",
+		"error loading java.security",
+		"gemfilenotfound",
 	} {
 		if strings.Contains(lower, marker) {
 			return true
@@ -240,6 +316,33 @@ func isBrokenProbeOutput(text string) bool {
 }
 
 var ansiRe = regexp.MustCompile("\x1b\\[[0-9;]*[A-Za-z]")
+
+// ensureProbeConfigDirs creates the standard per-user config
+// dir before a version probe. Some tools (secretz, 25 Dec 2026
+// freshverify) mkdir ~/.config/<tool> at startup with a
+// non-recursive mkdir and die "no such file or directory" on a
+// fresh HOME where ~/.config itself does not exist yet — the
+// binary is fine, the environment is missing a directory every
+// desktop session normally creates. secretz resolves home from
+// the passwd entry, ignoring $HOME, so both the os.UserConfigDir
+// location and <passwd-home>/.config are ensured. Best-effort:
+// a failure here never masks the probe verdict.
+func ensureProbeConfigDirs() {
+	seen := map[string]bool{}
+	ensure := func(dir string) {
+		if dir == "" || seen[dir] {
+			return
+		}
+		seen[dir] = true
+		_ = os.MkdirAll(dir, 0o755)
+	}
+	if dir, err := os.UserConfigDir(); err == nil {
+		ensure(dir)
+	}
+	if u, err := user.Current(); err == nil && u.HomeDir != "" {
+		ensure(filepath.Join(u.HomeDir, ".config"))
+	}
+}
 
 // Verify checks one tool: the binary must exist in the bundled
 // dir or on PATH (Resolve) AND run with --version or --help
@@ -271,6 +374,7 @@ func VerifyTool(name string) VerifyResult {
 		return res
 	}
 	res.Path, res.Source = path, source
+	ensureProbeConfigDirs()
 	if entry != nil && entry.Probe == "stdin" {
 		// Stdin filter (kxss, unew): healthy = silent exit 0
 		// on EOF. kxss --version/--help print nothing by
@@ -284,9 +388,29 @@ func VerifyTool(name string) VerifyResult {
 		res.Error = fmt.Sprintf("binary at %s did not exit cleanly on stdin EOF (stdin-filter probe)", path)
 		return res
 	}
+	if name == "ghidra" || binary == "analyzeHeadless" {
+		// JDK headless check (lane kali9, 25 Dec): analyzeHeadless
+		// has no --version/--help, but run with NO arguments it
+		// validates the JDK (launch.sh refuses a missing/wrong
+		// JDK before main) and prints its usage screen, then
+		// exits without opening a project or GUI. That usage
+		// screen is the probe; a JDK/java failure line is not.
+		ver, good, timedOut := runGhidraHeadlessProbe(path, verifyTimeout)
+		if good {
+			res.OK, res.Version = true, ver
+			return res
+		}
+		res.TimedOut = timedOut
+		if timedOut {
+			res.Error = fmt.Sprintf("binary at %s timed out on the analyzeHeadless no-args JDK headless check (%ds, then %ds retry) — may be slow under load, not proven broken; manifest entry kept", path, int(verifyTimeout/time.Second), int(verifyRetryTimeout/time.Second))
+		} else {
+			res.Error = fmt.Sprintf("binary at %s failed the analyzeHeadless no-args JDK headless check (no usage screen, or a JDK/java failure) — check the JDK in the extraction prefix / JAVA_HOME; reinstall with: shikari tools install ghidra", path)
+		}
+		return res
+	}
 	argSets := probeArgsFor(name, binary)
 	if argSets == nil {
-		res.Error = "BLOCKED: " + name + " (" + binary + ") has no --version/--help probe and needs a pinned JDK headless check - not counted ready, never GUI-launched as a probe"
+		res.Error = "BLOCKED: " + name + " (" + binary + ") has no --version/--help probe - not counted ready, never GUI-launched as a probe"
 		return res
 	}
 	ver, good, timedOut, inconclusive := runVersionProbeArgsTimeout(path, verifyTimeout, argSets)

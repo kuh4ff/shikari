@@ -34,7 +34,7 @@ in_scope:
   - admin.127.0.0.1
   - internal.127.0.0.1
 out_of_scope: []
-rate_limit: 5
+rate_limit: 100
 accounts:
   - test-a
   - test-b

@@ -146,15 +146,36 @@ var chromeBinaryNames = []string{
 	"chromium-browser",
 }
 
+// chromeRunnable reports whether path actually runs as a
+// browser binary: `--version` must exit 0 within a few seconds.
+// Existence is not enough — Ubuntu's /usr/bin/chromium-browser
+// is a shell stub that exits 1 with "requires the chromium snap
+// to be installed" when the snap is absent. ResolveChromePath
+// used to return that stub as a found Chrome, so browse/setup
+// claimed Chrome present and every live navigation died at
+// Start (suite 25 Dec 2026: TestNavigateUsesBrowserContext /
+// TestNavigateRespectsCallerCancel failed instead of skipping
+// on a Chrome-less machine, breaking the skip-never-fail rule).
+// Output text is not required (wrapper scripts may print
+// nothing); a non-zero exit or a hang means not runnable.
+func chromeRunnable(path string) bool {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	return exec.CommandContext(ctx, path, "--version").Run() == nil
+}
+
 // ResolveChromePath finds the Chrome binary to drive. An explicit
 // path (the --chrome flag, or CHROME_PATH) wins and must exist as
-// an executable file. Otherwise the lookup is, in order: PATH
-// (the names above), then the platform's install locations,
-// resolved from environment variables — never a hardcoded
+// an executable file that actually runs (chromeRunnable).
+// Otherwise the lookup is, in order: PATH (the names above),
+// then the platform's install locations, resolved from
+// environment variables — never a hardcoded
 // "C:\Program Files\..." path (blueprints §7 Windows trap: the
 // path has spaces and lives wherever the user installed Chrome).
-// The returned path is absolute. When nothing is found the error
-// wraps ErrNoChrome and lists what was looked for.
+// Candidates that exist but do not run (snap stubs) are skipped,
+// never returned as a found Chrome. The returned path is
+// absolute. When nothing runnable is found the error wraps
+// ErrNoChrome and lists what was looked for.
 func ResolveChromePath(explicit string) (string, error) {
 	if explicit != "" {
 		if fi, err := os.Stat(explicit); err != nil || fi.IsDir() {
@@ -164,6 +185,9 @@ func ResolveChromePath(explicit string) (string, error) {
 		if err != nil {
 			return "", fmt.Errorf("%w: explicit --chrome path %q: %w", ErrNoChrome, explicit, err)
 		}
+		if !chromeRunnable(abs) {
+			return "", fmt.Errorf("%w: explicit --chrome path %q exists but does not run (--version failed; a snap stub is not Chrome)", ErrNoChrome, explicit)
+		}
 		return abs, nil
 	}
 	if env := strings.TrimSpace(os.Getenv("CHROME_PATH")); env != "" {
@@ -172,17 +196,19 @@ func ResolveChromePath(explicit string) (string, error) {
 	for _, name := range chromeBinaryNames {
 		if p, err := exec.LookPath(name); err == nil {
 			abs, err := filepath.Abs(p)
-			if err == nil {
+			if err != nil {
+				abs = p
+			}
+			if chromeRunnable(abs) {
 				return abs, nil
 			}
-			return p, nil
 		}
 	}
 	for _, cand := range chromeCandidatePaths() {
 		if cand == "" {
 			continue
 		}
-		if fi, err := os.Stat(cand); err == nil && !fi.IsDir() {
+		if fi, err := os.Stat(cand); err == nil && !fi.IsDir() && chromeRunnable(cand) {
 			return cand, nil
 		}
 	}

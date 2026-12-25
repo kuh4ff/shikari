@@ -48,9 +48,17 @@ import (
 // are execution-lane attrs (BuildScanArgv gaps by name), not
 // signal producers, so they are not listed here.
 var multiflowScanProducerMissing = []string{
-	"signal-producer-missing:arjun.f3-import-mode:import_file (no staging registry at signal layer)",
-	"signal-producer-missing:arjun.f5-stable:stable (no baseline-stability verdict in hunt facts)",
-	"signal-producer-missing:session-header-value (session=own is stamped; the header value comes from the session store at execution, never from signals)",
+	// Chain lane 2: teeno conditional producer ban gaye --
+	// import_file staged-manifest kind arjun-import se
+	// (multiflowStagedSignals, hash-verified, execution par
+	// scope guard), stable multi-source + host-200 +
+	// no-429-candidate verdict se (neeche), session header
+	// value live own-session set se execution par
+	// (multiflow_provision_lane.go, ledger redacted). Bina
+	// un facts ke named hi rehte hain, fake kabhi nahi.
+	"signal-producer-missing:arjun.f3-import-mode:import_file (staged-manifest kind arjun-import chahiye)",
+	"signal-producer-missing:arjun.f5-stable:stable (2+ distinct source + host status 200 + 429 candidate nahi, tabhi stamp)",
+	"signal-producer-missing:session-header-value (live own session is host ko material bheje tabhi execution par stamp; signals me kabhi nahi)",
 }
 
 const (
@@ -230,6 +238,36 @@ func multiflowScanSignals(f multiflowFacts) []multiflow.Signal {
 		return attrs
 	}
 
+	// arjun.f5-stable verdict inputs (chain lane 2): host
+	// answered 200 in the store and no rate-limit (429)
+	// candidate stands against it. Combined below with
+	// 2+ distinct endpoint sources, that is the baseline-
+	// stability evidence -- stamped with its evidence attr,
+	// never as a bare claim.
+	hostStatus := map[string]int{}
+	rateLimitedHost := map[string]bool{}
+	if f.Store != nil {
+		for _, h := range f.Store.Hosts {
+			if h.InScope {
+				hostStatus[strings.ToLower(strings.TrimSpace(h.Name))] = h.Status
+			}
+		}
+		for _, cd := range f.Store.Candidates {
+			if !cd.InScope {
+				continue
+			}
+			hay := strings.ToLower(cd.Class + " " + cd.Value)
+			if strings.Contains(hay, "429") || strings.Contains(hay, "rate-limit") ||
+				strings.Contains(hay, "rate_limit") || strings.Contains(hay, "ratelimit") {
+				host := strings.ToLower(strings.TrimSpace(cd.Host))
+				if host == "" {
+					host = target
+				}
+				rateLimitedHost[host] = true
+			}
+		}
+	}
+
 	// endpoint.selected: the ranked selection arjun/ffuf
 	// variants consume, with the Match payload stamped from
 	// observed facts only.
@@ -249,6 +287,19 @@ func multiflowScanSignals(f multiflowFacts) []multiflow.Signal {
 		}
 		if multiflowScanRecursive(r.ep) {
 			attrs["recursive"] = "true"
+		}
+		// stable=true only on the full verdict: endpoint seen
+		// by 2+ distinct sources, host status 200, and no
+		// 429/rate-limit candidate for the host.
+		srcSet := map[string]bool{}
+		for _, src := range append([]string{r.ep.Source}, r.ep.Sources...) {
+			if src = strings.ToLower(strings.TrimSpace(src)); src != "" {
+				srcSet[src] = true
+			}
+		}
+		if len(srcSet) >= 2 && hostStatus[r.host] == 200 && !rateLimitedHost[r.host] {
+			attrs["stable"] = "true"
+			attrs["stable_evidence"] = "sources>=2,host-status=200,no-429-candidate"
 		}
 		sigs = append(sigs, multiflow.Signal{
 			Kind: "endpoint.selected", Target: r.url,

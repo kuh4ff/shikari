@@ -510,7 +510,14 @@ func Run(ctx context.Context, variants []multiflow.Variant, wl *multiflow.Workli
 		req := o.buildRequest(wl, round)
 		resp, err := o.callProvider(ctx, req)
 		if err != nil {
-			o.fallback(wl, runner, round, errClass(err))
+			// Hunt-stop during the provider call must defer,
+			// never drain: call timeout and parent cancel both
+			// surface as "timeout" from callProvider.
+			if ctx.Err() != nil {
+				o.fallback(wl, runner, round, "context-cancelled")
+			} else {
+				o.fallback(wl, runner, round, errClass(err))
+			}
 			break
 		}
 		o.res.AIUsed = true

@@ -334,16 +334,29 @@ func cmdFlow(args []string) error {
 			stratEng = eng
 		}
 	}
+	// Scope wiring: without Scope the DAG is apex-only and every
+	// enumerated subdomain is dropped at ingest. Load scope.yaml
+	// (--scope honoured) and pass it only when it actually allows
+	// the entry host; otherwise warn loudly instead of silently
+	// narrowing the hunt surface.
+	flowScope, scopeErr := loadScope(args)
+	if scopeErr != nil {
+		fmt.Printf("flow: WARNING no scope loaded (%v) — DAG runs apex-only, enumerated subdomains will be dropped\n", scopeErr)
+	}
 	for _, e := range entries {
 		baseURL := "https://" + e.Host
 		if e.IsTwin() {
 			baseURL = fmt.Sprintf("http://127.0.0.1:%d", e.TwinPort())
 		}
-		cfgs = append(cfgs, orchestrate.TargetConfig{
-			Config: orchestrate.Config{Target: e.Host, BaseURL: baseURL, Safe: true, Solver: solver,
-				Strategy: stratEng, RunDir: orchestrate.TargetDir(outRoot, e.Host, e.Port), RunID: strategy.NewRunID()},
-			Port: e.Port,
-		})
+		cfg := orchestrate.Config{Target: e.Host, BaseURL: baseURL, Safe: true, Solver: solver,
+			Strategy: stratEng, RunDir: orchestrate.TargetDir(outRoot, e.Host, e.Port), RunID: strategy.NewRunID()}
+		if flowScope != nil && flowScope.HostAllowed(e.Host) {
+			cfg.Scope = flowScope
+			cfg.Client = huntClient(flowScope)
+		} else if flowScope != nil && !e.IsTwin() {
+			fmt.Printf("flow: WARNING scope does not allow %s — DAG runs apex-only for this target\n", e.Host)
+		}
+		cfgs = append(cfgs, orchestrate.TargetConfig{Config: cfg, Port: e.Port})
 	}
 	results := orchestrate.RunTargets(context.Background(), cfgs, outRoot)
 	// Plan/73: flow used to open the store only to build the

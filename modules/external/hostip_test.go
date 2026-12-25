@@ -17,6 +17,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -28,6 +29,16 @@ import (
 // reachable from WSL. Skips the test when none exists.
 func hostIP(t *testing.T) string {
 	t.Helper()
+	// Lane suitefix-C: only Windows routes these tools through
+	// WSL2 NAT (loopback unreachable there). On Linux/macOS the
+	// tools run natively and loopback is the reachable address;
+	// the first non-loopback IPv4 here (198.19.0.2/30 host0)
+	// hairpins into the gateway, which answers garbage instead
+	// of the test server (proven 25 Dec 2026: curl to the host
+	// IP got HTTP/0.9, curl to 127.0.0.1 got the page).
+	if runtime.GOOS != "windows" {
+		return "127.0.0.1"
+	}
 	ifaces, err := net.Interfaces()
 	if err != nil {
 		t.Skipf("no network interfaces: %v", err)

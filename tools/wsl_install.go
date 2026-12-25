@@ -237,14 +237,25 @@ func PlanWSLPack(cat *Catalog, pack string) ([]*Tool, error) {
 		return out, nil
 	case strings.HasPrefix(pack, "category:"):
 		catName := strings.TrimPrefix(pack, "category:")
+		known := false
+		for i := range cat.Tools {
+			if cat.Tools[i].Category == catName {
+				known = true
+				break
+			}
+		}
+		if !known {
+			return nil, fmt.Errorf("wsl pack %q: no linux-only tools in category %q", pack, catName)
+		}
+		// Lane suitefix-C: a known category whose tools all
+		// support the current OS (any category on a Linux
+		// host) is an empty WSL pack — nothing to install
+		// via WSL — not an unknown-category error.
 		var out []*Tool
 		for _, t := range linux {
 			if t.Category == catName {
 				out = append(out, t)
 			}
-		}
-		if len(out) == 0 {
-			return nil, fmt.Errorf("wsl pack %q: no linux-only tools in category %q", pack, catName)
 		}
 		return out, nil
 	default:

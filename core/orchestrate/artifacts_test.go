@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"shikari/tools"
 )
 
 // TestWriteArtifacts (plan/64): every artifact lands on disk with
@@ -137,8 +139,16 @@ func TestTargetDirSlug(t *testing.T) {
 // TestFFUFallbackFindsCommonPaths (plan/64): with a real HTTP
 // server serving robots.txt, the REAL ffuf binary (stdin wordlist)
 // finds it as an endpoint — the fallback the endpoints step uses
-// when the crawl produced 0 URLs.
+// when the crawl produced 0 URLs. Live-binary test: when ffuf is
+// not installed it SKIPs, never fails (same rule as the
+// live-Chrome tests and discovery.liveLocal; suite 25 Dec 2026
+// failed here on a machine with no ffuf anywhere Resolve looks).
+// The fake-binary twin TestFFUFallbackWithEngineFakeBinary covers
+// the fallback logic on every machine.
 func TestFFUFallbackFindsCommonPaths(t *testing.T) {
+	if _, _, ok := tools.Resolve("ffuf"); !ok {
+		t.Skip("ffuf not installed — live test needs the real binary")
+	}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/robots.txt" {
 			fmt.Fprint(w, "User-agent: *\n")

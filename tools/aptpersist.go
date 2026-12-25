@@ -31,6 +31,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -84,6 +85,16 @@ var aptDataEnv = map[string][]string{
 	// (--version needs no data) but a real scan runs degraded.
 	// Keyed by catalog binary, like every entry here.
 	"testssl.sh": {"TESTSSL_INSTALL_DIR=\"$ROOT/etc/testssl\""},
+	// commix usr/bin/commix hardcodes
+	// sys.path.insert(0, "/usr/share/commix/") then
+	// `from src.core.main import entry_point`; the extracted
+	// tree keeps src/ under $ROOT/usr/share/commix, so put
+	// that on PYTHONPATH (the hardcoded insert is harmless
+	// when /usr/share/commix does not exist). Proven 25 Dec
+	// kali9: without it ModuleNotFoundError: No module
+	// named 'src'. Preserves the dist-packages PYTHONPATH
+	// the interpreter-env block set just above.
+	"commix": {"PYTHONPATH=\"$ROOT/usr/share/commix${PYTHONPATH:+:$PYTHONPATH}\""},
 }
 
 // aptBinDirs are the prefix subdirs searched for the real
@@ -129,6 +140,44 @@ var aptRelocatedScripts = map[string]string{
 	"joomscan": "joomscan",
 	// xsser: same cd /usr/share/xsser/ shape (proven 24 Dec).
 	"xsser": "xsser",
+	// jadx: usr/bin/jadx is `cd /usr/share/jadx/bin` then
+	// `exec ./jadx` (proven 25 Dec kali9 rerun: extracted
+	// verify died on the cd, exit 2, no output). The rewrite
+	// keeps the /bin suffix; JAVA_HOME comes from the
+	// prefix-JVM launcher block.
+	"jadx": "jadx",
+	// zaproxy: real script is usr/bin/owasp-zap (see
+	// aptShareBinaries), `cd /usr/share/zaproxy/` then
+	// `exec ./zap.sh` (proven 25 Dec kali9 rerun).
+	"zaproxy": "zaproxy",
+	// burpsuite: usr/bin/burpsuite sources
+	// /usr/lib/java-wrappers/java-wrappers.sh and run_java
+	// -jar /usr/share/burpsuite/burpsuite.jar (proven 25 Dec
+	// kali9 rerun). Relocation rewrites both prefixes.
+	"burpsuite": "burpsuite",
+	// msfconsole: shebang is the absolute
+	// /usr/share/metasploit-framework/ruby wrapper (proven
+	// 25 Dec kali9 rerun); relocation rewrites it to the
+	// prefix wrapper, patched by fixPrefixMetasploitRuby.
+	"msfconsole": "metasploit-framework",
+}
+
+// aptShareBinaries maps a catalog binary to its exact
+// prefix-relative path when the Debian package ships it
+// outside the bin dirs. Named entries only, proven per tool:
+//   - analyzeHeadless (ghidra): the Kali package ships no
+//     usr/bin entry at all; the headless launcher lives at
+//     usr/share/ghidra/support/analyzeHeadless (proven 25 Dec
+//     kali9 rerun: 697M extracted, binary lookup failed).
+var aptShareBinaries = map[string]string{
+	"analyzeHeadless": "usr/share/ghidra/support/analyzeHeadless",
+	// zaproxy: usr/bin/zaproxy is a wrapper exec'ing the
+	// absolute /usr/bin/owasp-zap (ENOENT extracted); the real
+	// script is owasp-zap, relocated per aptRelocatedScripts.
+	"zaproxy": "usr/bin/owasp-zap",
+	// msfconsole: no usr/bin entry; the console lives in the
+	// framework share dir (25 Dec kali9 rerun).
+	"msfconsole": "usr/share/metasploit-framework/msfconsole",
 }
 
 // findAptBinary locates the named binary inside an extraction
@@ -144,6 +193,12 @@ var aptRelocatedScripts = map[string]string{
 // the .traditional / .openbsd variants; an ambiguous match
 // returns false and the caller reports the candidates.
 func findAptBinary(root, binary string) (string, bool) {
+	// Named exact path wins over the bin-dir name: zaproxy's
+	// usr/bin/zaproxy is a wrapper to the absolute
+	// /usr/bin/owasp-zap and must not be picked.
+	if rel, ok := aptShareBinaries[binary]; ok && isExecutableBinary(filepath.Join(root, rel)) {
+		return rel, true
+	}
 	candidates := []string{binary}
 	if alias, ok := aptBinaryAliases[binary]; ok {
 		candidates = append(candidates, alias)
@@ -221,6 +276,66 @@ func existingAptLibDirs(root string) []string {
 	return out
 }
 
+// highestVersionDirsOnly drops older version dirs when the
+// prefix carries several interpreter versions side by side
+// (ruby 3.2.0 + 3.3.0 from different closures, python3.14 +
+// 3.15). Keeping both in RUBYLIB/GEM_PATH lets the prefix
+// interpreter load the old rbconfig/gems and die (wpscan:
+// "ruby lib version doesn't match", then activesupport URI
+// NameError with both present, 25 Dec kali9 rerun). Dirs are
+// grouped by the path up to the version segment
+// (usr/lib/ruby/<ver>, usr/lib/<arch>/ruby/<ver>,
+// var/lib/gems/<ver>); only the highest version per group
+// survives. Non-version dirs pass through untouched.
+func highestVersionDirsOnly(dirs []string) []string {
+	isVersion := func(seg string) bool {
+		parts := strings.Split(seg, ".")
+		if len(parts) < 2 || len(parts) > 3 {
+			return false
+		}
+		for _, p := range parts {
+			if p == "" {
+				return false
+			}
+			for _, c := range p {
+				if c < '0' || c > '9' {
+					return false
+				}
+			}
+		}
+		return true
+	}
+	best := map[string]string{}
+	for _, d := range dirs {
+		segs := strings.Split(d, "/")
+		for i, seg := range segs {
+			if isVersion(seg) {
+				group := strings.Join(segs[:i], "/")
+				if seg > best[group] {
+					best[group] = seg
+				}
+				break
+			}
+		}
+	}
+	var out []string
+	for _, d := range dirs {
+		segs := strings.Split(d, "/")
+		keep := true
+		for i, seg := range segs {
+			if isVersion(seg) {
+				group := strings.Join(segs[:i], "/")
+				keep = seg == best[group]
+				break
+			}
+		}
+		if keep {
+			out = append(out, d)
+		}
+	}
+	return out
+}
+
 // existingAptInterpreterEnv returns PYTHONPATH / RUBYLIB /
 // GEM_PATH / PERL5LIB assignments pointing at the interpreter
 // module dirs that actually exist in the extraction prefix.
@@ -236,6 +351,13 @@ func existingAptInterpreterEnv(root string) []string {
 		seen := map[string]bool{}
 		for _, pat := range patterns {
 			matches, _ := filepath.Glob(filepath.Join(root, pat))
+			// Highest version dir first: a prefix carrying both
+			// ruby 3.2 and 3.3 (or python3.14/3.15) must put the
+			// newest lib dir ahead in RUBYLIB/PYTHONPATH, or the
+			// prefix interpreter loads the old rbconfig and dies
+			// "ruby lib version doesn't match executable version"
+			// (wpscan, 25 Dec kali9 rerun).
+			sort.Sort(sort.Reverse(sort.StringSlice(matches)))
 			for _, m := range matches {
 				if st, err := os.Stat(m); err == nil && st.IsDir() {
 					rel, err := filepath.Rel(root, m)
@@ -249,6 +371,7 @@ func existingAptInterpreterEnv(root string) []string {
 		return out
 	}
 	assign := func(key string, dirs []string) (string, bool) {
+		dirs = highestVersionDirsOnly(dirs)
 		if len(dirs) == 0 {
 			return "", false
 		}
@@ -269,9 +392,18 @@ func existingAptInterpreterEnv(root string) []string {
 	}
 	if kv, ok := assign("RUBYLIB", globDirs(
 		"usr/lib/ruby/vendor_ruby",
-		"usr/lib/ruby/vendor_ruby/*",
-		"usr/lib/*/ruby/vendor_ruby/*",
-		"usr/lib/ruby/*",
+		// Version subdirs only: vendor_ruby/* also matches
+		// stdlib subdirs (xmlrpc, rubygems, racc, ...) and
+		// putting those on RUBYLIB shadows the real stdlib —
+		// wpscan died "uninitialized constant URI" (25 Dec
+		// kali9 rerun). Same for usr/lib/ruby/* (gems dir).
+		"usr/lib/ruby/vendor_ruby/[0-9]*",
+		"usr/lib/*/ruby/vendor_ruby/[0-9]*",
+		"usr/lib/ruby/[0-9]*",
+		// Arch version dir holds rbconfig.rb + native .so;
+		// without it prefix ruby dies "cannot load such file
+		// -- rbconfig" (wpscan, 25 Dec kali9 rerun).
+		"usr/lib/*/ruby/[0-9]*",
 	)); ok {
 		out = append(out, kv)
 	}
@@ -279,6 +411,10 @@ func existingAptInterpreterEnv(root string) []string {
 		"var/lib/gems/*",
 		"usr/lib/ruby/gems/*",
 		"usr/lib/*/rubygems-integration/*",
+		// Debian gem specs for pure-ruby gems live here
+		// (wpscan/ethon); without it Gem::MissingSpecError
+		// (25 Dec kali9 rerun).
+		"usr/share/rubygems-integration/*",
 	)); ok {
 		out = append(out, kv)
 	}
@@ -293,6 +429,71 @@ func existingAptInterpreterEnv(root string) []string {
 	return out
 }
 
+// existingAptJavaEnv returns JAVA_HOME + PATH assignments when
+// the extraction prefix carries a JVM (usr/lib/jvm/*/bin/java).
+// Debian JRE packages create /usr/bin/java only via
+// update-alternatives in postinst, which dpkg-deb extraction
+// never runs, so an extracted jadx/zaproxy/burpsuite/ghidra
+// launcher otherwise dies on "java: not found" even though the
+// closure downloaded a JRE. Highest version dir wins.
+func existingAptJavaEnv(root string) []string {
+	matches, _ := filepath.Glob(filepath.Join(root, "usr/lib/jvm/*/bin/java"))
+	var best string
+	for _, m := range matches {
+		if isExecutableBinary(m) && m > best {
+			best = m
+		}
+	}
+	if best == "" {
+		return nil
+	}
+	rel, err := filepath.Rel(root, filepath.Dir(filepath.Dir(best)))
+	if err != nil {
+		return nil
+	}
+	rel = filepath.ToSlash(rel)
+	return []string{
+		"JAVA_HOME=\"$ROOT/" + rel + "\"",
+		"PATH=\"$ROOT/" + rel + "/bin:$PATH\"",
+	}
+}
+
+// aptScriptUsesSystemPython reports whether the extracted
+// binary is a script whose shebang is the absolute system
+// python3 (#!/usr/bin/python3, with optional args/space).
+// env-shebang scripts already resolve via the prefix PATH.
+func aptScriptUsesSystemPython(root, realRel string) bool {
+	return aptScriptSystemInterpreter(root, realRel) == "python3"
+}
+
+// aptScriptSystemInterpreter returns the interpreter name when
+// the extracted script's shebang is an absolute system
+// interpreter (#!/usr/bin/python3|ruby|perl), else "". Such a
+// shebang bypasses the prefix PATH entirely: on a host without
+// that interpreter the exec dies ENOENT ("not found", wpscan
+// #!/usr/bin/ruby on a ruby-less VM, 25 Dec kali9 rerun), and
+// where it exists the tool runs under the host version against
+// a closure built for the prefix version (sslyze python).
+func aptScriptSystemInterpreter(root, realRel string) string {
+	f, err := os.Open(filepath.Join(root, realRel))
+	if err != nil {
+		return ""
+	}
+	defer f.Close()
+	buf := make([]byte, 128)
+	n, _ := f.Read(buf)
+	line := strings.SplitN(string(buf[:n]), "\n", 2)[0]
+	line = strings.TrimSpace(line)
+	for _, interp := range []string{"python3", "ruby", "perl"} {
+		for _, prefix := range []string{"#!/usr/bin/", "#! /usr/bin/"} {
+			if line == prefix+interp || strings.HasPrefix(line, prefix+interp+" ") {
+				return interp
+			}
+		}
+	}
+	return ""
+}
+
 // writeAptLauncher writes <bundled>/<binary>: a small shell
 // script that sets LD_LIBRARY_PATH to the prefix lib dirs (plus
 // any per-tool data env) and execs the extracted binary. It
@@ -300,7 +501,104 @@ func existingAptInterpreterEnv(root string) []string {
 // edit by hand" header). ROOT is computed from $0, like the pip
 // launcher, so the whole tree stays relocatable; moving the
 // tree requires `tools repair` to rewrite launchers.
+// fixPrefixJvmSymlinks rewrites absolute symlinks inside the
+// prefix JVM (usr/lib/jvm/**) that point at system paths
+// (/etc/java-25-openjdk/...) to relative links into the prefix
+// when the target exists there. Debian OpenJDK conf/ is a farm
+// of absolute /etc symlinks; extracted, they dangle and the JVM
+// dies "Error loading java.security file" (zaproxy, 25 Dec
+// kali9 rerun; jadx/ghidra happened not to trip it). Relative
+// links keep the tree relocatable. Best-effort: a link that
+// cannot be rewritten is left as-is and verify judges.
+func fixPrefixJvmSymlinks(root string) {
+	jvmRoot := filepath.Join(root, "usr", "lib", "jvm")
+	_ = filepath.WalkDir(jvmRoot, func(path string, d os.DirEntry, err error) error {
+		if err != nil || d.Type()&os.ModeSymlink == 0 {
+			return nil
+		}
+		target, err := os.Readlink(path)
+		if err != nil || !filepath.IsAbs(target) {
+			return nil
+		}
+		prefixTarget := filepath.Join(root, target)
+		if _, err := os.Stat(prefixTarget); err != nil {
+			return nil
+		}
+		rel, err := filepath.Rel(filepath.Dir(path), prefixTarget)
+		if err != nil {
+			return nil
+		}
+		if os.Remove(path) == nil {
+			_ = os.Symlink(rel, path)
+		}
+		return nil
+	})
+}
+
+// collapseDoubledRoot undoes repeated prefix patching: each
+// fixPrefix* run replaces "/usr/share/x" inside an already
+// patched "<root>/usr/share/x" again, yielding
+// "<root><root>/usr/share/x" (metasploit BUNDLE_GEMFILE triple
+// prefix, 25 Dec kali9 rerun). Collapsing root+root -> root
+// until stable makes the patch truly idempotent and repairs
+// files already double-patched.
+func collapseDoubledRoot(s, root string) string {
+	for strings.Contains(s, root+root) {
+		s = strings.ReplaceAll(s, root+root, root)
+	}
+	return s
+}
+
+// fixPrefixJavaWrappers rewrites the absolute system paths
+// inside the prefix copy of Debian's java-wrappers.sh
+// (. /usr/lib/java-wrappers/jvm-list.sh, JAVA_JARPATH=
+// /usr/share/java, get-classpath) to prefix paths. Without it
+// a relocated burpsuite script still dies sourcing the system
+// jvm-list.sh that does not exist (25 Dec kali9 rerun).
+// Best-effort and idempotent; repair re-extracts the file and
+// writeAptLauncher patches it again.
+func fixPrefixJavaWrappers(root string) {
+	p := filepath.Join(root, "usr", "lib", "java-wrappers", "java-wrappers.sh")
+	data, err := os.ReadFile(p)
+	if err != nil {
+		return
+	}
+	patched := strings.ReplaceAll(string(data),
+		"/usr/lib/java-wrappers", filepath.Join(root, "usr", "lib", "java-wrappers"))
+	patched = strings.ReplaceAll(patched,
+		"/usr/share/java", filepath.Join(root, "usr", "share", "java"))
+	patched = collapseDoubledRoot(patched, root)
+	if patched != string(data) {
+		_ = os.WriteFile(p, []byte(patched), 0o644)
+	}
+}
+
+// fixPrefixMetasploitRuby rewrites the absolute system paths
+// inside the prefix copy of metasploit-framework's ruby
+// wrapper (BUNDLE_GEMFILE=/usr/share/metasploit-framework/
+// Gemfile, vendor/bundle GEM_PATH, rubygems-integration) to
+// prefix paths. Best-effort and idempotent, like
+// fixPrefixJavaWrappers.
+func fixPrefixMetasploitRuby(root string) {
+	p := filepath.Join(root, "usr", "share", "metasploit-framework", "ruby")
+	data, err := os.ReadFile(p)
+	if err != nil {
+		return
+	}
+	patched := strings.ReplaceAll(string(data),
+		"/usr/share/metasploit-framework", filepath.Join(root, "usr", "share", "metasploit-framework"))
+	patched = strings.ReplaceAll(patched,
+		"/usr/share/rubygems-integration", filepath.Join(root, "usr", "share", "rubygems-integration"))
+	patched = collapseDoubledRoot(patched, root)
+	if patched != string(data) {
+		_ = os.WriteFile(p, []byte(patched), 0o755)
+	}
+}
+
 func writeAptLauncher(entry *Tool, realRel string) (string, error) {
+	fixPrefixJvmSymlinks(AptRootDir())
+	fixPrefixJavaWrappers(AptRootDir())
+	fixPrefixMetasploitRuby(AptRootDir())
 	dest := filepath.Join(BundledDir(), entry.Binary)
 	var b strings.Builder
 	b.WriteString("#!/bin/sh\n")
@@ -342,6 +640,12 @@ func writeAptLauncher(entry *Tool, realRel string) (string, error) {
 			fmt.Fprintf(&b, "export %s\n", key)
 		}
 	}
+	for _, kv := range existingAptJavaEnv(AptRootDir()) {
+		fmt.Fprintf(&b, "%s\n", kv)
+		if key, _, ok := strings.Cut(kv, "="); ok && key != "" {
+			fmt.Fprintf(&b, "export %s\n", key)
+		}
+	}
 	for _, kv := range aptDataEnv[entry.Binary] {
 		fmt.Fprintf(&b, "%s\n", kv)
 		// Export it: a plain shell assignment never reaches the
@@ -362,6 +666,10 @@ func writeAptLauncher(entry *Tool, realRel string) (string, error) {
 		}
 		patched := strings.ReplaceAll(string(orig),
 			"/usr/share/"+shareDir, "${SHIKARI_APT_ROOT}/usr/share/"+shareDir)
+		// Debian java-wrappers scripts source the absolute
+		// /usr/lib/java-wrappers/java-wrappers.sh (burpsuite).
+		patched = strings.ReplaceAll(patched,
+			"/usr/lib/java-wrappers", "${SHIKARI_APT_ROOT}/usr/lib/java-wrappers")
 		if patched == string(orig) {
 			return "", fmt.Errorf("relocated script %s: no /usr/share/%s in %s — relocation map is stale", entry.Binary, shareDir, realRel)
 		}
@@ -371,7 +679,37 @@ func writeAptLauncher(entry *Tool, realRel string) (string, error) {
 		}
 		b.WriteString("SHIKARI_APT_ROOT=\"$ROOT\"\n")
 		b.WriteString("export SHIKARI_APT_ROOT\n")
-		fmt.Fprintf(&b, "exec \"$BUNDLED_DIR/.relocated-%s\" \"$@\"\n", entry.Binary)
+		// A shebang that itself was relocated
+		// (#!/usr/share/metasploit-framework/ruby) cannot be
+		// exec'd directly: the kernel does not expand
+		// ${SHIKARI_APT_ROOT} in a shebang line (ENOENT,
+		// msfconsole 25 Dec kali9 rerun). Exec the prefix
+		// interpreter explicitly with the ORIGINAL script
+		// path, not the relocated copy: msfconsole resolves
+		// config/boot relative to its own location, which
+		// the bin/ copy breaks (LoadError .../bin/config/boot).
+		firstLine := strings.SplitN(patched, "\n", 2)[0]
+		if interp, ok := strings.CutPrefix(firstLine, "#!${SHIKARI_APT_ROOT}/"); ok {
+			interp = strings.Fields(interp)[0]
+			fmt.Fprintf(&b, "exec \"$ROOT/%s\" \"$ROOT/%s\" \"$@\"\n", interp, realRel)
+		} else {
+			fmt.Fprintf(&b, "exec \"$BUNDLED_DIR/.relocated-%s\" \"$@\"\n", entry.Binary)
+		}
+	} else if interp := aptScriptSystemInterpreter(AptRootDir(), realRel); interp != "" {
+		// Absolute-interpreter shebang bypasses the prefix
+		// PATH: a Kali Python tool would run under the host
+		// python (3.12 on Ubuntu 24.04) against a closure
+		// built for Kali's python3 (3.13/3.14): sslyze's
+		// _nassl .so is cpython-313/314 only (25 Dec kali9);
+		// a ruby tool on a ruby-less host dies ENOENT
+		// (wpscan #!/usr/bin/ruby, 25 Dec kali9 rerun). Run
+		// the script with the prefix interpreter the closure
+		// actually downloaded. Falls back to direct exec
+		// when the prefix has no such interpreter.
+		fmt.Fprintf(&b, "if [ -x \"$ROOT/usr/bin/%s\" ]; then\n", interp)
+		fmt.Fprintf(&b, "  exec \"$ROOT/usr/bin/%s\" \"$ROOT/%s\" \"$@\"\n", interp, realRel)
+		b.WriteString("fi\n")
+		fmt.Fprintf(&b, "exec \"$ROOT/%s\" \"$@\"\n", realRel)
 	} else {
 		fmt.Fprintf(&b, "exec \"$ROOT/%s\" \"$@\"\n", realRel)
 	}
@@ -383,6 +721,16 @@ func writeAptLauncher(entry *Tool, realRel string) (string, error) {
 
 // AptSourcesEnv overrides the recorded apt-sources dir (tests).
 const AptSourcesEnv = "SHIKARI_TOOLS_APT_SOURCES"
+
+// AptCachePruneEnv, when "1", deletes each .deb from the
+// persistent cache right after its extract lands (quota-safe
+// install-all on a tight home dir). Default off: the cache is
+// the offline repair path.
+const AptCachePruneEnv = "SHIKARI_TOOLS_APT_CACHE_PRUNE"
+
+func aptCachePruneEnabled() bool {
+	return os.Getenv(AptCachePruneEnv) == "1"
+}
 
 // AptSourcesDir is where persistent copies of third-party apt
 // source files live: <repo>/tools/apt-sources.
@@ -411,7 +759,15 @@ type aptSourcesFile struct {
 // apt methods shell out to dpkg — a restricted caller PATH
 // would break them even when the binaries themselves resolve
 // by absolute path (caught by TestRepairAptFromCache, whose
-// PATH is emptied).
+// PATH is emptied). apt also execs gpgv by PATH lookup only
+// (Dir::Bin::gpgv is NOT honoured, proven 25 Dec tools152:
+// PATH=/nonexistent + Dir::Bin::gpgv=/usr/bin/gpgv still
+// failed "gpgv, gpgv2 or gpgv1 required for verification"),
+// and its download methods drop to the _apt sandbox user,
+// which cannot traverse a 2770 home dir to reach a caller
+// PATH shim — so the PATH here must be system dirs only,
+// never the caller's (freshverify 25 Dec: 12 ubuntu apt
+// tools failed on exactly this).
 func aptEnv() []string {
 	out := make([]string, 0, len(os.Environ()))
 	for _, kv := range os.Environ() {
@@ -580,6 +936,109 @@ func aptSourceMissing(err error) bool {
 // are dropped — they are satisfied by a real package that
 // appears separately in the closure. The package itself is
 // first in the list.
+// parseAptDependsClosure extracts the dependency closure from
+// `apt-cache depends --recurse` output. Virtual packages
+// (<foo>) are satisfied by the provider package apt lists
+// indented on the next line — that provider must be in the
+// closure, or the extracted tool dies on the missing piece
+// (python3-cryptography -> <python3-cffi-backend-api-min> ->
+// python3-cffi-backend; dropping it made sslyze ImportError
+// _cffi_backend, 25 Dec kali9). Alternatives ("|Depends:" groups) take the first
+// member only; a literal
+// "a | b" token is not downloadable.
+func parseAptDependsClosure(out []byte, pkg string) []string {
+	// Section-aware BFS (25 Dec tools152): `apt-cache depends
+	// --recurse` expands EVERY alternative provider's section
+	// (hashcat -> pocl + intel + 8 nvidia opencl providers, each
+	// with its own deps). The old flat scan added all of their
+	// Depends lines, exploding the closure to 100+ packages
+	// (nvidia firmware, clang, gcc) and the download timed out.
+	// Parse per-section dep choices first, then walk only from
+	// pkg, taking the first alternative / first virtual provider
+	// per choice.
+	norm := func(name string) string {
+		if i := strings.IndexByte(name, ':'); i >= 0 {
+			name = name[:i]
+		}
+		return name
+	}
+	sections := map[string][]string{}
+	section := ""
+	groupSatisfied := false // inside a |Depends alternative group already taken
+	expectProvider := false
+	providerForGroup := false
+	addChoice := func(dep string) {
+		dep = norm(dep)
+		if dep == "" || strings.HasPrefix(dep, "<") || strings.Contains(dep, "|") ||
+			strings.Contains(dep, " ") || section == "" {
+			return
+		}
+		sections[section] = append(sections[section], dep)
+	}
+	for _, raw := range strings.Split(string(out), "\n") {
+		if raw != "" && !strings.HasPrefix(raw, " ") && !strings.HasPrefix(raw, "\t") {
+			section = norm(strings.TrimSpace(raw))
+			groupSatisfied = false
+			expectProvider = false
+			continue
+		}
+		line := strings.TrimSpace(raw)
+		var dep string
+		isDep, isAlt := false, false
+		for _, prefix := range []string{"|Depends: ", "|PreDepends: ", "Depends: ", "PreDepends: "} {
+			if strings.HasPrefix(line, prefix) {
+				dep = strings.TrimSpace(strings.TrimPrefix(line, prefix))
+				isDep = true
+				isAlt = strings.HasPrefix(prefix, "|")
+				break
+			}
+		}
+		if isDep {
+			if groupSatisfied && !isAlt {
+				// Final member of an alternative group whose
+				// earlier member was already taken: skip it
+				// and any provider list under it.
+				groupSatisfied = false
+				expectProvider = false
+				continue
+			}
+			if groupSatisfied && isAlt {
+				expectProvider = false
+				continue
+			}
+			if strings.HasPrefix(dep, "<") {
+				expectProvider = true
+				providerForGroup = isAlt
+				continue
+			}
+			expectProvider = false
+			addChoice(dep)
+			groupSatisfied = isAlt
+			continue
+		}
+		if expectProvider && strings.HasPrefix(raw, "    ") {
+			// First provider of the virtual only; later
+			// indented lines are alternatives for it.
+			addChoice(line)
+			expectProvider = false
+			groupSatisfied = providerForGroup
+			continue
+		}
+		expectProvider = false
+	}
+	seen := map[string]bool{pkg: true}
+	closure := []string{pkg}
+	for i := 0; i < len(closure); i++ {
+		for _, dep := range sections[closure[i]] {
+			if !seen[dep] {
+				seen[dep] = true
+				closure = append(closure, dep)
+			}
+		}
+	}
+	return closure
+}
+
 func aptDepClosure(pkg string) ([]string, error) {
 	aptCache, err := sysToolPath("apt-cache")
 	if err != nil {
@@ -595,25 +1054,7 @@ func aptDepClosure(pkg string) ([]string, error) {
 	if err != nil {
 		return []string{pkg}, nil
 	}
-	seen := map[string]bool{pkg: true}
-	closure := []string{pkg}
-	for _, line := range strings.Split(string(out), "\n") {
-		line = strings.TrimSpace(line)
-		var dep string
-		if strings.HasPrefix(line, "Depends: ") {
-			dep = strings.TrimSpace(strings.TrimPrefix(line, "Depends: "))
-		} else if strings.HasPrefix(line, "PreDepends: ") {
-			dep = strings.TrimSpace(strings.TrimPrefix(line, "PreDepends: "))
-		} else {
-			continue
-		}
-		if dep == "" || strings.HasPrefix(dep, "<") || seen[dep] {
-			continue
-		}
-		seen[dep] = true
-		closure = append(closure, dep)
-	}
-	return closure, nil
+	return parseAptDependsClosure(out, pkg), nil
 }
 
 // aptDownloadPkgs downloads every named package's .deb into
@@ -721,7 +1162,18 @@ func downloadAptClosure(pkg, cacheDir string) ([]string, error) {
 		return nil, fmt.Errorf("apt download %s: %w", pkg, serr)
 	}
 	if uerr := runAptUpdateOnce(); uerr != nil {
-		return nil, fmt.Errorf("apt download %s: package not in sources and %w", pkg, uerr)
+		// A partial update failure (one mirror down/slow,
+		// a third-party repo unsigned) exits 100 even when
+		// the lists that matter landed — same tolerance the
+		// Kali home-apt lane already applies. Retry the
+		// download once; only a failed retry is the verdict,
+		// with the update error named alongside.
+		closure, _ = aptDepClosureFn(pkg)
+		fetched, err = aptDownloadPkgsFn(closure, cacheDir)
+		if err == nil && len(fetched) > 0 {
+			return fetched, nil
+		}
+		return nil, fmt.Errorf("apt download %s: package not in sources and %w (download retry after partial update also failed: %v)", pkg, uerr, err)
 	}
 	closure, _ = aptDepClosureFn(pkg)
 	fetched, err = aptDownloadPkgsFn(closure, cacheDir)
@@ -805,6 +1257,35 @@ func extractDeb(debPath, root string) error {
 	return nil
 }
 
+// extractDebOnce extracts a .deb into root unless a marker
+// proves this exact .deb (by SHA-256) was already extracted
+// there. Closures run to hundreds of .debs (theharvester 201);
+// re-extracting all of them on every retry/reinstall is slow
+// and, on a tight home-dir quota, dies mid-tar on files that
+// already exist (25 Dec kali9). The marker is written only
+// after a successful extract, so a quota-interrupted deb is
+// re-extracted next time. Repair passes force=true: its whole
+// job is restoring files that may have been wiped, marker or
+// not.
+func extractDebOnce(debPath, root, sha256 string, force bool) error {
+	marker := filepath.Join(root, ".shikari-extracted", filepath.Base(debPath)+".sha256")
+	if !force && sha256 != "" {
+		if data, err := os.ReadFile(marker); err == nil &&
+			strings.TrimSpace(string(data)) == sha256 {
+			return nil
+		}
+	}
+	if err := extractDeb(debPath, root); err != nil {
+		return err
+	}
+	if sha256 != "" {
+		if err := os.MkdirAll(filepath.Dir(marker), 0o755); err == nil {
+			_ = os.WriteFile(marker, []byte(sha256+"\n"), 0o644)
+		}
+	}
+	return nil
+}
+
 // extractCachedDebs re-extracts the .debs recorded for a
 // manifest entry from the persistent cache into the prefix.
 // This is the fast repair path: no network, no apt lists.
@@ -820,7 +1301,7 @@ func extractCachedDebs(entry *ManifestEntry) error {
 		if _, err := os.Stat(p); err != nil {
 			return fmt.Errorf("cached .deb %s for %s is gone from %s — repair needs a download", d.File, entry.Name, cache)
 		}
-		if err := extractDeb(p, root); err != nil {
+		if err := extractDebOnce(p, root, d.SHA256, true); err != nil {
 			return err
 		}
 	}
@@ -873,8 +1354,22 @@ func installAptPersistent(entry *Tool) (*InstallResult, error) {
 			return nil, fmt.Errorf("install %s: cannot hash cached .deb %s: %w", entry.Name, f, err)
 		}
 		debs = append(debs, info)
-		if err := extractDeb(filepath.Join(cache, f), root); err != nil {
+		if err := extractDebOnce(filepath.Join(cache, f), root, info.SHA256, false); err != nil {
 			return nil, fmt.Errorf("install %s: %w", entry.Name, err)
+		}
+		if aptCachePruneEnabled() {
+			// Quota-safe install-all (25 Dec tools152): the
+			// .deb is deleted by the installer itself the
+			// moment its extract lands, never by an external
+			// mtime pruner — .deb mtimes are the server's
+			// Last-Modified (often years old), so a find
+			// -mmin pruner deletes fresh .debs mid-closure
+			// and extracted binaries with them (merge16212
+			// run: metasploit hash ENOENT, 13 apt tools
+			// "no binary" after prune). Manifest still
+			// records the .deb; repair then re-downloads
+			// (aptDebsCached false) instead of faking cache.
+			_ = os.Remove(filepath.Join(cache, f))
 		}
 	}
 	realRel, ok := findAptBinary(root, entry.Binary)

@@ -163,3 +163,62 @@ func TestWave5SmoothedVsBurst(t *testing.T) {
 		t.Fatalf("smoothed must avoid 429, got %d", smooth429)
 	}
 }
+
+// Loopback rate allowance (suite16212 timeout root cause): the
+// 5/sec hard cap protects external programs; a loopback twin/lab
+// scope's explicit rate must be honoured, an external host must
+// stay clamped at 5 even when Validate was skipped, and a later
+// explicit scope rate must replace an earlier one (strictest-wins
+// left a stale low cap on the host for the whole process).
+func TestGateLoopbackRateHonouredExternalClamped(t *testing.T) {
+	resetCountersForTest()
+	defer resetCountersForTest()
+
+	// External: rate 100 clamps to 5 — 3 slots need >= ~400ms.
+	start := time.Now()
+	for i := 0; i < 3; i++ {
+		if err := hostGateWait("clamp.example.test", 100); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if el := time.Since(start); el < 300*time.Millisecond {
+		t.Fatalf("external host not clamped to 5/sec: 3 slots in %s", el)
+	}
+
+	// Loopback: rate 100 honoured — 20 slots well under the
+	// ~3.8s the old clamp to 5/sec imposed.
+	start = time.Now()
+	for i := 0; i < 20; i++ {
+		if err := hostGateWait("127.0.0.1", 100); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if el := time.Since(start); el > 1500*time.Millisecond {
+		t.Fatalf("loopback rate 100 not honoured: 20 slots in %s", el)
+	}
+
+	// Latest explicit scope wins: a slow scope first must not
+	// permanently cap a later fast loopback scope.
+	resetCountersForTest()
+	if err := hostGateWait("127.0.0.1", 5); err != nil {
+		t.Fatal(err)
+	}
+	start = time.Now()
+	for i := 0; i < 20; i++ {
+		if err := hostGateWait("127.0.0.1", 100); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if el := time.Since(start); el > 1500*time.Millisecond {
+		t.Fatalf("stale strictest cap survived a later scope: 20 slots in %s", el)
+	}
+
+	// Scope Validate mirrors the gate: loopback may exceed 5,
+	// external may not.
+	if err := (&Scope{Target: "127.0.0.1", RateLimitPerSec: 100}).Validate(); err != nil {
+		t.Fatalf("loopback scope rate 100 must validate: %v", err)
+	}
+	if err := (&Scope{Target: "example.com", RateLimitPerSec: 100}).Validate(); err == nil {
+		t.Fatal("external scope rate 100 must not validate")
+	}
+}

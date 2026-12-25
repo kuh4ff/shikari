@@ -20,6 +20,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -185,6 +186,20 @@ func laneJ2Live21(t *testing.T, flowID, dir, staged, serverURL string) string {
 func laneJ2LiveGPG2(t *testing.T, bin, dir, staged string) string {
 	t.Helper()
 	home := filepath.Join(dir, "gnupg")
+	if runtime.GOOS != "windows" {
+		// Lane suitefix-C: gpg-agent binds a unix socket at
+		// $GNUPGHOME/S.gpg-agent; sun_path caps at 108 bytes.
+		// Under the suite's deep .gotmp TempDir that path was
+		// 113 chars and keygen died "error running gpg-agent"
+		// (exit 2) — an env path-length failure, not a flow
+		// failure. Short /tmp home keeps the socket bindable.
+		short, err := os.MkdirTemp("/tmp", "shikari-gnupg-*")
+		if err != nil {
+			return "live-fail gnupg short home: " + err.Error()
+		}
+		defer os.RemoveAll(short)
+		home = short
+	}
 	if err := os.MkdirAll(home, 0o700); err != nil {
 		return "live-fail gnupg home: " + err.Error()
 	}

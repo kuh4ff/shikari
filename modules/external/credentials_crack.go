@@ -552,6 +552,15 @@ func RunJohn(c *core.Client, s *core.Scope, approved bool, hashFile, wordlist, o
 		stats.Reason = "john: " + tskip
 		return nil, stats, []string{stats.Reason}
 	}
+	// Lane suitefix-C: stock john rejects the jumbo argv on
+	// stderr (stdout empty, tail redacted) — name it up front.
+	if !tool.viaWSL && tool.native != "" {
+		if why := tools.CapabilityError("john", tool.native); why != "" {
+			stats.Skipped = true
+			stats.Reason = "john: " + why
+			return nil, stats, []string{stats.Reason}
+		}
+	}
 	tmp, err := os.MkdirTemp("", "shikari-john-*")
 	if err != nil {
 		stats.Skipped = true
@@ -585,6 +594,13 @@ func RunJohn(c *core.Client, s *core.Scope, approved bool, hashFile, wordlist, o
 		return nil, stats, []string{stats.Reason}
 	}
 	if runErr != nil {
+		// Lane suitefix-C: stock john (non-jumbo) rejects
+		// --pot/--max-run-time/Raw-* formats; name that env
+		// fact instead of a redacted 0-byte tail.
+		if strings.Contains(string(out), "Unknown option") || strings.Contains(string(out), "Unknown ciphertext format") {
+			stats.Reason = "john: stock john without john-jumbo options/formats (--pot, --max-run-time, Raw-MD5) — install john-jumbo (Kali john); crack not run"
+			return nil, stats, []string{stats.Reason}
+		}
 		stats.Reason = fmt.Sprintf("john: %s failed: %v (%s)", tool.name, runErr, redactCrackTail(out))
 		return nil, stats, []string{stats.Reason}
 	}

@@ -326,8 +326,13 @@ func (s *Scope) Validate() error {
 	if !validScopeTarget(s.Target) {
 		return fmt.Errorf("scope validation: target %q is not a valid hostname or IP", s.Target)
 	}
-	if s.RateLimitPerSec < 1 || s.RateLimitPerSec > 5 {
-		return fmt.Errorf("scope validation: rate_limit %d/sec is outside the allowed 1..5/sec", s.RateLimitPerSec)
+	// The 5/sec cap protects an external program. A loopback
+	// target is the operator's own machine (twin/lab), so an
+	// explicitly configured higher rate is allowed there; the
+	// per-host gate still hard-caps any non-loopback host in
+	// in_scope at 5/sec regardless of this value.
+	if maxRate := MaxRatePerSecForHost(s.Target); s.RateLimitPerSec < 1 || s.RateLimitPerSec > maxRate {
+		return fmt.Errorf("scope validation: rate_limit %d/sec is outside the allowed 1..%d/sec", s.RateLimitPerSec, maxRate)
 	}
 	if err := DNSConfigFromScope(s).Validate(); err != nil {
 		return fmt.Errorf("scope validation: dns config: %w", err)

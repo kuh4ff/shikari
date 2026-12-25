@@ -25,6 +25,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 
@@ -81,12 +82,23 @@ func gitleaksVerbsOK(help string) bool {
 // (bounded by the verify timeout). Capability probes need the
 // whole screen, not firstLine.
 func runHelpText(path string) string {
+	return runProbeText(path, "--help")
+}
+
+func runProbeText(path string, args ...string) string {
 	ctx, cancel := context.WithTimeout(context.Background(), verifyTimeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, path, "--help")
+	cmd := exec.CommandContext(ctx, path, args...)
 	cmd.WaitDelay = probeWaitDelay
 	out, _ := procguard.CombinedOutput(cmd)
 	return string(out)
+}
+
+// CapabilityError is the exported form of capabilityError for
+// runners/tests outside package tools: a resolved binary that
+// cannot run its seeded argv must be named, never run blind.
+func CapabilityError(name, path string) string {
+	return capabilityError(name, path)
 }
 
 // capabilityError returns a named not-ready reason when a binary
@@ -98,6 +110,23 @@ func capabilityError(name, path string) string {
 	case "gitleaks":
 		if !gitleaksVerbsOK(runHelpText(path)) {
 			return fmt.Sprintf("binary at %s is an old gitleaks without the git/dir/stdin verbs (pinned v8.30.1 argv cannot run on it) — reinstall the pinned release with: shikari tools install gitleaks", path)
+		}
+	case "john":
+		// Lane suitefix-C: stock john 1.9.0 (Ubuntu apt "john")
+		// has no --pot/--max-run-time and no Raw-* formats;
+		// the seeded argv is john-jumbo (Kali) only. A stock
+		// binary verified OK and every crack died "Unknown
+		// option" with the tail redacted to 0 bytes.
+		if !strings.Contains(strings.ToLower(runProbeText(path, "--list=formats")), "raw-md5") {
+			return fmt.Sprintf("binary at %s is stock john without the john-jumbo options/formats (--pot, --max-run-time, Raw-MD5) the crack argv needs — install john-jumbo (Kali john)", path)
+		}
+	case "nikto":
+		// Lane suitefix-C: nikto 2.1.5 (Ubuntu) has no json
+		// output format; seeded argv is -Format json (2.5+).
+		// It died "Invalid output format" and the runner
+		// reported only "no -Format json output".
+		if !strings.Contains(strings.ToLower(runProbeText(path, "-Help")), "json") {
+			return fmt.Sprintf("binary at %s is an old nikto without the json output format (-Format json needs nikto 2.5+) — install a current nikto", path)
 		}
 	case "webanalyze":
 		if WebanalyzeAppsFile() == "" {
@@ -115,6 +144,9 @@ func capabilityError(name, path string) string {
 func provisionToolData(ctx context.Context, entry *Tool, destBinary string) error {
 	if err := provisionTakeoverData(ctx, entry); err != nil {
 		return err
+	}
+	if entry.Name == "jsleak" {
+		return provisionJsleakLibpcre(entry, destBinary)
 	}
 	if entry.Name != "webanalyze" {
 		return nil
@@ -161,4 +193,84 @@ func validTechnologiesFile(path string) bool {
 		Technologies map[string]json.RawMessage `json:"technologies"`
 	}
 	return json.Unmarshal(data, &doc) == nil && len(doc.Technologies) > 0
+}
+
+// jsleakNeedsLibpcre reports whether probe output is the loader
+// failure of the pinned upstream jsleak binary: it is dynamically
+// linked against libpcre.so.3 (PCRE1), which modern distros no
+// longer ship (only libpcre2), so on a fresh machine it dies
+// exit 127 before main (25 Dec 2026 freshverify). The binary is
+// fine; its shared library is missing.
+func jsleakNeedsLibpcre(helpText string) bool {
+	return strings.Contains(helpText, "libpcre.so.3") &&
+		strings.Contains(strings.ToLower(helpText), "error while loading shared libraries")
+}
+
+// wrapJsleakWithLibDir renames the real binary to <dest>.real and
+// writes a launcher at dest that execs it with libDir prepended
+// to LD_LIBRARY_PATH. Idempotent: an existing launcher (marker
+// line) with its .real beside it is left untouched.
+func wrapJsleakWithLibDir(dest, libDir string) error {
+	real := dest + ".real"
+	if data, err := os.ReadFile(dest); err == nil &&
+		strings.Contains(string(data), "shikari jsleak launcher") {
+		if _, err := os.Stat(real); err == nil {
+			return nil
+		}
+	}
+	if err := os.Rename(dest, real); err != nil {
+		return fmt.Errorf("jsleak launcher: cannot move binary aside: %w", err)
+	}
+	script := "#!/bin/sh\n" +
+		"# shikari jsleak launcher: upstream binary needs libpcre.so.3\n" +
+		"# (PCRE1), provisioned per-user into the apt prefix.\n" +
+		"LD_LIBRARY_PATH=\"" + libDir + "${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}\" exec \"" + real + "\" \"$@\"\n"
+	if err := os.WriteFile(dest, []byte(script), 0o755); err != nil {
+		_ = os.Rename(real, dest)
+		return fmt.Errorf("jsleak launcher: cannot write launcher: %w", err)
+	}
+	return nil
+}
+
+// provisionJsleakLibpcre makes the pinned jsleak binary runnable
+// on Linux when libpcre.so.3 is absent system-wide: download the
+// libpcre3 package closure through the same home-apt route the
+// apt tools use (no sudo, .deb cache + extracted prefix), then
+// wrap the binary with LD_LIBRARY_PATH pointing at the extracted
+// lib dir. A binary that already runs (system libpcre3 present)
+// is left exactly as installed. Failure is a named install
+// failure, never a silently broken binary counted installed.
+func provisionJsleakLibpcre(entry *Tool, destBinary string) error {
+	if runtime.GOOS != "linux" {
+		return nil
+	}
+	dest := destBinary
+	if dest == "" {
+		dest = filepath.Join(BundledDir(), entry.Binary)
+	}
+	if !jsleakNeedsLibpcre(runHelpText(dest)) {
+		return nil
+	}
+	cacheDir := AptCacheDir()
+	fetched, err := downloadAptClosure("libpcre3", cacheDir)
+	if err != nil {
+		return fmt.Errorf("install jsleak: binary needs libpcre.so.3 (PCRE1, not shipped by modern distros) and provisioning the libpcre3 package failed: %w — install libpcre3 with your package manager, then rerun `shikari tools install jsleak`", err)
+	}
+	root := AptRootDir()
+	for _, f := range fetched {
+		if err := extractDeb(filepath.Join(cacheDir, f), root); err != nil {
+			return fmt.Errorf("install jsleak: extracting libpcre3 closure %s failed: %w", f, err)
+		}
+	}
+	libDir := ""
+	for _, rel := range []string{"lib/x86_64-linux-gnu", "usr/lib/x86_64-linux-gnu", "lib/aarch64-linux-gnu", "usr/lib/aarch64-linux-gnu", "lib", "usr/lib"} {
+		if _, err := os.Stat(filepath.Join(root, rel, "libpcre.so.3")); err == nil {
+			libDir = filepath.Join(root, rel)
+			break
+		}
+	}
+	if libDir == "" {
+		return fmt.Errorf("install jsleak: libpcre3 closure extracted to %s but libpcre.so.3 not found under it — install libpcre3 with your package manager, then rerun `shikari tools install jsleak`", root)
+	}
+	return wrapJsleakWithLibDir(dest, libDir)
 }

@@ -19,6 +19,13 @@ import (
 // honestly with their missing-tool reason. Tests that plant fakes
 // override these with t.Setenv; a test that needs a real tool must
 // say so explicitly and restore the env itself.
+//
+// Loopback hunt fixtures write rate_limit: 100 in their scope.yaml:
+// the 5/sec hard cap protects external programs, and a loopback
+// twin/lab scope's explicit rate is honoured by the gate (core
+// MaxRatePerSecForHost). At 5/sec one payload hunt alone took
+// 262s (994 deep probes) and the package blew the 600s timeout
+// (suite16212). External-target fixtures keep rate_limit: 5.
 func TestMain(m *testing.M) {
 	empty, err := os.MkdirTemp("", "shikari-root-test-tools-")
 	if err == nil {

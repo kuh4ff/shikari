@@ -222,7 +222,7 @@ func TestChainLoopProductionHuntLab(t *testing.T) {
 	if err := os.MkdirAll("config", 0o755); err != nil {
 		t.Fatal(err)
 	}
-	scopeYAML := "target: 127.0.0.1\nin_scope:\n  - 127.0.0.1\nrate_limit: 5\ndestructive_tests: false\nallowed:\n  - GET\n  - HEAD\n"
+	scopeYAML := "target: 127.0.0.1\nin_scope:\n  - 127.0.0.1\nrate_limit: 100\ndestructive_tests: false\nallowed:\n  - GET\n  - HEAD\n"
 	if err := os.WriteFile(filepath.Join("config", "scope.yaml"), []byte(scopeYAML), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -256,7 +256,7 @@ func TestChainLoopProductionValidateLab(t *testing.T) {
 	dir := t.TempDir()
 	chdir(t, dir)
 	writeValidateFixture(t, dir,
-		"target: 127.0.0.1\nin_scope:\n  - 127.0.0.1\nrate_limit: 5\ndestructive_tests: false\nallowed:\n  - GET\n  - HEAD\n",
+		"target: 127.0.0.1\nin_scope:\n  - 127.0.0.1\nrate_limit: 100\ndestructive_tests: false\nallowed:\n  - GET\n  - HEAD\n",
 		`[{"id":"EV-A01-R001","module":"a01_access","title":"Cross-account replay: session B receives session A's object (candidate)","url":"`+srv.URL+`/api/deal/123","severity":"Medium","confidence":"High","owasp":"OWASP:2025 A01","cwe":"CWE-639","proof":"GET `+srv.URL+`/api/deal/123 with session test-a -> 200; same URL with session test-b -> 200 with identical body; random-id and bumped-id controls pass."}]`)
 	inv := `{"target":"127.0.0.1","endpoints":[` +
 		`{"subdomain":"127.0.0.1","method":"GET","path":"/api/user/me","url":"` + srv.URL + `/api/user/me","protocol":"rest","source":"twin"},` +

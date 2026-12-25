@@ -2,7 +2,8 @@ package tools
 
 // Pin table for prebuilt installs (fix1628 core six, generalized
 // 24 Dec 2026: +47 linux/amd64 pins = 53 distinct tools;
-// 25 Dec 2026 gohost lane: +10 SHIKARI-hosted pins = 63 distinct).
+// 25 Dec 2026 gohost lane: +10 SHIKARI-hosted pins = 63 distinct;
+// gohost13 lane: +7 more SHIKARI-hosted pins = 70 distinct).
 // Versions are pinned (never floated to latest at install time).
 //
 // Core six: SHA-256 from the upstream release's own published
@@ -281,5 +282,53 @@ var corePrebuiltPins = map[string]corePrebuiltSpec{
 		"linux/arm64":   {Name: "gitlab-subdomains_1.0.1_linux_arm64.tar.gz", SHA256: "ec1e16af64c23babb6bb0c8cf1329ba2a162c29713b589f5b91bc10156e8c21e"},
 		"darwin/arm64":  {Name: "gitlab-subdomains_1.0.1_darwin_arm64.tar.gz", SHA256: "fc8dd4e1221eb19a9a52003920d7c7aae7df9237b74bdbb52da35cd7774a4065"},
 		"windows/amd64": {Name: "gitlab-subdomains_1.0.1_windows_amd64.tar.gz", SHA256: "5c3453709a594b35a7c59319826643c0a2c679af2ed6164fcea2250ef5432217"},
+	}},
+	// --- gohost13 pins (25 Dec 2026): +7 SHIKARI-hosted pins
+	// (SubOver/s3enum/shortscan/sdlookup permissive; gotator/
+	// hakrawler GPL-3.0 + subzy GPL-2.0 with corresponding
+	// <tool>_<version>_source.tar.gz in the same tools-v1
+	// release). subEX/sigsubs assets are packed but NOT pinned:
+	// upstream repos are dead (404), hosting decision pending.
+	"SubOver": {Repo: "kuh4ff/shikari-tools", Version: "0.0.0-20180830003845-3d258e254ab5", Tag: "tools-v1", Assets: map[string]corePrebuiltAsset{
+		"darwin/arm64":  {Name: "SubOver_0.0.0-20180830003845-3d258e254ab5_darwin_arm64.tar.gz", SHA256: "3aad18b2cf946e042d5275dcdefd31481651c26f858921b296403811b656fc6b"},
+		"linux/amd64":   {Name: "SubOver_0.0.0-20180830003845-3d258e254ab5_linux_amd64.tar.gz", SHA256: "225449e4a4ceeb96cfbb37b7e3c1d7c975524d7991d012062ac7242ea60f6e48"},
+		"linux/arm64":   {Name: "SubOver_0.0.0-20180830003845-3d258e254ab5_linux_arm64.tar.gz", SHA256: "c7baf1aaadcf28d8e3f175471706fff7510f7dfd401b2b7dd21628896219e67c"},
+		"windows/amd64": {Name: "SubOver_0.0.0-20180830003845-3d258e254ab5_windows_amd64.tar.gz", SHA256: "1ed6712d33dcec21f83fa83e097af16b2da6e65874064b97657f528f5207bc2e"},
+	}},
+	"s3enum": {Repo: "kuh4ff/shikari-tools", Version: "1.1.0", Tag: "tools-v1", Assets: map[string]corePrebuiltAsset{
+		"darwin/arm64":  {Name: "s3enum_1.1.0_darwin_arm64.tar.gz", SHA256: "cd16258d06d0311790ccebabfd326046da152d0e1d8fc5ab3a7f4af643871424"},
+		"linux/amd64":   {Name: "s3enum_1.1.0_linux_amd64.tar.gz", SHA256: "e9c4e7ec4cd380ef51605e1aee11e24ce025d5abeb67af055659ab0598ad0284"},
+		"linux/arm64":   {Name: "s3enum_1.1.0_linux_arm64.tar.gz", SHA256: "8cbbb916d975317459f0e6a8cfc742d1af8e1b714be7e344769cbf8427528d05"},
+		"windows/amd64": {Name: "s3enum_1.1.0_windows_amd64.tar.gz", SHA256: "a27a2313d99fe2c1c0ce107538984526c7beb4482cef30a9677fb6fb6f7e2263"},
+	}},
+	"shortscan": {Repo: "kuh4ff/shikari-tools", Version: "0.9.2", Tag: "tools-v1", Assets: map[string]corePrebuiltAsset{
+		"darwin/arm64":  {Name: "shortscan_0.9.2_darwin_arm64.tar.gz", SHA256: "862f7cdde472a8a7180f24b204c597fc1a4bb8ee83d96b20cc7b472d77f57b28"},
+		"linux/amd64":   {Name: "shortscan_0.9.2_linux_amd64.tar.gz", SHA256: "09282f162b6c5d140afc5c01b96bfbff3240e7d748126e6af3280dfb6a50fa6a"},
+		"linux/arm64":   {Name: "shortscan_0.9.2_linux_arm64.tar.gz", SHA256: "8deec5909f262c4776a4aa0d932d16f5d31fdb32e1fccb55f6427abe1ec28ce4"},
+		"windows/amd64": {Name: "shortscan_0.9.2_windows_amd64.tar.gz", SHA256: "67bc90d53c580a0b3d7c429ef786d1dc41f490470c63ceaa3fd277ac0653608e"},
+	}},
+	"sdlookup": {Repo: "kuh4ff/shikari-tools", Version: "0.0.0-20220310032837-8554bfa27284", Tag: "tools-v1", Assets: map[string]corePrebuiltAsset{
+		"darwin/arm64":  {Name: "sdlookup_0.0.0-20220310032837-8554bfa27284_darwin_arm64.tar.gz", SHA256: "742f7c429806b13299ceb0af82daeb28d322e260476c8686150724dae53d7d0d"},
+		"linux/amd64":   {Name: "sdlookup_0.0.0-20220310032837-8554bfa27284_linux_amd64.tar.gz", SHA256: "ec508d8c49c126d41ffa94cc8cee84b70f71e4acf09790748ce934ce055285b7"},
+		"linux/arm64":   {Name: "sdlookup_0.0.0-20220310032837-8554bfa27284_linux_arm64.tar.gz", SHA256: "a083628a43e7ffef3c73fce3b1dc4e30e4caa432e70287ab13d02e448e524304"},
+		"windows/amd64": {Name: "sdlookup_0.0.0-20220310032837-8554bfa27284_windows_amd64.tar.gz", SHA256: "3ae406328aa69dea01b5efb39a28e3c7ddd68cf3202c1632d2e6514f88d33dca"},
+	}},
+	"gotator": {Repo: "kuh4ff/shikari-tools", Version: "0.0.0-20220531210547-85554801a28a", Tag: "tools-v1", Assets: map[string]corePrebuiltAsset{
+		"darwin/arm64":  {Name: "gotator_0.0.0-20220531210547-85554801a28a_darwin_arm64.tar.gz", SHA256: "d2135e09beb504de5ebe09c6a40a8ae5163588a8b81b0a47ae71830c50511451"},
+		"linux/amd64":   {Name: "gotator_0.0.0-20220531210547-85554801a28a_linux_amd64.tar.gz", SHA256: "2c77f3954cbeaa07704d78c1db44a392a625cb7a4819b61fb501fe6b1bf5424b"},
+		"linux/arm64":   {Name: "gotator_0.0.0-20220531210547-85554801a28a_linux_arm64.tar.gz", SHA256: "7baa71186763a8b8d00b1513becdfb92b0251bcbcd45373b3283856a6216b7eb"},
+		"windows/amd64": {Name: "gotator_0.0.0-20220531210547-85554801a28a_windows_amd64.tar.gz", SHA256: "d55ad178014ef71cb17c62c16652eb5e413f42940e9074b094d4d609e57a4c16"},
+	}},
+	"hakrawler": {Repo: "kuh4ff/shikari-tools", Version: "0.0.0-20260805040537-52a16fe61bd1", Tag: "tools-v1", Assets: map[string]corePrebuiltAsset{
+		"darwin/arm64":  {Name: "hakrawler_0.0.0-20260805040537-52a16fe61bd1_darwin_arm64.tar.gz", SHA256: "de0e101254844b9fb0abe56ab9d69a9ac0bc1fa430cdcf98e458932aecf0e43b"},
+		"linux/amd64":   {Name: "hakrawler_0.0.0-20260805040537-52a16fe61bd1_linux_amd64.tar.gz", SHA256: "32e3f33dd94a1bcae1bb3fa308a5c86856f698090327f772479e3762862c49b3"},
+		"linux/arm64":   {Name: "hakrawler_0.0.0-20260805040537-52a16fe61bd1_linux_arm64.tar.gz", SHA256: "037e2aa2eb50b5c6cc851791f26acf0e0957622a35ec0dfeba820867c45a37e5"},
+		"windows/amd64": {Name: "hakrawler_0.0.0-20260805040537-52a16fe61bd1_windows_amd64.tar.gz", SHA256: "584b3e5e40ed5a7c9400f26be54c3b37d7d3499fea79598e58a3f2cedea14729"},
+	}},
+	"subzy": {Repo: "kuh4ff/shikari-tools", Version: "1.2.1", Tag: "tools-v1", Assets: map[string]corePrebuiltAsset{
+		"darwin/arm64":  {Name: "subzy_1.2.1_darwin_arm64.tar.gz", SHA256: "50a69bba0af82e42b3d0dc829526659964f7b96085b3e2938f4e4656ef0acd4d"},
+		"linux/amd64":   {Name: "subzy_1.2.1_linux_amd64.tar.gz", SHA256: "c9f3c0584e32b01319de7a4b19333342e82b0c6a3580358a66f03b4a15f13750"},
+		"linux/arm64":   {Name: "subzy_1.2.1_linux_arm64.tar.gz", SHA256: "1c1458ef18960f0d44e097bd79535611cf5bb21514e19b8e3cc739c8be9109ee"},
+		"windows/amd64": {Name: "subzy_1.2.1_windows_amd64.tar.gz", SHA256: "281679767cafe2a206d2e63c5db9101c1467898378ee7dd89f2c285112983b9b"},
 	}},
 }

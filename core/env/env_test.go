@@ -215,12 +215,25 @@ func TestProvisionerSkipReasons(t *testing.T) {
 		t.Errorf("destructive scope: err = %v, want a SkipError naming destructive tests", err)
 	}
 
-	// Rate over the 5/sec cap is refused.
+	// Rate over the 5/sec cap is refused for an external target.
 	fast := testScope()
+	fast.Target = "example.com"
+	fast.InScope = []string{"example.com"}
 	fast.RateLimitPerSec = 50
 	p = NewProvisioner(testDir(t, true), "nonexistent-vendor", fast, false, 0)
 	if _, err := p.Provision("H01"); err == nil || !strings.Contains(err.Error(), "5/sec") {
-		t.Errorf("fast scope: err = %v, want a SkipError naming the 5/sec cap", err)
+		t.Errorf("fast external scope: err = %v, want a SkipError naming the 5/sec cap", err)
+	}
+
+	// The same rate on a loopback twin/lab target is the
+	// operator's explicit lab rate: checkScope must not refuse
+	// it (Scope.Validate and the gate allow it; provisioning
+	// refusing would silently degrade a fast loopback hunt).
+	lab := testScope()
+	lab.RateLimitPerSec = 50
+	p = NewProvisioner(testDir(t, true), "nonexistent-vendor", lab, false, 0)
+	if sk := p.checkScope(); sk != nil {
+		t.Errorf("fast loopback scope: checkScope = %v, want nil", sk)
 	}
 
 	// Missing session.

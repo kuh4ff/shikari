@@ -25,6 +25,14 @@ func fullFlowExecTemplate() FlowExecRequest {
 			Keyword: "lab", Ports: "80,443", Service: "ssh",
 			UserList: "staged/users.txt", PassList: "staged/pass.txt",
 			HashFile: "staged/hash.txt", HashMode: "0",
+			// Mirror tools.fullFlowArgvInput exactly (the
+			// comment above): AppsFile was added there by
+			// the FLOW-ARGV lane (webanalyze -apps
+			// {apps_file}); without it the 3 webanalyze
+			// flows read missing-input here while the
+			// tools census built them — mirror drift, not
+			// a flow change.
+			AppsFile:   "staged/technologies.json",
 			ScopeHosts: []string{"example.test"}, HostCapRate: 5,
 			Targets: 10, UnitsPerTarget: 100,
 		},
@@ -55,6 +63,23 @@ func allApprovals() map[string]bool {
 // (14 flows), built 131->134, baki 11 lease-uncovered named;
 // auto-only built 73->76, flags-unverified 49->42, lease
 // 120->124. Lease koi jhootha nahi banaya.
+// Suitefix-B (25 Dec 2026), denominator proof, total 443 har
+// scenario me: (a) template mirror drift fixed above
+// (webanalyze x3 missing-input -> lease-uncovered wapas);
+// (b) FLOW-ARGV lane ke lab-verified flips graphql-cop f1/f2 +
+// unew f1 unverified->verified: verified-only flags 66->63,
+// built 134->135 (unew), lease 163->165 (graphql-cop x2);
+// auto-only me sirf f1+unew dikhte hain (f2 approve:payloads
+// gate par hai): flags -2, built +1, lease +1; (c) exploit-
+// choke (flowexec 3b): auto-gated exploit-class flows
+// swaks.f1 + zaproxy f1/f3/f5 ab approve-required hain
+// (payloads/auto kabhi unlock nahi karta) — auto-only
+// approve 131->135, unki purani categories flags x3
+// (zaproxy) + no-builder x1 (swaks); not-confirmed me
+// approve 131->135, lease 150->147, no-builder 29->28.
+// All-approve-confirmed scenarios (allowUnverified linux/wsl,
+// windows no-wsl) me koi delta nahi: choke wahan exact
+// exploit approval+confirmation se pass hota hai.
 func TestFlowExecClassifyCounts(t *testing.T) {
 	scenarios := []struct {
 		name  string
@@ -62,7 +87,7 @@ func TestFlowExecClassifyCounts(t *testing.T) {
 		built int
 		gaps  map[string]int
 	}{
-		{"auto-only linux", func(r *FlowExecRequest) {}, 76, map[string]int{"approve-required": 131, "flags-unverified": 42, "lease-uncovered": 124, "manual": 38, "missing-input": 3, "no-builder": 29}},
+		{"auto-only linux", func(r *FlowExecRequest) {}, 77, map[string]int{"approve-required": 135, "flags-unverified": 37, "lease-uncovered": 125, "manual": 38, "missing-input": 3, "no-builder": 28}},
 		{"all-approve confirmed linux allowUnverified", func(r *FlowExecRequest) {
 			r.Approvals = allApprovals()
 			r.ApproveConfirmed = true
@@ -71,11 +96,11 @@ func TestFlowExecClassifyCounts(t *testing.T) {
 		{"all-approve confirmed linux verified-only", func(r *FlowExecRequest) {
 			r.Approvals = allApprovals()
 			r.ApproveConfirmed = true
-		}, 134, map[string]int{"flags-unverified": 66, "lease-uncovered": 163, "manual": 38, "missing-input": 3, "no-builder": 38, "platform": 1}},
+		}, 135, map[string]int{"flags-unverified": 63, "lease-uncovered": 165, "manual": 38, "missing-input": 3, "no-builder": 38, "platform": 1}},
 		{"all-approve NOT confirmed linux allowUnverified", func(r *FlowExecRequest) {
 			r.Approvals = allApprovals()
 			r.AllowUnverified = true
-		}, 92, map[string]int{"approve-required": 131, "lease-uncovered": 150, "manual": 38, "missing-input": 3, "no-builder": 29}},
+		}, 92, map[string]int{"approve-required": 135, "lease-uncovered": 147, "manual": 38, "missing-input": 3, "no-builder": 28}},
 		{"all-approve confirmed windows no-wsl allowUnverified", func(r *FlowExecRequest) {
 			r.Approvals = allApprovals()
 			r.ApproveConfirmed = true
@@ -381,6 +406,9 @@ func TestFlowExecSafetyGates(t *testing.T) {
 // Asal exec proof: offline gitleaks flow through the choke
 // point on a staged temp dir (local only, no network).
 func TestFlowExecOfflineRealRun(t *testing.T) {
+	if _, ok := ResolveToolPath("gitleaks"); !ok {
+		t.Skip("gitleaks not installed — offline exec proof needs the real binary (named skip, nothing faked)")
+	}
 	dir := t.TempDir()
 	req := fullFlowExecTemplate()
 	req.FlowID = "gitleaks.dir-scan"

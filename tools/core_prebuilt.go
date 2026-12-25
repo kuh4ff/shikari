@@ -14,7 +14,8 @@ import (
 // generalized 24 Dec 2026 to every go tool with a pinned upstream
 // linux/amd64 release asset: 53 distinct tools = core 6 + 47;
 // gohost lane 25 Dec 2026 added 10 SHIKARI-hosted pins
-// (kuh4ff/shikari-tools tools-v1) = 63 distinct).
+// (kuh4ff/shikari-tools tools-v1) = 63 distinct; gohost13 lane
+// added 7 more (4 permissive + 3 GPL source-offer) = 70 distinct).
 //
 // Fresh-user failure this fixes: catalog method "go" tools needed
 // a Go toolchain, which a fresh Linux/macOS/Windows user normally
@@ -157,10 +158,12 @@ func installPrebuiltTool(ctx context.Context, entry *Tool) (*InstallResult, erro
 	if err == nil {
 		return res, nil
 	}
-	if _, goErr := findGo(); goErr != nil {
-		// No Go: the prebuilt error is the honest, actionable
-		// one. Never mask it behind "install Go".
-		return nil, fmt.Errorf("%w (no Go toolchain present, so the `go install %s` fallback is unavailable; fix the prebuilt download above and retry — a pinned prebuilt tool never requires installing Go on a pinned platform)", err, entry.Package)
+	if _, goErr := findGo(); goErr != nil && goBootstrapState() != "consented" {
+		// No Go and no bootstrap consent: the prebuilt error
+		// plus the exact consent re-run is the honest,
+		// actionable one. Never mask it behind "install Go",
+		// and never fetch a toolchain unasked.
+		return nil, fmt.Errorf("%w (no Go toolchain present, so the `go install %s` fallback needs consent for the per-user Go bootstrap: re-run `shikari tools install %s --yes` or set SHIKARI_GO_BOOTSTRAP=1; or fix the prebuilt download above and retry — a pinned prebuilt tool never requires Go on a pinned platform)", err, entry.Package, entry.Name)
 	}
 	res, goErr := installGo(ctx, entry)
 	if goErr != nil {

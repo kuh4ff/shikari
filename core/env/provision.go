@@ -187,7 +187,11 @@ func (p *Provisioner) Provision(key string) (*ProvisionResult, error) {
 
 // checkScope enforces the scope guard before any provisioning:
 // a scope must be loaded, destructive tests must be OFF, and the
-// rate must not exceed the 5/sec cap.
+// rate must not exceed the target's cap (5/sec external; an
+// explicitly configured higher rate is allowed only for a
+// loopback twin/lab target — same rule as Scope.Validate and
+// the per-host gate, or a fast loopback hunt would provision
+// nothing and silently degrade every env-fatal module).
 func (p *Provisioner) checkScope() *SkipError {
 	if p.Scope == nil {
 		return &SkipError{Reason: "no scope loaded — run `shikari init` / `shikari auto` first (config/scope.yaml)"}
@@ -198,8 +202,8 @@ func (p *Provisioner) checkScope() *SkipError {
 	if p.Scope.DestructiveTests {
 		return &SkipError{Reason: "destructive_tests=true in scope — refusing to provision anything"}
 	}
-	if p.Scope.RateLimitPerSec > 5 {
-		return &SkipError{Reason: fmt.Sprintf("rate limit %d/sec exceeds the 5/sec cap — lower rate_limit in scope.yaml", p.Scope.RateLimitPerSec)}
+	if maxRate := core.MaxRatePerSecForHost(p.Scope.Target); p.Scope.RateLimitPerSec > maxRate {
+		return &SkipError{Reason: fmt.Sprintf("rate limit %d/sec exceeds the %d/sec cap — lower rate_limit in scope.yaml", p.Scope.RateLimitPerSec, maxRate)}
 	}
 	return nil
 }

@@ -94,6 +94,10 @@ var implicitEgressTools = map[string]string{
 	// audited clean and would have queried cloud endpoints.
 	"cloud-enum":  "cloud storage endpoints",
 	"paramspider": "web-archive APIs (wayback/commoncrawl)",
+	// Pipeline lane: secretz -t <org> fetches Travis CI API
+	// even for a loopback org string (lab audit 25 Dec 2026
+	// caught the egress attempt); credential-channel manual.
+	"secretz": "Travis CI API (credential-channel manual only)",
 	"subjack":     "DNS resolver (CNAME lookups)",
 	"gowitness":   "headless Chrome download (argv pins no --chrome-path)",
 }

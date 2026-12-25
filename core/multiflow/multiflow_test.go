@@ -144,10 +144,16 @@ func TestMaxJobsFailedAndIterationCap(t *testing.T) {
 		t.Fatalf("summary = %v, want 3 ran 1 deferred (max-jobs)", s)
 	}
 	// Runner error is a failed terminal record, not silence.
+	// A failed port-producer also mints run.degraded, which
+	// triggers exactly one verify-recheck retry (derived
+	// pipeline); the retry failing must not mint another.
 	w2 := New(NmapVariants(), Options{})
 	w2.Seed(Signal{Kind: "port.open", Target: "h1", Fingerprint: "x"})
 	recs := w2.Run(func(Job) Result { return Result{Err: errors.New("boom")} })
-	if len(recs) != 1 || recs[0].State != StateFailed {
+	if len(recs) != 2 || recs[0].State != StateFailed ||
+		recs[1].Job.FlowID != "nmap.verify-recheck" ||
+		recs[1].Job.TriggerKind != "run.degraded" ||
+		recs[1].State != StateFailed || recs[1].Job.ParentJobID == "" {
 		t.Fatalf("recs = %+v", recs)
 	}
 	// A producer that churns fingerprints forever hits the cap

@@ -85,9 +85,18 @@ func TestMultiflowSignalProducers(t *testing.T) {
 	if len(none) != 0 {
 		t.Fatalf("empty facts produced signals: %+v", none)
 	}
-	if len(multiflowProducerMissing) == 0 ||
-		!strings.HasPrefix(multiflowProducerMissing[0], "signal-producer-missing:") {
-		t.Fatalf("producer-missing must be named: %v", multiflowProducerMissing)
+	// Head entries may be signal-producer-conditional (lane3);
+	// the contract is that missing producers are named somewhere
+	// in the list, not that they sort first.
+	namedMissing, namedConditional := false, false
+	combined := append(append(append([]string{}, multiflowProducerMissing...),
+		multiflowReconProducerMissing...), multiflowScanProducerMissing...)
+	for _, entry := range combined {
+		namedMissing = namedMissing || strings.HasPrefix(entry, "signal-producer-missing:")
+		namedConditional = namedConditional || strings.HasPrefix(entry, "signal-producer-conditional:")
+	}
+	if !namedMissing || !namedConditional {
+		t.Fatalf("producer-missing/conditional must be named: %v", multiflowProducerMissing)
 	}
 }
 
@@ -127,7 +136,7 @@ func TestMultiflowObserveLedgerAndDedup(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := &core.Scope{Target: "example.test", InScope: []string{"*.example.test"}, RateLimitPerSec: 5}
-	maybeMultiflow(runDir, "hunt-start", s, multiflowFixtureInv(), nil, 1, true)
+	maybeMultiflow(runDir, "hunt-start", s, multiflowFixtureInv(), nil, 1, true, nil)
 	recs := readMultiflowLedger(t, runDir)
 	byFlow := map[string][]multiflowJobRecord{}
 	for _, r := range recs {
@@ -155,7 +164,7 @@ func TestMultiflowObserveLedgerAndDedup(t *testing.T) {
 	// observe at checkpoint 2 after the top-up -- that is
 	// the lane4 allowance design, so the invariant is
 	// no flow+fingerprint observed twice, not observed=0.
-	maybeMultiflow(runDir, "post-modules", s, multiflowFixtureInv(), nil, 1, true)
+	maybeMultiflow(runDir, "post-modules", s, multiflowFixtureInv(), nil, 1, true, nil)
 	recs2 := readMultiflowLedger(t, runDir)
 	deduped := 0
 	observedOnce := map[string]bool{}
@@ -185,7 +194,7 @@ func TestMultiflowOffNoOp(t *testing.T) {
 	t.Setenv("SHIKARI_MULTIFLOW", "off")
 	runDir := t.TempDir()
 	s := &core.Scope{Target: "example.test"}
-	maybeMultiflow(runDir, "hunt-start", s, multiflowFixtureInv(), nil, 0, false)
+	maybeMultiflow(runDir, "hunt-start", s, multiflowFixtureInv(), nil, 0, false, nil)
 	if _, err := os.Stat(filepath.Join(runDir, "multiflow-jobs.jsonl")); !os.IsNotExist(err) {
 		t.Fatalf("off mode wrote a ledger (err=%v)", err)
 	}
@@ -222,7 +231,7 @@ func TestMultiflowOnPilotChainFakeBinaries(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := &core.Scope{Target: "example.test", RateLimitPerSec: 5}
-	maybeMultiflow(runDir, "hunt-start", s, multiflowFixtureInv(), nil, 0, false)
+	maybeMultiflow(runDir, "hunt-start", s, multiflowFixtureInv(), nil, 0, false, nil)
 	recs := readMultiflowLedger(t, runDir)
 	byFlow := map[string][]multiflowJobRecord{}
 	for _, r := range recs {

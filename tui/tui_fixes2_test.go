@@ -290,7 +290,10 @@ func TestBuildToolRows(t *testing.T) {
 		{Name: "nuclei", Category: "scan", Binary: "nuclei", Method: "go", Platforms: []string{"linux/amd64"}},
 		{Name: "gobuster", Category: "scan", Binary: "gobuster", Method: "go", Platforms: []string{"windows/amd64", "linux/amd64"}},
 	}}
-	rows := buildCatalogToolRows(cat, func(binary string) bool { return binary == "shodan" })
+	// Explicit platform: nuclei is linux/amd64-only in this fixture, so
+	// on windows/amd64 it must read linux-only on ANY test host (the
+	// host-GOOS form made this expectation fail on Linux).
+	rows := buildCatalogToolRowsForOS(cat, func(binary string) bool { return binary == "shodan" }, "windows", "amd64")
 	if len(rows) != 3 {
 		t.Fatalf("want 3 rows, got %d", len(rows))
 	}
@@ -302,6 +305,13 @@ func TestBuildToolRows(t *testing.T) {
 	}
 	if rows[2].Installed || !rows[2].Installable || rows[2].Note != "missing" {
 		t.Fatalf("gobuster row = %+v, want missing+installable", rows[2])
+	}
+	// Same catalog on linux/amd64: nuclei is runnable there, so it
+	// must flip to missing+installable — linux-only is a platform
+	// verdict, not a property of the tool.
+	linuxRows := buildCatalogToolRowsForOS(cat, func(binary string) bool { return binary == "shodan" }, "linux", "amd64")
+	if linuxRows[1].Installed || !linuxRows[1].Installable || linuxRows[1].Note != "missing" {
+		t.Fatalf("nuclei row on linux = %+v, want missing+installable", linuxRows[1])
 	}
 }
 

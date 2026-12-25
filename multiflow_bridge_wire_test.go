@@ -84,7 +84,7 @@ func TestMultiflowBridgeManualTaskCardsObserve(t *testing.T) {
 
 func TestMultiflowBridgeDispatchNamedGaps(t *testing.T) {
 	scope := &core.Scope{Target: "example.com", InScope: []string{"example.com"}}
-	runner := multiflowJobRunner(t.TempDir(), scope, nil)
+	runner := multiflowJobRunner(t.TempDir(), scope, nil, nil)
 	// No-builder bridge flow: named gap, never ran.
 	res := runner(multiflow.Job{FlowID: "bandit.f1-exposed-source-flow",
 		Tool: "bandit", Target: "example.com"})

@@ -34,7 +34,7 @@ func gapfixWriteScope(t *testing.T, dir, target string) {
 	if err := os.MkdirAll(filepath.Join(dir, "config"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	yaml := "target: " + target + "\nin_scope:\n  - " + target + "\nrate_limit: 5\ndestructive_tests: false\nallowed:\n  - GET\n  - HEAD\n"
+	yaml := "target: " + target + "\nin_scope:\n  - " + target + "\nrate_limit: 100\ndestructive_tests: false\nallowed:\n  - GET\n  - HEAD\n"
 	if err := os.WriteFile(filepath.Join(dir, "config", "scope.yaml"), []byte(yaml), 0o644); err != nil {
 		t.Fatal(err)
 	}

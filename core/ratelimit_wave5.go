@@ -16,12 +16,58 @@ import (
 	"errors"
 	"fmt"
 	"math/rand"
+	"net"
 	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 )
+
+// Rate caps. The 5/sec hard cap protects an external program
+// (and the operator's IP) — it applies to every non-loopback
+// host even if scope Validate was skipped. A loopback host is
+// the operator's own machine (twin/lab): the scope's explicit
+// rate is honoured up to a sanity cap instead of being silently
+// clamped to 5. The clamp made every loopback fixture that set
+// RateLimitPerSec: 100 (171 tests, incl. modules/pack's
+// aggressive-cap proof: ~2580 probes) run at 5/sec and blow the
+// 600s package timeout (suite16212), and a twin lab hunt crawl
+// the same way. Default scope rate stays 5 everywhere; only an
+// explicitly configured loopback rate goes faster, and the 429
+// breaker below still pauses a loopback lane that pushes back.
+const (
+	MaxExternalRatePerSec = 5
+	MaxLoopbackRatePerSec = 1000
+)
+
+// IsLoopbackHost reports whether host is localhost or a
+// loopback IP (127.0.0.0/8, ::1). A hostname that merely
+// resolves to loopback is NOT loopback here: the gate keys on
+// the literal host, so DNS can never widen the allowance.
+func IsLoopbackHost(host string) bool {
+	h := strings.TrimSuffix(strings.ToLower(strings.TrimSpace(host)), ".")
+	if h == "localhost" {
+		return true
+	}
+	ip := net.ParseIP(h)
+	return ip != nil && ip.IsLoopback()
+}
+
+// MaxRatePerSecForHost is the hard cap for one host.
+func MaxRatePerSecForHost(host string) int {
+	if IsLoopbackHost(host) {
+		return MaxLoopbackRatePerSec
+	}
+	return MaxExternalRatePerSec
+}
+
+func clampGateRate(host string, rate int) int {
+	if cap := MaxRatePerSecForHost(host); rate > cap {
+		return cap
+	}
+	return rate
+}
 
 var ErrCircuitOpen = errors.New("rate-limit circuit open for host (repeated 429): lane paused, no request sent")
 
@@ -58,9 +104,7 @@ func gateFor(host string, rate int) *hostGateState {
 	// Host keys are case/dot-insensitive: EXAMPLE.com and
 	// example.com are ONE lane, never two 5/sec budgets.
 	host = strings.TrimSuffix(strings.ToLower(strings.TrimSpace(host)), ".")
-	if rate > 5 {
-		rate = 5 // hard cap even if scope Validate was skipped
-	}
+	rate = clampGateRate(host, rate) // hard cap even if scope Validate was skipped
 	hostGatesMu.Lock()
 	g, ok := hostGates[host]
 	if !ok {
@@ -71,10 +115,16 @@ func gateFor(host string, rate int) *hostGateState {
 	if rate > 0 {
 		// ratePerSec is read under g.mu everywhere else;
 		// write it under the same lock (was a data race).
+		// The most recent explicit scope rate wins. The old
+		// strictest-wins rule never raised the rate again, so
+		// one earlier scope (or test) at a low rate permanently
+		// capped every later hunt of the same host in the
+		// process — the same stale-cap bug the exact subprocess
+		// lease already had to fix. Safety is unchanged where
+		// it matters: one shared bucket per host, and every
+		// non-loopback request still hard-capped at 5/sec.
 		g.mu.Lock()
-		if g.ratePerSec <= 0 || rate < g.ratePerSec {
-			g.ratePerSec = rate // strictest scope wins
-		}
+		g.ratePerSec = rate
 		g.mu.Unlock()
 	}
 	return g

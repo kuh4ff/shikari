@@ -2,8 +2,10 @@ package twin
 
 import (
 	"net"
+	"net/netip"
 	"net/url"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"shikari/core"
@@ -135,6 +137,7 @@ func TestTwinBugclassesSeeded(t *testing.T) {
 			t.Errorf("want >=1 candidate from %s, got none (skips: %v)", m, skips)
 		}
 	}
+	envDNS := 0
 	for m, list := range byModule {
 		found := false
 		for _, want := range expectedSeeded {
@@ -143,9 +146,36 @@ func TestTwinBugclassesSeeded(t *testing.T) {
 				break
 			}
 		}
-		if !found {
-			t.Errorf("unexpected module %s fired (%d candidate(s)): %v", m, len(list), list)
+		if found {
+			continue
 		}
+		// bc_dns-rebinding is NOT a twin seed: the twin scope
+		// names admin.127.0.0.1 / internal.127.0.0.1 as
+		// virtual-host seeds, and on a normal resolver those
+		// names NXDOMAIN. Some sandboxes synthesize an answer
+		// for every name in 198.18.0.0/15 (benchmarking range;
+		// proven 25 Dec 2026: admin.127.0.0.1 -> 198.18.126.37
+		// via the cell gateway), which BC11 correctly flags
+		// as non-routable. That is an environment artifact,
+		// not a seeded module and not a detector bug — but it
+		// is only excused when EVERY candidate is exactly one
+		// of the twin vhost names resolving to a synthesized
+		// benchmarking/loopback address. Anything else still
+		// fails as unexpected. Denominator stays 41 seeded;
+		// the log line below names the environment extra.
+		if m == "bc_dns-rebinding" {
+			excused := true
+			for _, cd := range got {
+				if cd.Module == m && !envSynthesizedDNS(cd) {
+					excused = false
+				}
+			}
+			if excused {
+				envDNS = len(list)
+				continue
+			}
+		}
+		t.Errorf("unexpected module %s fired (%d candidate(s)): %v", m, len(list), list)
 	}
 	// Clean routes: no candidate may point at them.
 	for _, cd := range got {
@@ -166,6 +196,37 @@ func TestTwinBugclassesSeeded(t *testing.T) {
 		}
 	}
 	// The proof number: how many seeded modules fired.
-	t.Logf("twin bugclasses: %d candidates across %d modules (expected %d seeded)",
-		len(got), len(byModule), len(expectedSeeded))
+	t.Logf("twin bugclasses: %d candidates across %d modules (expected %d seeded, +%d environment-synthesized bc_dns-rebinding)",
+		len(got), len(byModule), len(expectedSeeded), envDNS)
+}
+
+// envSynthesizedDNS reports whether a bc_dns-rebinding
+// candidate is exactly the sandbox-synthesis shape: host is
+// one of the twin's seeded virtual-host names and every
+// private address in its proof is in 198.18.0.0/15
+// (benchmarking, the synthesis range) or loopback.
+func envSynthesizedDNS(cd core.Candidate) bool {
+	u, err := url.Parse(cd.URL)
+	if err != nil {
+		return false
+	}
+	if u.Hostname() != "admin.127.0.0.1" && u.Hostname() != "internal.127.0.0.1" {
+		return false
+	}
+	i := strings.Index(cd.Proof, "private: ")
+	if i < 0 {
+		return false
+	}
+	rest := cd.Proof[i+len("private: "):]
+	if j := strings.Index(rest, ";"); j >= 0 {
+		rest = rest[:j]
+	}
+	bench := netip.MustParsePrefix("198.18.0.0/15")
+	for _, part := range strings.Split(rest, ",") {
+		addr, err := netip.ParseAddr(strings.TrimSpace(part))
+		if err != nil || (!bench.Contains(addr.Unmap()) && !addr.IsLoopback()) {
+			return false
+		}
+	}
+	return true
 }

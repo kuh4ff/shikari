@@ -25,6 +25,7 @@ package main
 
 import (
 	"net/url"
+	"os"
 	"sort"
 	"strconv"
 	"strings"
@@ -38,13 +39,48 @@ import (
 // faked: the variant stays in the table and fires the day a
 // producer lands.
 var multiflowReconProducerMissing = []string{
-	// subfinder.f4-source-targeted needs a per-source
-	// quota/health fact; no source-health data reaches the
-	// store, so attrs sources is never minted here.
-	"signal-producer-missing:source-quota (subfinder.f4-source-targeted)",
-	// dnsx.f5-brute wordlist choice is a user/runner input,
-	// not a hunt fact; argv refuses without it by name.
-	"signal-producer-missing:wordlist-choice (dnsx.f5-brute)",
+	// Chain lane 2: subfinder.f4 sources now producer hai --
+	// user-configured SHIKARI_SUBFINDER_SOURCES csv (validated
+	// tokens) stamps scope.root sources; quota/health fact
+	// ab bhi nahi hai, isliye bina env ke named rehta hai.
+	"signal-producer-missing:source-quota (subfinder.f4-source-targeted; set SHIKARI_SUBFINDER_SOURCES=<csv> to stamp sources)",
+	// Chain lane 2: dnsx.f5 wordlist execution par provision
+	// cache / SHIKARI_DNS_WORDLIST se stamp hota hai
+	// (multiflow_provision_lane.go); bina provision ke named
+	// provision-missing argv-gap, guess kabhi nahi.
+	"signal-producer-missing:wordlist-choice (dnsx.f5-brute; provision cache ya SHIKARI_DNS_WORDLIST)",
+}
+
+// multiflowSubfinderSources validates the user-configured
+// source csv: bare tokens only, deduped, sorted, capped.
+// Invalid entries drop out; an all-invalid value stamps
+// nothing (named producer-missing stands).
+func multiflowSubfinderSources(raw string) string {
+	seen := map[string]bool{}
+	var out []string
+	for _, tok := range strings.Split(raw, ",") {
+		tok = strings.ToLower(strings.TrimSpace(tok))
+		if tok == "" || len(tok) > 40 || seen[tok] {
+			continue
+		}
+		ok := true
+		for _, r := range tok {
+			if !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '-' || r == '_') {
+				ok = false
+				break
+			}
+		}
+		if !ok {
+			continue
+		}
+		seen[tok] = true
+		out = append(out, tok)
+		if len(out) >= 20 {
+			break
+		}
+	}
+	sort.Strings(out)
+	return strings.Join(out, ",")
 }
 
 // multiflowReconSignals derives recon payload signals from
@@ -120,6 +156,18 @@ func multiflowReconSignals(f multiflowFacts) []multiflow.Signal {
 			Fingerprint: multiflow.Fingerprint(root, "candidate-root"),
 			Attrs:       map[string]string{"scope": "root"},
 		})
+		// subfinder.f4-source-targeted: user-configured source
+		// set (quota tight / one source down is the user's
+		// call, stamped only when they configured it).
+		if srcs := multiflowSubfinderSources(os.Getenv("SHIKARI_SUBFINDER_SOURCES")); srcs != "" {
+			sigs = append(sigs, multiflow.Signal{
+				Kind: "scope.root", Target: root,
+				Fingerprint: multiflow.Fingerprint(root, "sources", srcs),
+				Attrs: map[string]string{
+					"scope": "root", "roots": root, "sources": srcs,
+				},
+			})
+		}
 		// Sub-zones suspected: an observed host two or more
 		// labels under the root (a.b.root).
 		for _, name := range order {

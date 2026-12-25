@@ -18,7 +18,7 @@ import (
 
 // Generalized prebuilt pins (24 Dec 2026): 47 more go-method
 // tools pinned linux/amd64 on top of the core six, plus 10
-// gohost pins (25 Dec 2026) = 63 distinct.
+// gohost pins (25 Dec 2026) = 63, gohost13 +7 = 70 distinct.
 // Every pin must resolve to a catalog go entry (the go fallback
 // source), carry an exact-tag download URL and a 64-hex SHA-256.
 func TestPrebuiltPinsGeneralizedComplete(t *testing.T) {
@@ -26,11 +26,11 @@ func TestPrebuiltPinsGeneralizedComplete(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(corePrebuiltPins) != 63 {
-		t.Fatalf("pinned prebuilt set = %d tools, want 63 distinct (core 6 + 47 + 10 gohost)", len(corePrebuiltPins))
+	if len(corePrebuiltPins) != 70 {
+		t.Fatalf("pinned prebuilt set = %d tools, want 70 distinct (core 6 + 47 + 17 gohost)", len(corePrebuiltPins))
 	}
-	if got := len(PrebuiltNames()); got != 63 {
-		t.Fatalf("PrebuiltNames = %d, want 63", got)
+	if got := len(PrebuiltNames()); got != 70 {
+		t.Fatalf("PrebuiltNames = %d, want 70", got)
 	}
 	core := map[string]bool{}
 	for _, n := range CorePrebuiltNames() {
@@ -44,6 +44,10 @@ func TestPrebuiltPinsGeneralizedComplete(t *testing.T) {
 		"cdnstrip": 4, "gf": 4, "hakrevdns": 4, "jsubfinder": 4,
 		"kxss": 4, "page-fetch": 2, "secretz": 4, "sourcemapper": 4,
 		"github-subdomains": 4, "gitlab-subdomains": 4,
+		// gohost13 (25 Dec 2026): 4 permissive + 3 GPL
+		// source-offer, 4 platforms each.
+		"SubOver": 4, "s3enum": 4, "shortscan": 4, "sdlookup": 4,
+		"gotator": 4, "hakrawler": 4, "subzy": 4,
 	}
 	nonCore, gohostSeen := 0, 0
 	for _, name := range PrebuiltNames() {
@@ -96,8 +100,8 @@ func TestPrebuiltPinsGeneralizedComplete(t *testing.T) {
 	if nonCore != 47 {
 		t.Fatalf("generalized (non-core, non-gohost) pins = %d distinct, want 47", nonCore)
 	}
-	if gohostSeen != 10 {
-		t.Fatalf("gohost pins = %d distinct, want 10", gohostSeen)
+	if gohostSeen != 17 {
+		t.Fatalf("gohost pins = %d distinct, want 17", gohostSeen)
 	}
 }
 

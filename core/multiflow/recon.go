@@ -72,7 +72,7 @@ func ReconVariants() []Variant {
 			Produces:     []string{"host.candidate"},
 			MaxJobs:      3, Cost: 2, Priority: 35,
 			ArgvShape:   "subfinder -d <root> -sources <csv> -silent -json -rl <rate>",
-			TriggerNote: "quota tight / one source down; needs attrs sources (producer-missing:source-quota, see signals file)",
+			TriggerNote: "quota tight / one source down; attrs sources from user-configured SHIKARI_SUBFINDER_SOURCES csv, never invented",
 		},
 		{
 			FlowID: "subfinder.f5-multi-root-estate", Tool: "subfinder",
@@ -131,7 +131,7 @@ func ReconVariants() []Variant {
 			Produces:     []string{"host.candidate"},
 			MaxJobs:      2, Cost: 20, Priority: 20,
 			ArgvShape:   "dnsx -d <root> -w <wordlist> -silent -json -a -aaaa -rl <rate>",
-			TriggerNote: "approve-gated brute; argv refuses without attrs wordlist, wildcard-filter-proven is the runner control",
+			TriggerNote: "approve-gated brute; wordlist stamps at execution from provision cache / SHIKARI_DNS_WORDLIST, argv refuses without it",
 		},
 		// ---- httpx (5) ----
 		{

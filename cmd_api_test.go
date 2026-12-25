@@ -130,7 +130,7 @@ func TestCmdAPIDryRunSendsNothing(t *testing.T) {
 	// against the closed port.
 	dir := t.TempDir()
 	t.Chdir(dir)
-	scope := "target: 127.0.0.1\nin_scope:\n  - 127.0.0.1\nrate_limit: 5\n"
+	scope := "target: 127.0.0.1\nin_scope:\n  - 127.0.0.1\nrate_limit: 100\n"
 	if err := os.MkdirAll(filepath.Join(dir, "config"), 0o755); err != nil {
 		t.Fatalf("mkdir config: %v", err)
 	}

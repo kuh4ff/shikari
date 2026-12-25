@@ -181,6 +181,25 @@ func TestKeysVerboseLineShowsStorePath(t *testing.T) {
 	}
 }
 
+// displayStorePath: CWD-relative under cwd, home-relative under
+// home, untouched elsewhere — the sidebar path must not embed the
+// machine checkout path (golden frame differed per machine).
+func TestDisplayStorePath(t *testing.T) {
+	cwd := filepath.Join(string(filepath.Separator), "work", "shikari", "tui")
+	home := filepath.Join(string(filepath.Separator), "home", "hunter")
+	cases := []struct{ p, want string }{
+		{filepath.Join("config", "keys.yaml"), "./config/keys.yaml"},
+		{filepath.Join(cwd, "config", "keys.yaml"), "./config/keys.yaml"},
+		{filepath.Join(home, ".shikari", "config", "keys.yaml"), "~/.shikari/config/keys.yaml"},
+		{filepath.Join(string(filepath.Separator), "etc", "shikari", "keys.yaml"), "/etc/shikari/keys.yaml"},
+	}
+	for _, tc := range cases {
+		if got := displayStorePath(tc.p, cwd, home); got != tc.want {
+			t.Fatalf("displayStorePath(%q) = %q, want %q", tc.p, got, tc.want)
+		}
+	}
+}
+
 // The WAF detail dialog gains a plain-language lead line when
 // 4xx exist but no bypass attempt has run.
 func TestWAFDetailLead(t *testing.T) {

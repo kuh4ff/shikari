@@ -24,6 +24,7 @@ package tui
 
 import (
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 )
@@ -232,14 +233,40 @@ func KeysVerboseLine(rows []KeyRow, storePath string) string {
 // sidebar: the summary plus the store path the TUI actually
 // loaded (run dir's config/keys.yaml when it exists, else the
 // CLI's ./config/keys.yaml — see keysStorePath). The path is
-// absolutised: keysStorePath can return a CWD-relative path
-// ("config/keys.yaml"), which does not say WHICH config dir.
+// shown CWD-relative ("./config/keys.yaml") or home-relative
+// ("~/...") when it sits under either: the old absolutised form
+// embedded the machine's checkout path, which wrapped unreadably
+// in the 28-col inspector AND made the live-discover golden frame
+// differ on every machine (D:\\tools\\... on Windows vs
+// /home/... on Linux) for identical product behaviour.
 func (m *LiveModel) keysVerboseLine() string {
-	p := m.keysStorePath()
-	if abs, err := filepath.Abs(p); err == nil {
-		p = abs
+	cwd, _ := os.Getwd()
+	home, _ := os.UserHomeDir()
+	return KeysVerboseLine(m.keysRows(), displayStorePath(m.keysStorePath(), cwd, home))
+}
+
+// displayStorePath renders a store path for the sidebar:
+// "./rel" under cwd, "~/rel" under home, otherwise the path as
+// given (already absolute, or relative with no anchor). Pure:
+// cwd/home are parameters so the verdict is host-independent.
+func displayStorePath(p, cwd, home string) string {
+	if p == "" {
+		return p
 	}
-	return KeysVerboseLine(m.keysRows(), p)
+	abs := p
+	if !filepath.IsAbs(abs) && cwd != "" {
+		abs = filepath.Join(cwd, p)
+	}
+	for _, anchor := range []struct{ dir, prefix string }{{cwd, "."}, {home, "~"}} {
+		if anchor.dir == "" {
+			continue
+		}
+		if rel, err := filepath.Rel(anchor.dir, abs); err == nil &&
+			rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+			return anchor.prefix + "/" + filepath.ToSlash(rel)
+		}
+	}
+	return filepath.ToSlash(p)
 }
 
 // aiPlainLine is the one-line "what this changes" for an AI OFF

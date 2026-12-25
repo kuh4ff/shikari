@@ -483,8 +483,12 @@ func TestRunJSubfinderLiveLocalhost(t *testing.T) {
 }
 
 func TestRunGitleaksLiveLocalhost(t *testing.T) {
-	if _, _, ok := tools.Resolve("gitleaks"); !ok {
+	path, _, ok := tools.Resolve("gitleaks")
+	if !ok {
 		t.Skip("gitleaks not installed")
+	}
+	if why := tools.CapabilityError("gitleaks", path); why != "" {
+		t.Skip("gitleaks binary incapable (named env skip lane-suitefix-C): " + why)
 	}
 	srv, _, ghToken := jsSecretsTestServer(t)
 	defer srv.Close()

@@ -16,6 +16,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 )
 
 const installPathUsage = `Usage: shikari install-path [--write-ps1 [path]]
@@ -33,8 +34,30 @@ Nothing is changed by this command unless --write-ps1 is given.
 // binary's own location: wherever the user put shikari.exe is
 // what goes on PATH. (This used to hardcode one machine's
 // D:\tools layout for every user — wave-2 Worker S.)
+//
+// It must parse a WINDOWS path on any host OS: filepath.Dir on
+// Linux/macOS treats '\' as a regular filename character, so
+// Dir(`D:\tools\shikari\dist\shikari.exe`) returned "." there —
+// the generated install-path script then pointed at "." instead
+// of the folder holding the binary (suite16212
+// TestWave2OInstallPathDirIsDist). Both separators are accepted
+// so a POSIX exe path still yields its dir unchanged.
 func windowsInstallDirFor(exe string) string {
-	return filepath.Dir(exe)
+	trimmed := strings.TrimRight(exe, `\/`)
+	i := strings.LastIndexAny(trimmed, `\/`)
+	if i < 0 {
+		return "."
+	}
+	if i == 0 {
+		return trimmed[:1]
+	}
+	dir := trimmed[:i]
+	if len(dir) == 2 && dir[1] == ':' {
+		// Drive root: D:\shikari.exe lives in D:\, not D:
+		// (which means "current dir on drive D" on Windows).
+		return dir + `\`
+	}
+	return dir
 }
 
 // windowsPathScript returns the PowerShell script that adds the

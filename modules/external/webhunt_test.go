@@ -497,9 +497,15 @@ func TestB5LooksJoomla(t *testing.T) {
 
 func TestB5JoomscanFakeBinary(t *testing.T) {
 	b5SkipLinuxFake(t)
-	capture := b5FakeToolsDir(t, "[+] Joomla version: 4.2.0\n[+] Vulnerable component found: com_example\n", "joomscan")
+	// Lane suitefix-C: canned output in the real shape —
+	// "[+]" is a section header, "[++]" is the finding line
+	// (batch03 parser); the old canned "[+]" findings minted 0.
+	capture := b5FakeToolsDir(t, "[+] Detecting Joomla Version\n[++] Joomla version: 4.2.0\n[++] Vulnerable component found: com_example\n", "joomscan")
 	outDir := t.TempDir()
-	inv := b5Inv("https://example.com/administrator/")
+	// Lane suitefix-C: bare /administrator/ is deliberately NOT
+	// a Joomla signal (batch03); fingerprint with the
+	// Joomla-specific administrator entry point.
+	inv := b5Inv("https://example.com/administrator/index.php")
 	cands, st, skips := RunJoomscan(nil, inv, testScope(), true, outDir, nil)
 	if len(skips) != 0 {
 		t.Fatalf("joomscan fake run skips = %v", skips)
@@ -535,7 +541,7 @@ func TestB5JoomscanLiveLocalhost(t *testing.T) {
 		_, _ = w.Write([]byte("<html><body>joomla test</body></html>"))
 	}))
 	inv := discovery.Inventory{Target: scope.Target, Endpoints: []discovery.Endpoint{
-		{Method: "GET", Path: "/administrator/", URL: base + "/administrator/", Kind: "api"},
+		{Method: "GET", Path: "/administrator/index.php", URL: base + "/administrator/index.php", Kind: "api"},
 	}}
 	_, st, _ := RunJoomscan(nil, inv, scope, true, t.TempDir(), nil)
 	if st.Skipped && strings.Contains(st.Reason, "failed") {

@@ -23,8 +23,8 @@ func TestCorePrebuiltPinsComplete(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(corePrebuiltPins) != 63 {
-		t.Fatalf("pinned prebuilt set = %d tools, want 63 distinct (core 6 + 47 generalized + 10 gohost)", len(corePrebuiltPins))
+	if len(corePrebuiltPins) != 70 {
+		t.Fatalf("pinned prebuilt set = %d tools, want 70 distinct (core 6 + 47 generalized + 17 gohost)", len(corePrebuiltPins))
 	}
 	platforms := []string{"linux/amd64", "linux/arm64", "darwin/arm64", "windows/amd64"}
 	for _, name := range CorePrebuiltNames() {

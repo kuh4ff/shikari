@@ -16,8 +16,12 @@ import (
 // stdout is empty by design), and a leaks-found scan journals
 // done with parsed>=1 and raw exit 1 (was failed).
 func TestBugsLaneCGitleaksJournalTruth(t *testing.T) {
-	if _, _, ok := tools.Resolve("gitleaks"); !ok {
+	path, _, ok := tools.Resolve("gitleaks")
+	if !ok {
 		t.Skip("gitleaks not installed")
+	}
+	if why := tools.CapabilityError("gitleaks", path); why != "" {
+		t.Skip("gitleaks binary incapable (named env skip lane-suitefix-C): " + why)
 	}
 	run := func(t *testing.T, content string) ([]secretHit, core.ToolRun) {
 		t.Helper()

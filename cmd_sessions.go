@@ -910,7 +910,10 @@ func cmdIdor(args []string) error {
 	liveStructured := liveStructuredAll
 	selection := selectPairForRun(args, liveStructured)
 	// Step 4: deep-test every candidate with both cookies.
-	cands, deep := a01.DeepReplay(c, inv, live, selection)
+	cands, deep := a01.DeepReplayWithOpts(c, inv, live, selection, a01.DeepReplayOpts{
+		ApproveBodyID: approveWithConsent(args, ".", "idor-body"),
+		ApproveWrite:  approveWithConsent(args, ".", "idor-write"),
+	})
 	rep = deep
 	// Plan/73: DeepReplay numbers its candidates EV-A01-R001…
 	// from a fresh counter, exactly like the hunt's own a01

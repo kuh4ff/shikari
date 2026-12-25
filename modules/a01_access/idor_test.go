@@ -107,7 +107,9 @@ func TestDeepReplayTwin(t *testing.T) {
 	if !urls[srv.URL+"/api/deal/123"] || !urls[srv.URL+"/api/order/77"] {
 		t.Fatalf("candidate URLs wrong: %v", urls)
 	}
-	if rep.Extracted != 6 || rep.Tested != 5 || rep.Leaked != 2 {
+	// Advanced lane: discovery adds deal/124 from the list
+	// body (distinct inventory 6 + discovered 1 = 7).
+	if rep.Extracted != 7 || rep.Tested != 6 || rep.Leaked != 2 || rep.Discovered != 1 {
 		t.Fatalf("report counts wrong: %+v", rep)
 	}
 	// Per-endpoint detail: deal/456 clean, user/me clean,

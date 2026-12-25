@@ -283,7 +283,11 @@ func TestB8SwaksFakeRelay(t *testing.T) {
 	b8SkipLinuxFake(t)
 	b8FakeToolsDir(t, b8SwaksRelay, "swaks")
 	out := t.TempDir()
-	cands, summary, reasons := RunSwaks(b8Scope("example.com"), b8Ports("example.com", 25), true, true, true, "hunter@example.com", out, nil)
+	// Lane suitefix-C: recipient must be EXTERNAL to the scope
+	// target — RCPT acceptance for the target's own domain is
+	// normal mail acceptance, not open relay (batch05 rule in
+	// RunSwaks); hunter@example.com could never mint relay.
+	cands, summary, reasons := RunSwaks(b8Scope("example.com"), b8Ports("example.com", 25), true, true, true, "hunter@external.example", out, nil)
 	if len(reasons) != 0 {
 		t.Fatalf("fake run must not report reasons: %v", reasons)
 	}
@@ -295,13 +299,13 @@ func TestB8SwaksFakeRelay(t *testing.T) {
 	if cands[0].Severity != "Medium" {
 		t.Fatalf("relay candidate must be Medium, got %q", cands[0].Severity)
 	}
-	if !strings.Contains(cands[0].Proof, "relay-to-sha256:"+b8ProofHash("hunter@example.com")) {
+	if !strings.Contains(cands[0].Proof, "relay-to-sha256:"+b8ProofHash("hunter@external.example")) {
 		t.Fatalf("relay proof must carry the recipient sha256, not the address: %s", cands[0].Proof)
 	}
-	if strings.Contains(cands[0].Proof, "hunter@example.com") {
+	if strings.Contains(cands[0].Proof, "hunter@external.example") {
 		t.Fatalf("relay proof must never contain the mailbox itself: %s", cands[0].Proof)
 	}
-	if summary["relay_to_sha256"] != b8ProofHash("hunter@example.com") {
+	if summary["relay_to_sha256"] != b8ProofHash("hunter@external.example") {
 		t.Fatalf("summary relay_to_sha256 wrong: %+v", summary)
 	}
 }

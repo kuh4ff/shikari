@@ -13,20 +13,20 @@ live                                                                            
 │✓>✓>✓>?>?>?>? 3/7 phases    █│   • next: fingerprint (:flow)                            ││AI: probing…                │
 │hunters 0/121 done · 0 run  █│   • [space] Pause · [v] verbose V3 · footer: Export /    ││Brain R1–R12: 0 triggered   │
 │  5 endpoints · 2 reqs      █│   Stop hunt                                              ││keys 0/14 ok · 14 missing — │
-│  0 payloads · strat 0      █│                                                          ││store:                      │
-│next: fingerprint (:flow)   █│                                                          ││D:\tools\shikari-src\tui\con│
-│▸ tools running / ran:      █│                                                          ││fig\keys.yaml (0 stored     │
-│▸ ⠙ katana: running katana  █│                                                          ││here)                       │
-│-u http://www.hostinger.com █│                                                          ││Keys: k / :keys             │
-│-jsonl -silent -d 3         █│                                                          ││OAST: OFF (setup --only     │
-│  ✓ httpx: exit=0 8298ms    █│                                                          ││oast)                       │
-│  ✓ dnsx: exit=0 1335ms     █│                                                          ││Chrome: not run (:browse)   │
-│  ✓ subfinder: exit=0       █│                                                          ││  brain:                    │
-│22185ms                     █│                                                          ││brain: deterministic rule   │
-│  ✓ nmap: exit=0 3308ms     ││                                                          ││engine + lexical RAG armed —│
-│  ✓ naabu: exit=0 16678ms   ││                                                          ││correlation (R1–R12) runs   │
-│  hunters (every brain):    ││                                                          ││after the hunt (`shikari ai │
-│0 done (0 with candidates)  ││                                                          ││correlate --dir <dir>`)     │
+│  0 payloads · strat 0      █│                                                          ││store: ./config/keys.yaml (0│
+│next: fingerprint (:flow)   █│                                                          ││stored here)                │
+│▸ tools running / ran:      █│                                                          ││Keys: k / :keys             │
+│▸ ⠙ katana: running katana  █│                                                          ││OAST: OFF (setup --only     │
+│-u http://www.hostinger.com █│                                                          ││oast)                       │
+│-jsonl -silent -d 3         █│                                                          ││Chrome: not run (:browse)   │
+│  ✓ httpx: exit=0 8298ms    █│                                                          ││  brain:                    │
+│  ✓ dnsx: exit=0 1335ms     █│                                                          ││brain: deterministic rule   │
+│  ✓ subfinder: exit=0       █│                                                          ││engine + lexical RAG armed —│
+│22185ms                     █│                                                          ││correlation (R1–R12) runs   │
+│  ✓ nmap: exit=0 3308ms     ││                                                          ││after the hunt (`shikari ai │
+│  ✓ naabu: exit=0 16678ms   ││                                                          ││correlate --dir <dir>`)     │
+│  hunters (every brain):    ││                                                          ││                            │
+│0 done (0 with candidates)  ││                                                          ││                            │
 │  0 skipped · 0 running     ││                                                          ││                            │
 │  121 not run               ││                                                          ││                            │
 │  …more below — ↑↓ / tab to ││                                                          ││                            │

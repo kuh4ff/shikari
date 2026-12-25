@@ -411,32 +411,77 @@ func dedupeAddrs(in []netip.Addr) []netip.Addr {
 }
 
 func (r *DNSResolver) lookup(ctx context.Context, server, host string) ([]netip.Addr, time.Duration, error) {
-	ctx, cancel := context.WithTimeout(ctx, r.cfg.Timeout)
-	defer cancel()
 	if r.LookupFunc != nil {
+		ctx, cancel := context.WithTimeout(ctx, r.cfg.Timeout)
+		defer cancel()
 		addrs, err := r.LookupFunc(ctx, server, host)
 		return addrs, 0, err
 	}
 	switch server {
 	case "doh":
+		ctx, cancel := context.WithTimeout(ctx, r.cfg.Timeout)
+		defer cancel()
 		return r.lookupDoH(ctx, host)
 	case "":
+		ctx, cancel := context.WithTimeout(ctx, r.cfg.Timeout)
+		defer cancel()
 		ips, err := net.DefaultResolver.LookupIPAddr(ctx, host)
 		if err != nil {
 			return nil, 0, err
 		}
 		return ipAddrs(ips), 0, nil
 	default:
-		res := &net.Resolver{PreferGo: true, Dial: func(ctx context.Context, network, _ string) (net.Conn, error) {
-			d := net.Dialer{Timeout: r.cfg.Timeout}
-			return d.DialContext(ctx, "udp", server)
-		}}
-		ips, err := res.LookupIPAddr(ctx, host)
-		if err != nil {
-			return nil, 0, err
-		}
-		return ipAddrs(ips), 0, nil
+		return r.lookupExplicit(ctx, server, host)
 	}
+}
+
+// lookupExplicit queries one operator-chosen resolver: UDP
+// first (full per-attempt timeout, the normal path), then —
+// only when UDP fails without an answer — TCP to the same
+// server (RFC 7766: DNS over TCP is not optional). UDP/53 is
+// commonly blocked or mangled by middleboxes while TCP/53
+// passes; without this fallback such a network made every
+// explicit-resolver lookup time out even though the resolver
+// was reachable. NXDOMAIN is an answer, never retried, and a
+// cancelled caller context stops both attempts. The success
+// path is unchanged; only the already-failing path spends one
+// extra attempt before reporting the error.
+func (r *DNSResolver) lookupExplicit(ctx context.Context, server, host string) ([]netip.Addr, time.Duration, error) {
+	attempt := func(network string) ([]netip.Addr, error) {
+		actx, cancel := context.WithTimeout(ctx, r.cfg.Timeout)
+		defer cancel()
+		res := &net.Resolver{PreferGo: true, Dial: func(dctx context.Context, reqNetwork, _ string) (net.Conn, error) {
+			d := net.Dialer{Timeout: r.cfg.Timeout}
+			// Respect the requested network within the
+			// attempt: Go's resolver retries over TCP
+			// when a UDP answer is truncated (TC bit).
+			// Forcing "udp" here broke that retry — a
+			// truncated answer could never be re-fetched
+			// whole. The TCP attempt forces tcp so a
+			// dead UDP path is not re-tried as-is.
+			if network == "tcp" {
+				reqNetwork = "tcp"
+			}
+			return d.DialContext(dctx, reqNetwork, server)
+		}}
+		ips, err := res.LookupIPAddr(actx, host)
+		if err != nil {
+			return nil, err
+		}
+		return ipAddrs(ips), nil
+	}
+	addrs, err := attempt("udp")
+	if err == nil {
+		return addrs, 0, nil
+	}
+	if isNXDOMAIN(err) || ctx.Err() != nil {
+		return nil, 0, err
+	}
+	addrs, tcpErr := attempt("tcp")
+	if tcpErr != nil {
+		return nil, 0, err // report the primary UDP failure
+	}
+	return addrs, 0, nil
 }
 
 func ipAddrs(ips []net.IPAddr) []netip.Addr {

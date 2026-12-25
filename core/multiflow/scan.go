@@ -131,7 +131,7 @@ func ScanVariants() []Variant {
 			Produces:     []string{"candidate:hidden-param"},
 			MaxJobs:      5, Cost: 5, Priority: 20,
 			ArgvShape:   "arjun -i <import-file> -oJ <out> --rate-limit <r>",
-			TriggerNote: "staged import file exists (producer-missing today: no staging registry at signal layer, named)",
+			TriggerNote: "staged import file exists (staged-manifest kind arjun-import, hash-verified; execution scope-guards every URL line)",
 		},
 		{
 			FlowID: "arjun.f4-passive", Tool: "arjun",
@@ -150,7 +150,7 @@ func ScanVariants() []Variant {
 			Produces:     []string{"candidate:hidden-param"},
 			MaxJobs:      10, Cost: 8, Priority: 28,
 			ArgvShape:   "arjun -u <url> --stable -oJ <out> --rate-limit <r>",
-			TriggerNote: "rate-limit/baseline stability proven for this endpoint (producer-missing today: no stability verdict in hunt facts, named)",
+			TriggerNote: "baseline stability verdict: endpoint seen by 2+ distinct sources, host status 200, no 429 candidate (stable_evidence attr carries the proof)",
 		},
 		{
 			FlowID: "arjun.fb1-ranked-get-flow", Tool: "arjun",

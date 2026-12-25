@@ -1583,15 +1583,28 @@ func runNiktoBase(lt linuxTool, base string, strat *strategy.Strategy) ([]NiktoF
 	defer os.RemoveAll(tmp)
 	outFile := filepath.Join(tmp, "nikto.json")
 	argv := []string{"-h", base, "-Format", "json", "-o", lt.path(outFile), "-Pause", "0.2", "-ask", "no", "-nointeractive", "-Tuning", "123bde"}
-	_, _, timedOut, runErr := runResolvedToolStrat(lt, niktoTimeout, -1, strat, argv...)
+	out, _, timedOut, runErr := runResolvedToolStrat(lt, niktoTimeout, -1, strat, argv...)
 	if timedOut {
 		return nil, fmt.Errorf("nikto timed out after %s on %s", niktoTimeout, base)
+	}
+	// Lane suitefix-C: old nikto (2.1.5) has no json format.
+	if strings.Contains(string(out), "Invalid output format") {
+		return nil, fmt.Errorf("nikto: old nikto without the json output format (-Format json needs nikto 2.5+) on %s — install a current nikto; scan not run", base)
 	}
 	if runErr != nil {
 		return nil, fmt.Errorf("nikto failed on %s: %v", base, runErr)
 	}
 	data, err := os.ReadFile(outFile)
 	if err != nil || len(data) == 0 {
+		// Old nikto exits 0, writes "Invalid output format"
+		// to stderr (not captured in out) and no report;
+		// probe capability on this failure path only, so a
+		// working/fake nikto never pays the extra exec.
+		if !lt.viaWSL && len(lt.argv) > 0 {
+			if why := tools.CapabilityError("nikto", lt.argv[0]); why != "" {
+				return nil, fmt.Errorf("nikto: %s (scan not run on %s)", why, base)
+			}
+		}
 		return nil, fmt.Errorf("nikto: no -Format json output for %s", base)
 	}
 	return parseNikto(data)

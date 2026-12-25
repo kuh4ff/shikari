@@ -33,7 +33,7 @@ func TestValidateGeneric200NeverConfirms(t *testing.T) {
 		`{"id":"EV-FP-A05","module":"a05_config","title":"Missing security headers (candidate)","url":"` + srv.URL + `/headers","severity":"Low","confidence":"High","owasp":"A02","cwe":"CWE-693","proof":"Missing: Strict-Transport-Security, Content-Security-Policy."}` +
 		`]`
 	writeValidateFixture(t, dir,
-		"target: 127.0.0.1\nin_scope:\n  - 127.0.0.1\nrate_limit: 5\ndestructive_tests: false\nallowed:\n  - GET\n  - HEAD\n",
+		"target: 127.0.0.1\nin_scope:\n  - 127.0.0.1\nrate_limit: 100\ndestructive_tests: false\nallowed:\n  - GET\n  - HEAD\n",
 		cands)
 	if err := cmdValidate(nil); err != nil {
 		t.Fatalf("cmdValidate: %v", err)

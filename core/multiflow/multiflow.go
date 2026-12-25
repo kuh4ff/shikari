@@ -149,6 +149,12 @@ type Result struct {
 	Signals       []Signal
 	BlockedReason string
 	Err           error
+	// Degraded, when non-empty on a ran job, names why the
+	// run was partial (timeout with partial output, degraded
+	// parse). Signals still feed the worklist; a port-producer
+	// job additionally mints run.degraded (derived_pipeline.go)
+	// so nmap.verify-recheck can retry once. Empty = clean.
+	Degraded string
 }
 
 // Runner executes one job. The pilot does not run tools
@@ -234,6 +240,9 @@ type Worklist struct {
 	// Lane B: AI priority boosts + Step iteration counter.
 	boost   map[string]int
 	runIter int
+	// Pipeline lane: last aggregate port.open set per target,
+	// for derived port.changed (derived_pipeline.go).
+	portSets map[string]string
 }
 
 // New builds a worklist over the given variant table.
@@ -377,6 +386,10 @@ func (w *Worklist) Seed(signals ...Signal) {
 	}
 	for _, s := range signals {
 		w.enqueueFrom(s, "")
+		if d := w.derivePortChanged(s); d != nil {
+			w.noteKind(*d)
+			w.enqueueFrom(*d, "")
+		}
 	}
 }
 
@@ -555,6 +568,10 @@ func (w *Worklist) stepOne(run Runner) {
 		w.finish(job, StateBlocked, res.BlockedReason, 0, true)
 	case res.Err != nil:
 		w.finish(job, StateFailed, "error: "+res.Err.Error(), 0, false)
+		if d := deriveRunDegraded(job, v, res.Err.Error()); d != nil {
+			w.noteKind(*d)
+			w.enqueueFrom(*d, job.ID())
+		}
 	default:
 		w.finish(job, StateRan, "", len(res.Signals), false)
 		ranIdx := len(w.records) - 1
@@ -572,6 +589,16 @@ func (w *Worklist) stepOne(run Runner) {
 		w.records[ranIdx].Emitted = append([]Signal(nil), res.Signals...)
 		for _, s := range res.Signals {
 			w.enqueueFrom(s, job.ID())
+			if d := w.derivePortChanged(s); d != nil {
+				w.noteKind(*d)
+				w.enqueueFrom(*d, job.ID())
+			}
+		}
+		if res.Degraded != "" {
+			if d := deriveRunDegraded(job, v, res.Degraded); d != nil {
+				w.noteKind(*d)
+				w.enqueueFrom(*d, job.ID())
+			}
 		}
 	}
 }
@@ -610,7 +637,7 @@ func (w *Worklist) enqueueFrom(s Signal, parentJobID string) {
 			InputFingerprint: signalFingerprint(s),
 			ParentJobID:      parentJobID,
 			TriggerKind:      s.Kind,
-			Attrs:            s.Attrs,
+			Attrs:            copyAttrs(s.Attrs),
 			Cost:             cost,
 			Priority:         v.Priority,
 		}
@@ -636,8 +663,9 @@ func (w *Worklist) enqueueFrom(s Signal, parentJobID string) {
 			continue
 		}
 		if v.MaxJobs > 0 && w.flowJobs[v.FlowID] >= v.MaxJobs {
-			// Not marked retryable here: the cap is per-worklist
-			// by design, and re-seeding would spam records.
+			// Release dedup key: slots free when queued jobs
+			// finish retryable; checkpoint re-seed must re-mint.
+			delete(w.seen, key)
 			w.records = append(w.records, Record{Job: job, State: StateDeferred,
 				Reason: fmt.Sprintf("max-jobs:%d", v.MaxJobs)})
 			continue
@@ -751,10 +779,30 @@ func (w *Worklist) drainDeferred(reason string) {
 func (w *Worklist) finish(job Job, state State, reason string, emitted int, retryable bool) {
 	if retryable {
 		delete(w.seen, job.Key())
+		// Never-ran job must not eat a MaxJobs slot forever:
+		// budget/gate/policy deferral re-mints at checkpoint
+		// top-up; counting it made retry hit max-jobs permanently.
+		if w.flowJobs[job.FlowID] > 0 {
+			w.flowJobs[job.FlowID]--
+		}
 	}
 	w.records = append(w.records, Record{
 		Job: job, State: state, Reason: reason, SignalsEmitted: emitted,
 	})
+}
+
+// copyAttrs clones attrs per job: siblings from one signal
+// (host.live fans out ~110) must not share a map, or only-when-
+// empty execution stamps leak across siblings.
+func copyAttrs(in map[string]string) map[string]string {
+	if in == nil {
+		return nil
+	}
+	out := make(map[string]string, len(in))
+	for k, v := range in {
+		out[k] = v
+	}
+	return out
 }
 
 // Fingerprint hashes the given parts into a stable input
