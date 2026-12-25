@@ -19,18 +19,80 @@ import (
 
 // delaySecondsTools: --delay value seconds me hai (template
 // shapes: sqlmap/ghauri --delay=0.2, xsser --delay=1).
+// Lane L (25 Dec 2026): commix --delay bhi seconds hai
+// (contracts_batch03 pin + Debian man); pehle ms padha jata
+// tha, rate clamp 5 par over-reserve hota tha.
 var delaySecondsTools = map[string]bool{
-	"sqlmap": true, "ghauri": true, "xsser": true,
+	"sqlmap": true, "ghauri": true, "xsser": true, "commix": true,
+}
+
+// laneLPacingSeconds: per-tool pacing flags jinki value
+// seconds hai (VM --help / upstream proof 25 Dec 2026):
+// cariddi -d (delay between pages), corsy -d (float delay,
+// upstream argparse), wfuzz -s (docs: seconds between
+// requests), whatweb --wait (SECONDS, VM help), gospider
+// -k/--delay (seconds, upstream), hydra -W (wait between
+// connections, man), interactsh-client -pi (poll interval
+// seconds, VM help).
+var laneLPacingSeconds = map[string]map[string]bool{
+	"cariddi":           {"-d": true},
+	"corsy":             {"-d": true},
+	"wfuzz":             {"-s": true},
+	"whatweb":           {"--wait": true},
+	"gospider":          {"-k": true, "--delay": true},
+	"hydra":             {"-W": true},
+	"interactsh-client": {"-pi": true, "-poll-interval": true},
+	// Successor Lane-2 (25 Dec 2026): XSStrike -d/--delay is
+	// seconds between requests, -t threads (upstream wiki/Kali
+	// help shape proof); template pins -t 1 -d 1.
+	"xsstrike": {"-d": true, "--delay": true},
+}
+
+// laneLPacingMs: per-tool pacing flags jinki value ms hai
+// (VM --help 25 Dec 2026): x8 -d, page-fetch -d.
+var laneLPacingMs = map[string]map[string]bool{
+	"x8":         {"-d": true},
+	"page-fetch": {"-d": true},
+}
+
+// laneLPacingDuration: value Go duration hai (600ms, 1s):
+// kr (kiterunner) --delay, tlsx -delay (upstream READMEs).
+var laneLPacingDuration = map[string]map[string]bool{
+	"kr":   {"--delay": true},
+	"tlsx": {"-delay": true},
 }
 
 // pacingDelayMs returns the per-request delay one pacing flag
 // imposes, in milliseconds. ok=false: flag pacing nahi hai ya
 // value parse nahi hoti / zero hai (zero delay = koi cap nahi).
 func pacingDelayMs(tool, name, val string) (float64, bool) {
-	v := strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(val), "ms"))
+	raw := strings.TrimSpace(val)
+	if laneLPacingDuration[tool][name] {
+		// Go duration: 600ms / 1s / 2m; bare number invalid
+		for _, suf := range []struct {
+			s    string
+			mult float64
+		}{{"ms", 1}, {"s", 1000}, {"m", 60000}} {
+			if strings.HasSuffix(raw, suf.s) {
+				f, err := strconv.ParseFloat(strings.TrimSuffix(raw, suf.s), 64)
+				if err != nil || f <= 0 {
+					return 0, false
+				}
+				return f * suf.mult, true
+			}
+		}
+		return 0, false
+	}
+	v := strings.TrimSpace(strings.TrimSuffix(raw, "ms"))
 	f, err := strconv.ParseFloat(v, 64)
 	if err != nil || f <= 0 {
 		return 0, false
+	}
+	if laneLPacingSeconds[tool][name] {
+		return f * 1000, true
+	}
+	if laneLPacingMs[tool][name] {
+		return f, true
 	}
 	switch name {
 	case "--delay", "-delay":
@@ -46,7 +108,24 @@ func pacingDelayMs(tool, name, val string) (float64, bool) {
 	return 0, false
 }
 
-func isPacingFlag(name string) bool {
+// notPacingTools: --delay jiska matlab per-request pacing
+// NAHI hai. gowitness --delay navigation-ke-baad screenshot
+// delay hai (upstream flag reference, lease next2/next3
+// me named trap) -- generic --delay rule use pacing padh
+// kar fake lease bana deta tha agar argv me --delay aa
+// jaye. Screenshot delay kabhi rate nahi.
+var notPacingTools = map[string]bool{
+	"gowitness": true,
+}
+
+func isPacingFlag(tool, name string) bool {
+	if notPacingTools[tool] {
+		return false
+	}
+	if laneLPacingSeconds[tool][name] || laneLPacingMs[tool][name] ||
+		laneLPacingDuration[tool][name] {
+		return true
+	}
 	switch name {
 	case "--delay", "-delay", "--throttle", "--sleep", "-Pause":
 		return true
@@ -54,12 +133,36 @@ func isPacingFlag(name string) bool {
 	return false
 }
 
+// laneLParFlags: per-tool concurrency flags jinka matlab
+// proven hai (VM --help / upstream, 25 Dec 2026). Multiple
+// flags ka product multiplier hai (x8 -c per-url x -W workers,
+// gospider -c per-domain x -t sites, kr -x per-host x -j
+// hosts). Is list ke bahar numeric -t/-c ambiguous hi rehta
+// hai: derivation refused, flow named.
+var laneLParFlags = map[string]map[string]bool{
+	"gobuster":   {"-t": true},
+	"secretz":    {"-c": true},
+	"x8":         {"-c": true, "-W": true},
+	"page-fetch": {"-c": true},
+	"cariddi":    {"-c": true},
+	"gospider":   {"-c": true, "-t": true},
+	"wfuzz":      {"-t": true},
+	"whatweb":    {"-t": true},
+	"kr":         {"-x": true, "-j": true},
+	"tlsx":       {"-c": true},
+	"hydra":      {"-t": true},
+	"corsy":      {"-t": true},
+	"xsstrike":   {"-t": true},
+}
+
 // argvParallelism reads the concurrency multiplier pacing
-// derivation needs. Long flags are unambiguous; -t is threads
-// only for gobuster (pipeline template proven). Any other
-// numeric -t/-c is ambiguous: ok=false, derivation refused.
+// derivation needs. Long flags are unambiguous; short flags
+// count only where the tool's meaning is proven
+// (laneLParFlags). Any other numeric -t/-c is ambiguous:
+// ok=false, derivation refused.
 func argvParallelism(tool string, argv []string) (int, bool) {
 	par := 1
+	seen := false
 	for i, a := range argv {
 		name, val, hasVal := a, "", false
 		if eq := strings.Index(a, "="); eq > 0 && strings.HasPrefix(a, "-") {
@@ -73,20 +176,26 @@ func argvParallelism(tool string, argv []string) (int, bool) {
 			"--concurrency", "-concurrency", "--max-threads":
 			if n, err := strconv.Atoi(strings.TrimSpace(val)); err == nil && n > 0 {
 				par = n
+				seen = true
 			}
-		case "-t":
-			if tool != "gobuster" {
-				if _, err := strconv.Atoi(strings.TrimSpace(val)); err == nil {
+		case "-t", "-c", "-W", "-x", "-j":
+			n, err := strconv.Atoi(strings.TrimSpace(val))
+			if err != nil {
+				continue // non-numeric value: not a count
+			}
+			if !laneLParFlags[tool][name] {
+				if name == "-t" || name == "-c" {
 					return 0, false
 				}
 				continue
 			}
-			if n, err := strconv.Atoi(strings.TrimSpace(val)); err == nil && n > 0 {
-				par = n
-			}
-		case "-c":
-			if _, err := strconv.Atoi(strings.TrimSpace(val)); err == nil {
-				return 0, false
+			if n > 0 {
+				if seen {
+					par *= n
+				} else {
+					par = n
+					seen = true
+				}
 			}
 		}
 	}
@@ -104,7 +213,7 @@ func pacingRateFromArgv(tool string, argv []string) (int, bool) {
 		if eq := strings.Index(a, "="); eq > 0 && strings.HasPrefix(a, "-") {
 			name, val, hasVal = a[:eq], a[eq+1:], true
 		}
-		if !isPacingFlag(name) {
+		if !isPacingFlag(tool, name) {
 			continue
 		}
 		if !hasVal {
@@ -193,7 +302,7 @@ func rewritePacingForGrant(tool string, argv []string, grant int) []string {
 		if eq := strings.Index(a, "="); eq > 0 && strings.HasPrefix(a, "-") {
 			name, val, hasVal = a[:eq], a[eq+1:], true
 		}
-		if !isPacingFlag(name) {
+		if !isPacingFlag(tool, name) {
 			continue
 		}
 		if !hasVal && i+1 < len(out) {
@@ -204,8 +313,14 @@ func rewritePacingForGrant(tool string, argv []string, grant int) []string {
 			continue
 		}
 		var rendered string
-		if name == "-Pause" || (name == "--delay" || name == "-delay") && delaySecondsTools[tool] {
+		if name == "-Pause" || laneLPacingSeconds[tool][name] ||
+			(name == "--delay" || name == "-delay") && delaySecondsTools[tool] {
+			// seconds-valued flag: decimal seconds render
 			rendered = strconv.FormatFloat(wantMs/1000, 'f', 3, 64)
+		} else if laneLPacingDuration[tool][name] {
+			// Go-duration flag (kr --delay, tlsx -delay):
+			// bare number invalid argv, hamesha ms suffix
+			rendered = strconv.Itoa(int(math.Ceil(wantMs))) + "ms"
 		} else if tool == "gobuster" && (name == "--delay" || name == "-delay") {
 			// gobuster --delay Go duration hai: bare "400"
 			// invalid argv, help + exit 1 (suite 23 Dec,

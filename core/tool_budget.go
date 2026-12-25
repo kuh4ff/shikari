@@ -237,6 +237,11 @@ func BudgetFromArgv(argv []string, stdin string) (hosts []string, rate int, ok b
 			// no-resolve list, testssl header single-check,
 			// subjack single-domain (tool_budget_lease2.go).
 			rate = 1
+		} else if leaseNext3Rate(tool, argv) {
+			// Lease next3 lane: subzy single-target
+			// re-check, jsubfinder single-URL, gowitness
+			// scan single (tool_budget_lease3.go).
+			rate = 1
 		} else {
 			return nil, 0, false
 		}

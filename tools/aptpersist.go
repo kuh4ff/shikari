@@ -26,6 +26,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -1017,6 +1018,72 @@ func aptCachePruneEnabled() bool {
 	return os.Getenv(AptCachePruneEnv) == "1"
 }
 
+// aptChunkFn consumes one chunk of downloaded .deb filenames
+// (extract + prune in installAptPersistent). Streaming chunks
+// are the quota root fix (25 Dec install-next3): with cache
+// prune on, the old flow still downloaded the WHOLE closure
+// first and only then extracted, so peak disk was
+// extracted-prefix + every closure .deb at once — burpsuite
+// (346M .deb + ~150-package Kali closure) died on EDQUOT
+// mid-extract even with prune on. Chunked download -> extract
+// -> delete keeps peak at extracted-prefix + one chunk.
+type aptChunkFn func(files []string) error
+
+// aptDownloadChunkPkgs bounds one download chunk. Small enough
+// that a chunk of ordinary library .debs is a few MB; a single
+// giant .deb (ghidra 488M) is its own unavoidable peak.
+const aptDownloadChunkPkgs = 4
+
+// errAptChunkFailed marks an extract/prune failure inside a
+// chunk callback, so download retry logic (stale-lists refresh)
+// does not mistake it for a download failure and re-burn quota.
+var errAptChunkFailed = errors.New("apt chunk extract failed")
+
+func aptChunks(pkgs []string, size int) [][]string {
+	if size <= 0 || len(pkgs) == 0 {
+		if len(pkgs) == 0 {
+			return nil
+		}
+		return [][]string{pkgs}
+	}
+	var out [][]string
+	for i := 0; i < len(pkgs); i += size {
+		end := i + size
+		if end > len(pkgs) {
+			end = len(pkgs)
+		}
+		out = append(out, pkgs[i:end])
+	}
+	return out
+}
+
+// deliverAptChunks hands files to onChunk in bounded chunks.
+func deliverAptChunks(files []string, onChunk aptChunkFn) error {
+	if onChunk == nil {
+		return nil
+	}
+	for _, chunk := range aptChunks(files, aptDownloadChunkPkgs) {
+		if err := onChunk(chunk); err != nil {
+			return fmt.Errorf("%w: %v", errAptChunkFailed, err)
+		}
+	}
+	return nil
+}
+
+// aptExtractErrorIsCorruptDeb reports whether an extract
+// failure means the .deb itself is truncated/corrupt (tar or
+// dpkg-deb hitting EOF inside the data archive), as opposed to
+// a quota/permission failure where the .deb is still good and
+// must stay cached for the resume.
+func aptExtractErrorIsCorruptDeb(err error) bool {
+	if err == nil {
+		return false
+	}
+	msg := err.Error()
+	return strings.Contains(msg, "Unexpected EOF") ||
+		strings.Contains(msg, "unexpected end of file")
+}
+
 // AptSourcesDir is where persistent copies of third-party apt
 // source files live: <repo>/tools/apt-sources.
 func AptSourcesDir() string {
@@ -1362,33 +1429,61 @@ func aptDepClosureRaw(pkg string) ([]string, error) {
 // half-empty). It returns the .deb filenames in the cache that
 // belong to the closure.
 func aptDownloadPkgs(pkgs []string, cacheDir string) ([]string, error) {
+	return aptDownloadPkgsChunked(pkgs, cacheDir, nil)
+}
+
+// aptDownloadPkgsChunked is aptDownloadPkgs with an optional
+// chunk consumer: with onChunk set, packages download in
+// bounded chunks and each chunk's .debs are handed over
+// (extract + prune) before the next chunk downloads, so the
+// whole closure's .debs never sit in the cache at once.
+// Without onChunk the behaviour is exactly the old single
+// apt-get download of the full closure.
+func aptDownloadPkgsChunked(pkgs []string, cacheDir string, onChunk aptChunkFn) ([]string, error) {
 	aptGet, err := sysToolPath("apt-get")
 	if err != nil {
 		return nil, err
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
-	defer cancel()
-	args := append([]string{"download"}, pkgs...)
-	cmd := exec.CommandContext(ctx, aptGet, args...)
-	cmd.Dir = cacheDir
-	cmd.Env = aptEnv()
-	out, err := cmd.CombinedOutput()
-	if err != nil {
-		return nil, fmt.Errorf("apt-get download %s failed: %w\n%s", strings.Join(pkgs, " "), err, tailString(string(out), 2048))
-	}
-	want := map[string]bool{}
-	for _, p := range pkgs {
-		want[p] = true
-	}
-	files, err := aptDownloadList(cacheDir)
-	if err != nil {
-		return nil, err
+	chunks := [][]string{pkgs}
+	if onChunk != nil {
+		chunks = aptChunks(pkgs, aptDownloadChunkPkgs)
 	}
 	var fetched []string
-	for _, f := range files {
-		name := strings.SplitN(strings.TrimSuffix(f, ".deb"), "_", 2)[0]
-		if want[name] {
-			fetched = append(fetched, f)
+	seen := map[string]bool{}
+	for _, chunk := range chunks {
+		// 60m per chunk: slow-proxy giant .debs outlive a 10m
+		// total cap and die truncated (ghidra lane, 25 Dec).
+		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Minute)
+		args := append([]string{"download"}, chunk...)
+		cmd := exec.CommandContext(ctx, aptGet, args...)
+		cmd.Dir = cacheDir
+		cmd.Env = aptEnv()
+		out, err := cmd.CombinedOutput()
+		cancel()
+		if err != nil {
+			return fetched, fmt.Errorf("apt-get download %s failed: %w\n%s", strings.Join(chunk, " "), err, tailString(string(out), 2048))
+		}
+		want := map[string]bool{}
+		for _, p := range chunk {
+			want[p] = true
+		}
+		files, err := aptDownloadList(cacheDir)
+		if err != nil {
+			return fetched, err
+		}
+		var chunkFiles []string
+		for _, f := range files {
+			name := strings.SplitN(strings.TrimSuffix(f, ".deb"), "_", 2)[0]
+			if want[name] && !seen[f] {
+				seen[f] = true
+				chunkFiles = append(chunkFiles, f)
+				fetched = append(fetched, f)
+			}
+		}
+		if onChunk != nil {
+			if err := onChunk(chunkFiles); err != nil {
+				return fetched, fmt.Errorf("%w: %v", errAptChunkFailed, err)
+			}
 		}
 	}
 	return fetched, nil
@@ -1411,6 +1506,15 @@ var aptDepClosureFn = aptDepClosure
 var aptDownloadPkgsFn = aptDownloadPkgs
 
 func downloadAptClosure(pkg, cacheDir string) ([]string, error) {
+	return downloadAptClosureChunked(pkg, cacheDir, nil)
+}
+
+// downloadAptClosureChunked is downloadAptClosure with an
+// optional chunk consumer (see aptChunkFn). The hermetic seams
+// (kaliHomeDownloadFn / aptDownloadPkgsFn) keep their old
+// signatures and serve the non-streaming path; streaming calls
+// the chunked implementations directly.
+func downloadAptClosureChunked(pkg, cacheDir string, onChunk aptChunkFn) ([]string, error) {
 	// Kali-source subset: home-dir apt state route first (lane
 	// KALI, kali_home_apt.go) — sources+lists+cache inside the
 	// home dir, Kali pinned below system sources, no sudo, no
@@ -1418,13 +1522,22 @@ func downloadAptClosure(pkg, cacheDir string) ([]string, error) {
 	// (SHIKARI_DISABLE_KALI_HOME_APT=1) falls through to the
 	// system route and its named-blocked error.
 	if kaliSourceAptPackages[pkg] && kaliHomeAptEnabled() {
+		if onChunk != nil {
+			return downloadKaliHomeClosureChunked(pkg, cacheDir, onChunk)
+		}
 		return kaliHomeDownloadFn(pkg, cacheDir)
+	}
+	download := func(closure []string) ([]string, error) {
+		if onChunk != nil {
+			return aptDownloadPkgsChunked(closure, cacheDir, onChunk)
+		}
+		return aptDownloadPkgsFn(closure, cacheDir)
 	}
 	if err := os.MkdirAll(cacheDir, 0o755); err != nil {
 		return nil, fmt.Errorf("apt download %s: cannot create cache dir %s: %w", pkg, cacheDir, err)
 	}
 	closure, _ := aptDepClosureFn(pkg)
-	fetched, err := aptDownloadPkgsFn(closure, cacheDir)
+	fetched, err := download(closure)
 	if err == nil && len(fetched) > 0 {
 		return fetched, nil
 	}
@@ -1466,14 +1579,14 @@ func downloadAptClosure(pkg, cacheDir string) ([]string, error) {
 		// download once; only a failed retry is the verdict,
 		// with the update error named alongside.
 		closure, _ = aptDepClosureFn(pkg)
-		fetched, err = aptDownloadPkgsFn(closure, cacheDir)
+		fetched, err = download(closure)
 		if err == nil && len(fetched) > 0 {
 			return fetched, nil
 		}
 		return nil, fmt.Errorf("apt download %s: package not in sources and %w (download retry after partial update also failed: %v)", pkg, uerr, err)
 	}
 	closure, _ = aptDepClosureFn(pkg)
-	fetched, err = aptDownloadPkgsFn(closure, cacheDir)
+	fetched, err = download(closure)
 	if err != nil {
 		if aptSourceMissing(err) {
 			// Even after restore+update the package is not in
@@ -1640,34 +1753,74 @@ func installAptPersistent(entry *Tool) (*InstallResult, error) {
 	}
 	cache := AptCacheDir()
 	root := AptRootDir()
-	fetched, err := downloadAptClosure(entry.Package, cache)
+	var debs []DebInfo
+	seenDeb := map[string]bool{}
+	extractFiles := func(files []string) error {
+		for _, f := range files {
+			if seenDeb[f] {
+				// A download retry re-delivered an already
+				// extracted .deb: drop the fresh copy (prune
+				// mode) instead of hashing/extracting twice.
+				if aptCachePruneEnabled() {
+					_ = os.Remove(filepath.Join(cache, f))
+				}
+				continue
+			}
+			info, err := debInfoFor(cache, f)
+			if err != nil {
+				return fmt.Errorf("install %s: cannot hash cached .deb %s: %w", entry.Name, f, err)
+			}
+			seenDeb[f] = true
+			debs = append(debs, info)
+			if err := extractDebOnce(filepath.Join(cache, f), root, info.SHA256, false); err != nil {
+				if aptExtractErrorIsCorruptDeb(err) {
+					// Truncated .deb in the cache (kill/quota
+					// mid-download leaves a final-name partial
+					// file; dpkg-deb --info still passes because
+					// the control archive sits at the front, so
+					// the cache-hit check cannot see it — ghidra
+					// lane, 25 Dec: openjdk-25-jdk-headless
+					// 67.1M of 89.2M). Keeping it poisons every
+					// retry with the same tar EOF; delete it so
+					// the retry re-downloads only this package
+					// (extracted chunks stay marker-proven).
+					_ = os.Remove(filepath.Join(cache, f))
+					return fmt.Errorf("install %s: cached .deb %s is truncated/corrupt (extract EOF) — removed from cache, retry re-downloads it: %w", entry.Name, f, err)
+				}
+				return fmt.Errorf("install %s: %w", entry.Name, err)
+			}
+			if aptCachePruneEnabled() {
+				// Quota-safe install-all (25 Dec tools152): the
+				// .deb is deleted by the installer itself the
+				// moment its extract lands, never by an external
+				// mtime pruner — .deb mtimes are the server's
+				// Last-Modified (often years old), so a find
+				// -mmin pruner deletes fresh .debs mid-closure
+				// and extracted binaries with them (merge16212
+				// run: metasploit hash ENOENT, 13 apt tools
+				// "no binary" after prune). Manifest still
+				// records the .deb; repair then re-downloads
+				// (aptDebsCached false) instead of faking cache.
+				_ = os.Remove(filepath.Join(cache, f))
+			}
+		}
+		return nil
+	}
+	// Prune mode streams download -> extract -> delete in
+	// chunks (quota peak fix, aptChunkFn); default mode keeps
+	// the whole closure cached for offline repair.
+	var fetched []string
+	var err error
+	if aptCachePruneEnabled() {
+		fetched, err = downloadAptClosureChunked(entry.Package, cache, extractFiles)
+	} else {
+		fetched, err = downloadAptClosure(entry.Package, cache)
+		if err == nil {
+			err = extractFiles(fetched)
+		}
+	}
 	if err != nil {
 		return nil, fmt.Errorf("install %s: %w", entry.Name, err)
-	}
-	var debs []DebInfo
-	for _, f := range fetched {
-		info, err := debInfoFor(cache, f)
-		if err != nil {
-			return nil, fmt.Errorf("install %s: cannot hash cached .deb %s: %w", entry.Name, f, err)
-		}
-		debs = append(debs, info)
-		if err := extractDebOnce(filepath.Join(cache, f), root, info.SHA256, false); err != nil {
-			return nil, fmt.Errorf("install %s: %w", entry.Name, err)
-		}
-		if aptCachePruneEnabled() {
-			// Quota-safe install-all (25 Dec tools152): the
-			// .deb is deleted by the installer itself the
-			// moment its extract lands, never by an external
-			// mtime pruner — .deb mtimes are the server's
-			// Last-Modified (often years old), so a find
-			// -mmin pruner deletes fresh .debs mid-closure
-			// and extracted binaries with them (merge16212
-			// run: metasploit hash ENOENT, 13 apt tools
-			// "no binary" after prune). Manifest still
-			// records the .deb; repair then re-downloads
-			// (aptDebsCached false) instead of faking cache.
-			_ = os.Remove(filepath.Join(cache, f))
-		}
 	}
 	realRel, ok := findAptBinary(root, entry.Binary)
 	if !ok {

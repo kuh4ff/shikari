@@ -1045,6 +1045,25 @@
      "stdin": "",
      "flags_verified": true,
      "verification": "batch11 live --help/lab 16 Dec 2026 (sslyze: Kali docs, not installed); see batch11-report.md"
+    },
+    {
+     "phase": "hunt",
+     "variant": "verify",
+     "argv": [
+      "run",
+      "--target",
+      "{host}",
+      "--https",
+      "--concurrency",
+      "1",
+      "--timeout",
+      "10",
+      "--output",
+      "{output_file}"
+     ],
+     "stdin": "",
+     "flags_verified": true,
+     "verification": "lease next3 25 Dec 2026: local bin/subzy run --help --target comma-separated domains/--targets file/--concurrency; lab single-target --concurrency 1 = exactly 1 HTTP request, fingerprints local. f2 verify re-check only; f1 list shape lease named"
     }
    ],
    "parse": {
@@ -2828,6 +2847,23 @@
      "stdin": "",
      "flags_verified": true,
      "verification": "batch12-16: threads pinned; evidence only, one screenshotter per session; flags present in --help captured from bin/gowitness"
+    },
+    {
+     "phase": "discover",
+     "variant": "single",
+     "argv": [
+      "scan",
+      "single",
+      "--url",
+      "{base_url}",
+      "--screenshot-path",
+      "{output_file}",
+      "--threads",
+      "1"
+     ],
+     "stdin": "",
+     "flags_verified": true,
+     "verification": "upstream shape proof 25 Dec 2026 (lease next3): sensepost/gowitness README scan single --url quick-start; --screenshot-path/--threads scan flags (batch12-16 --help capture). One Chrome page load, subresources page-dependent, rate=1 lease accounting only. f2 single-url only; f1 file shape lease named"
     }
    ],
    "parse": {
@@ -3339,6 +3375,22 @@
      "stdin": "",
      "flags_verified": true,
      "verification": "lease next-tranche 25 Dec 2026: local bin/jsubfinder search --help -t threads default 5 pinned 1, -f file containing domains, -c crawl/-g greedy not passed; JS fetch count target-dependent, lease named"
+    },
+    {
+     "phase": "hunt",
+     "variant": "js",
+     "argv": [
+      "search",
+      "-u",
+      "{base_url}",
+      "-t",
+      "1",
+      "-o",
+      "{output_file}"
+     ],
+     "stdin": "",
+     "flags_verified": true,
+     "verification": "lease next3 25 Dec 2026: local bin/jsubfinder search --help -u Url to check/-f file/-c crawl/-g greedy/-t threads default 5; lab single -u -t 1 = exactly 1 HTTP request, JS files not fetched without crawl/greedy. f1 js extraction only; f2 url-list shape lease named"
     }
    ],
    "parse": {
@@ -4672,6 +4724,18 @@
      "stdin": "",
      "flags_verified": true,
      "verification": "upstream shape proof 25 Dec 2026 (Lane L): OWASP joomscan README --url/-u <URL>; binary absent on VM"
+    },
+    {
+     "phase": "hunt",
+     "variant": "component",
+     "argv": [
+      "-u",
+      "{base_url}",
+      "--enumerate-components"
+     ],
+     "stdin": "",
+     "flags_verified": true,
+     "verification": "upstream shape proof 25 Dec 2026 (lease next3 title-sahi split): OWASP joomscan README/Kali --help --enumerate-components/-ec enumerate components (1209 most popular by default); f2 component enumeration only, lease still named (sequential unbounded, no delay flag in help)"
     }
    ],
    "parse": {

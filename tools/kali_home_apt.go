@@ -45,6 +45,7 @@ import (
 	"crypto/sha256"
 	_ "embed"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -511,6 +512,11 @@ func kaliSystemSatisfiedPkgs(state string, pkgs []string) map[string]bool {
 // size-only cache hit then fed it to every later closure
 // (jadx + zaproxy both died "tar: Unexpected EOF" on the same
 // truncated openjdk-21-jre-headless .deb, tools152 run2).
+// --info only reads the control archive at the front of the
+// .deb, so a data-archive truncation still passes here; that
+// case is caught at extract time, where the corrupt .deb is
+// deleted so the retry re-downloads it (aptpersist.go
+// aptExtractErrorIsCorruptDeb, ghidra lane 25 Dec).
 func debLooksValid(path string) bool {
 	dpkgDeb, err := sysToolPath("dpkg-deb")
 	if err != nil {
@@ -525,6 +531,15 @@ func debLooksValid(path string) bool {
 
 // kaliDownloadPkgs is aptDownloadPkgs against the home state.
 func kaliDownloadPkgs(state string, pkgs []string, cacheDir string) ([]string, error) {
+	return kaliDownloadPkgsChunked(state, pkgs, cacheDir, nil)
+}
+
+// kaliDownloadPkgsChunked is kaliDownloadPkgs with an optional
+// chunk consumer (aptChunkFn, install-next3 quota peak fix):
+// cached .debs are delivered first (extract + prune frees
+// their space), then missing packages download in bounded
+// chunks, each chunk delivered before the next downloads.
+func kaliDownloadPkgsChunked(state string, pkgs []string, cacheDir string, onChunk aptChunkFn) ([]string, error) {
 	if drop := kaliSystemSatisfiedPkgs(state, pkgs); len(drop) > 0 {
 		kept := pkgs[:1]
 		for _, pkg := range pkgs[1:] {
@@ -607,52 +622,84 @@ func kaliDownloadPkgs(state string, pkgs []string, cacheDir string) ([]string, e
 		missing = pkgs
 	}
 	if len(missing) == 0 && len(cached) > 0 {
+		if err := deliverAptChunks(cached, onChunk); err != nil {
+			return cached, err
+		}
 		return cached, nil
+	}
+	// Streaming: cached .debs extract + prune first, freeing
+	// their cache space before any new download lands.
+	fetchedAll := append([]string{}, cached...)
+	if err := deliverAptChunks(cached, onChunk); err != nil {
+		return fetchedAll, err
 	}
 	aptGet, err := sysToolPath("apt-get")
 	if err != nil {
 		return nil, err
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
-	defer cancel()
-	args := append(kaliHomeAptOpts(state), "download")
-	args = append(args, missing...)
-	cmd := exec.CommandContext(ctx, aptGet, args...)
-	cmd.Dir = cacheDir
-	cmd.Env = aptEnv()
-	out, err := cmd.CombinedOutput()
-	if err != nil {
-		return nil, fmt.Errorf("home-dir apt-get download %s failed: %w\n%s", strings.Join(missing, " "), err, tailString(string(out), 2048))
+	chunks := [][]string{missing}
+	if onChunk != nil {
+		chunks = aptChunks(missing, aptDownloadChunkPkgs)
 	}
-	want := map[string]bool{}
-	for _, p := range pkgs {
-		want[p] = true
+	seen := map[string]bool{}
+	for _, f := range fetchedAll {
+		seen[f] = true
 	}
-	files, err := aptDownloadList(cacheDir)
-	if err != nil {
-		return nil, err
-	}
-	var fetched []string
-	for _, f := range files {
-		name := strings.SplitN(strings.TrimSuffix(f, ".deb"), "_", 2)[0]
-		if want[name] {
-			// Same candidate-version filter as the cache hit:
-			// a stale wrong-version .deb sitting in the cache
-			// must not be extracted alongside the fresh one.
-			if candidates != nil {
-				if v, ok := candidates[name]; ok {
-					enc := strings.ReplaceAll(v, ":", "%3a")
-					if !strings.HasPrefix(f, name+"_"+enc+"_") {
-						continue
+	for _, chunk := range chunks {
+		// 60m per chunk, not 15m: a slow proxy delivers a
+		// giant .deb (openjdk-25-jdk-headless 89M) at ~4M/min,
+		// so a 15m cap kills apt-get mid-file and leaves a
+		// truncated final-name .deb (ghidra lane, 25 Dec).
+		// Stall safety is Acquire::http::Timeout in the opts,
+		// not this total cap.
+		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Minute)
+		args := append(kaliHomeAptOpts(state), "download")
+		args = append(args, chunk...)
+		cmd := exec.CommandContext(ctx, aptGet, args...)
+		cmd.Dir = cacheDir
+		cmd.Env = aptEnv()
+		out, err := cmd.CombinedOutput()
+		cancel()
+		if err != nil {
+			return fetchedAll, fmt.Errorf("home-dir apt-get download %s failed: %w\n%s", strings.Join(chunk, " "), err, tailString(string(out), 2048))
+		}
+		want := map[string]bool{}
+		for _, p := range chunk {
+			want[p] = true
+		}
+		files, err := aptDownloadList(cacheDir)
+		if err != nil {
+			return fetchedAll, err
+		}
+		var chunkFiles []string
+		for _, f := range files {
+			name := strings.SplitN(strings.TrimSuffix(f, ".deb"), "_", 2)[0]
+			if want[name] && !seen[f] {
+				// Same candidate-version filter as the cache hit:
+				// a stale wrong-version .deb sitting in the cache
+				// must not be extracted alongside the fresh one.
+				if candidates != nil {
+					if v, ok := candidates[name]; ok {
+						enc := strings.ReplaceAll(v, ":", "%3a")
+						if !strings.HasPrefix(f, name+"_"+enc+"_") {
+							continue
+						}
 					}
 				}
+				if st, serr := os.Stat(filepath.Join(cacheDir, f)); serr == nil && st.Size() > 0 {
+					seen[f] = true
+					chunkFiles = append(chunkFiles, f)
+					fetchedAll = append(fetchedAll, f)
+				}
 			}
-			if st, serr := os.Stat(filepath.Join(cacheDir, f)); serr == nil && st.Size() > 0 {
-				fetched = append(fetched, f)
+		}
+		if onChunk != nil {
+			if err := onChunk(chunkFiles); err != nil {
+				return fetchedAll, fmt.Errorf("%w: %v", errAptChunkFailed, err)
 			}
 		}
 	}
-	return fetched, nil
+	return fetchedAll, nil
 }
 
 // kaliHomeDownloadFn is the seam downloadAptClosure calls for
@@ -666,6 +713,10 @@ var kaliHomeDownloadFn = downloadKaliHomeClosure
 // writes. One forced list refresh + retry on failure (rolling
 // versions move under stale lists).
 func downloadKaliHomeClosure(pkg, cacheDir string) ([]string, error) {
+	return downloadKaliHomeClosureChunked(pkg, cacheDir, nil)
+}
+
+func downloadKaliHomeClosureChunked(pkg, cacheDir string, onChunk aptChunkFn) ([]string, error) {
 	if err := os.MkdirAll(cacheDir, 0o755); err != nil {
 		return nil, fmt.Errorf("kali home apt %s: cannot create cache dir %s: %w", pkg, cacheDir, err)
 	}
@@ -695,7 +746,7 @@ func downloadKaliHomeClosure(pkg, cacheDir string) ([]string, error) {
 	if cerr != nil {
 		err = cerr
 	} else {
-		fetched, err = kaliDownloadPkgs(state, closure, cacheDir)
+		fetched, err = kaliDownloadPkgsChunked(state, closure, cacheDir, onChunk)
 	}
 	// Empty fetched with no error means every closure package
 	// was already extracted (marker) or system-satisfied:
@@ -703,6 +754,22 @@ func downloadKaliHomeClosure(pkg, cacheDir string) ([]string, error) {
 	// caller's binary lookup + verify still judge the result.
 	if err == nil {
 		return fetched, nil
+	}
+	if err != nil && errors.Is(err, errAptChunkFailed) {
+		// Extract/prune failed mid-chunk (quota is the usual
+		// cause): a lists refresh cannot fix that and only
+		// burns more quota. Already-extracted chunks stay
+		// marker-proven, so the retry resumes where it stopped.
+		return nil, fmt.Errorf("kali home apt %s: %w", pkg, err)
+	}
+	if err != nil && strings.Contains(err.Error(), "signal: killed") {
+		// Download hit the chunk time cap (slow proxy, giant
+		// .deb): a lists refresh cannot fix that. Partial
+		// cache is kept; the retry resumes from extracted
+		// markers and re-fetches only what is missing (a
+		// truncated partial .deb is deleted at extract time,
+		// aptExtractErrorIsCorruptDeb).
+		return nil, fmt.Errorf("kali home apt %s: download timed out — slow mirror/proxy, retry resumes from partial cache: %w", pkg, err)
 	}
 	if err != nil && strings.Contains(err.Error(), "Disk quota exceeded") {
 		// Quota is not stale lists: a forced apt-get update
@@ -720,7 +787,7 @@ func downloadKaliHomeClosure(pkg, cacheDir string) ([]string, error) {
 	if cerr != nil {
 		return nil, fmt.Errorf("kali home apt %s: %w (first attempt: %v)", pkg, cerr, err)
 	}
-	fetched, err = kaliDownloadPkgs(state, closure, cacheDir)
+	fetched, err = kaliDownloadPkgsChunked(state, closure, cacheDir, onChunk)
 	if err != nil {
 		return nil, fmt.Errorf("kali home apt %s: %w — home-dir apt state at %s, no sudo used; SHIKARI never runs sudo", pkg, err, state)
 	}

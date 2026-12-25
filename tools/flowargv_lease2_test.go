@@ -44,7 +44,9 @@ func TestLeaseNext2ArgvRedesigns(t *testing.T) {
 		"hakrawler.f2-js-endpoint-extraction-mode":   "hakrawler -u -s -t 1 -d 1 -timeout 30 -size 1024",
 		"hakrawler.f3-subs-mode-only-wildcard":       "hakrawler -u -subs -t 1 -d 1 -timeout 30 -size 1024",
 		"clairvoyance.f1-schema-reconstruct":         "clairvoyance https://lab.example.test/api/items?id=1 -o staged/out.json --concurrent-requests 1",
-		"jsubfinder.f1-js-file-subdomain-extraction": "jsubfinder search -f staged/input.txt -t 1 -o staged/out.json",
+		// Lease next3: f1 js variant single-url argv par
+		// gaya (flowargv_lease3_test.go), f2 list named.
+		"jsubfinder.f1-js-file-subdomain-extraction": "jsubfinder search -u https://lab.example.test -t 1 -o staged/out.json",
 		"shortscan.f1-iis-gated-detect":              "shortscan --output json --norecurse --isvuln --concurrency 2 --timeout 5 https://lab.example.test",
 	}
 	for id, want := range cases {
