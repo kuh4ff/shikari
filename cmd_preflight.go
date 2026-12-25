@@ -35,6 +35,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 	"time"
@@ -42,6 +43,7 @@ import (
 	"shikari/core"
 	"shikari/core/keys"
 	"shikari/core/preflight"
+	"shikari/core/provision"
 	"shikari/tools"
 )
 
@@ -184,10 +186,21 @@ func printToolsRunPreflight(args []string) {
 		fmt.Println("  next action: re-run with --payloads --approve payloads for payload-class tools; exploit-class needs its explicit --approve <class>-exploit (one value per run)")
 	}
 	fmt.Printf("tools preflight: missing binaries (blocked, not covered): %d distinct tool(s)%s\n", len(missing), queueSuffix(missing))
+	// Hunt-next5: WSL is a Windows concept; on Linux this
+	// line printed "linux-only tools blocked" on a Linux
+	// hunt where they were running natively. Windows only.
 	if wslOK {
 		fmt.Printf("tools preflight: WSL (%s) missing linux tools: %d distinct tool(s)%s\n", distro, len(wslMissing), queueSuffix(wslMissing))
-	} else {
+	} else if runtime.GOOS == "windows" {
 		fmt.Println("tools preflight: WSL not available -- linux-only tools blocked; " + tools.WSLWarning())
+	}
+	// Hunt-next5: wordlist/template provision was the silent
+	// root blocker for ffuf/gobuster/feroxbuster/nuclei/arjun
+	// in the lab hunt and the hunt never named the consent
+	// command. Name it once, download nothing here.
+	if st := provision.GetStatus(); !st.Ready() {
+		fmt.Printf("tools preflight: provision data missing (wordlists missing: %s; nuclei templates ready: %v) -- ffuf/gobuster/feroxbuster/nuclei/arjun flows stay blocked until: shikari provision fetch --yes (one-time consent, pinned SHA-256)\n",
+			strings.Join(st.WordlistsMiss, ","), st.TemplatesReady)
 	}
 }
 

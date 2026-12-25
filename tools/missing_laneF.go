@@ -120,6 +120,20 @@ func InstallMissing(ctx context.Context, plan MissingPlan,
 	installOne func(name string) error,
 	installWSL func(ctx context.Context, names []string) (map[string]string, error),
 ) MissingInstallResult {
+	return InstallMissingProgress(ctx, plan, installOne, installWSL, nil)
+}
+
+// InstallMissingProgress is InstallMissing with a per-tool
+// progress callback (NEXT5 install-consent): onEvent(name,
+// status, detail) with status start|ok|fail, so a hunt-start
+// consent install shows [i/N] movement instead of silence.
+// A failure never stops the rest; every outcome is named in
+// the result (distinct counts).
+func InstallMissingProgress(ctx context.Context, plan MissingPlan,
+	installOne func(name string) error,
+	installWSL func(ctx context.Context, names []string) (map[string]string, error),
+	onEvent func(name, status, detail string),
+) MissingInstallResult {
 	res := MissingInstallResult{Failed: map[string]string{}, Manual: plan.Manual, Unknown: plan.Unknown}
 	if installOne == nil {
 		installOne = func(name string) error {
@@ -136,25 +150,39 @@ func InstallMissing(ctx context.Context, plan MissingPlan,
 			return r.Blocked, nil
 		}
 	}
+	emit := func(name, status, detail string) {
+		if onEvent != nil {
+			onEvent(name, status, detail)
+		}
+	}
 	for _, name := range plan.Windows {
+		emit(name, "start", "")
 		if err := installOne(name); err != nil {
 			res.Failed[name] = err.Error()
+			emit(name, "fail", err.Error())
 		} else {
 			res.Installed = append(res.Installed, name)
+			emit(name, "ok", "")
 		}
 	}
 	if len(plan.WSL) > 0 {
+		for _, name := range plan.WSL {
+			emit(name, "start", "wsl pack")
+		}
 		blocked, err := installWSL(ctx, plan.WSL)
 		if err != nil {
 			for _, name := range plan.WSL {
 				res.Failed[name] = "wsl pack: " + err.Error()
+				emit(name, "fail", res.Failed[name])
 			}
 		} else {
 			for _, name := range plan.WSL {
 				if why, bad := blocked[name]; bad {
 					res.Failed[name] = why
+					emit(name, "fail", why)
 				} else {
 					res.Installed = append(res.Installed, name)
+					emit(name, "ok", "wsl")
 				}
 			}
 		}

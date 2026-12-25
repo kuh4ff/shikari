@@ -1494,7 +1494,7 @@ func bundleLedgerFiles(m *bundleModel, runDir string) (map[string][]byte, map[st
 	holeJSON, _ := json.MarshalIndent(holes, "", "  ")
 	files["coverage-holes.json"] = append(holeJSON, '\n')
 	files["journal/coverage-holes.json"] = append(holeJSON, '\n')
-	for _, name := range []string{"missing-tools.json", "deferred-discover.json"} {
+	for _, name := range []string{"missing-tools.json", "deferred-discover.json", "install-consent.json"} {
 		for _, cand := range []string{name, filepath.Join("discovery", name)} {
 			if data, err := os.ReadFile(filepath.Join(runDir, cand)); err == nil && len(data) > 0 {
 				files["journal/"+name] = []byte(redactArtifactText("journal/"+name, data))
@@ -2281,6 +2281,14 @@ func maybeGenerateReportBundleSnapshot(args []string, runDir, target, phase stri
 	// so TUI freshness can assert it instead of assuming.
 	if _, serr := os.Stat(filepath.Join(dir, "report.md")); serr != nil {
 		wrapped := fmt.Errorf("report bundle failed: bundle dir %s landed without report.md: %w", dir, serr)
+		writeBundleError(runDir, phase, wrapped)
+		return "", wrapped
+	}
+	// Lane C ALLRUN: on-disk verify -- har registry row ka excerpt
+	// non-empty + raw/chapter link targets exist non-empty, checked
+	// on what landed, not only the in-memory pre-write assertion.
+	if verr := verifyReportToolExcerpts(dir); verr != nil {
+		wrapped := fmt.Errorf("report bundle failed: %w", verr)
 		writeBundleError(runDir, phase, wrapped)
 		return "", wrapped
 	}

@@ -92,12 +92,14 @@ func autoApproveOn(args []string) bool {
 }
 
 // checkAutoApproveFlags validates the approval flags on a
-// command line: --yes still does not exist and is refused
-// loudly; --auto-approve is the one explicit per-run opt-in
-// and is accepted only in its exact spelling.
+// command line. NEXT5: --yes EXISTS but means install consent
+// only (hunt-start missing-tool install, install_consent_
+// next5.go) — it grants no approve gate and is never read by
+// autoApproveOn. --auto-approve remains the one explicit
+// per-run gate opt-in, accepted only in its exact spelling.
 func checkAutoApproveFlags(args []string) error {
-	if hasFlag(args, "--yes") {
-		return fmt.Errorf("no --yes flag exists: use --auto-approve for the explicit per-run auto-approve opt-in")
+	if hasFlag(args, "--yes") && hasFlag(args, "--no-install") {
+		return fmt.Errorf("--yes (install consent) and --no-install contradict each other - pass exactly one")
 	}
 	for _, a := range args {
 		if strings.HasPrefix(a, "--auto-approve=") {

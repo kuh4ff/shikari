@@ -147,11 +147,12 @@ func TestAggressiveWithApproveArmsPayloads(t *testing.T) {
 	}
 }
 
-// --yes still does not exist: passing it to hunt is refused
-// loudly. --auto-approve is the explicit per-run opt-in
-// (user order 22 Dec 2026): hunt accepts it, arms payload
-// mode by itself, banners it, and records it in the manifest
-// - while scope/destructive guards stay in force.
+// NEXT5: --yes exists but is INSTALL consent only — it must
+// never arm auto-approve/payloads. --yes + --no-install is a
+// loud contradiction refusal. --auto-approve is the explicit
+// per-run gate opt-in (user order 22 Dec 2026): hunt accepts
+// it, arms payload mode by itself, banners it, and records it
+// in the manifest - while scope/destructive guards stay.
 func TestAggressiveRefusesYesAcceptsAutoApprove(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte("ok"))
@@ -159,12 +160,15 @@ func TestAggressiveRefusesYesAcceptsAutoApprove(t *testing.T) {
 	defer srv.Close()
 	dir := aggressiveHuntSetup(t, srv)
 	chdir(t, dir)
-	err := cmdHunt([]string{"--modules", "a01,a05", "--safe", "--yes"})
-	if err == nil {
-		t.Fatal("cmdHunt --yes must be refused")
+	if autoApproveOn([]string{"--yes"}) {
+		t.Fatal("--yes must never turn auto-approve on (install consent only)")
 	}
-	if !strings.Contains(err.Error(), "no --yes flag exists") {
-		t.Fatalf("cmdHunt --yes refusal must name the missing flag: %v", err)
+	err := cmdHunt([]string{"--modules", "a01,a05", "--safe", "--yes", "--no-install"})
+	if err == nil {
+		t.Fatal("cmdHunt --yes --no-install must be refused")
+	}
+	if !strings.Contains(err.Error(), "contradict") {
+		t.Fatalf("cmdHunt --yes/--no-install refusal must name the contradiction: %v", err)
 	}
 	// --auto-approve alone (no --payloads, no --approve):
 	// payload mode armed by the opt-in itself.

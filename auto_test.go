@@ -279,7 +279,7 @@ func TestRunOrchestratedDiscoverTwinAdapters(t *testing.T) {
 	}
 	defer stop()
 	e := targets.Entry{Host: "127.0.0.1", Port: port}
-	res, err := runOrchestratedDiscover(e, targets.DefaultModules, false, false, true, nil)
+	res, err := runOrchestratedDiscover(e, targets.DefaultModules, false, false, true, nil, nil)
 	if err != nil {
 		t.Fatalf("runOrchestratedDiscover (adapters wired): %v", err)
 	}

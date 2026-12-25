@@ -327,6 +327,13 @@ func Resolve(name string) (path, source string, ok bool) {
 		candidates = []string{binary + ".exe", binary + ".bat", binary + ".cmd", binary}
 	} else {
 		candidates = []string{binary}
+		// Hunt-next5: apt renames testssl.sh to /usr/bin/testssl;
+		// the catalog binary testssl.sh never resolves there, so
+		// an installed testssl read as tool-missing in the lab
+		// hunt. The bare name is a fallback only, .sh wins first.
+		if binary == "testssl.sh" {
+			candidates = append(candidates, "testssl")
+		}
 	}
 	for _, d := range searchDirs() {
 		if d.dir == "" {
@@ -348,8 +355,10 @@ func Resolve(name string) (path, source string, ok bool) {
 			return p, d.label, true
 		}
 	}
-	if p, err := exec.LookPath(binary); err == nil {
-		return p, SourcePATH, true
+	for _, cand := range candidates {
+		if p, err := exec.LookPath(cand); err == nil {
+			return p, SourcePATH, true
+		}
 	}
 	return "", "", false
 }

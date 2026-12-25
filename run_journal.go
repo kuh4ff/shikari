@@ -1006,7 +1006,12 @@ func buildRegistryAccounting(m *bundleModel, j *journalData) []registryRow {
 					}
 				}
 			}
-			if (r.ParsedCount != nil && *r.ParsedCount > 0) || r.Assets > 0 || r.Findings > 0 {
+			// Hunt-next5: a done record with real stdout bytes
+			// is answered evidence too. bxss/x8/gitleaks ran
+			// with output in the lab hunt but a degraded-empty
+			// outcome overrode ran because only parsed/assets/
+			// findings counted here.
+			if (r.ParsedCount != nil && *r.ParsedCount > 0) || r.Assets > 0 || r.Findings > 0 || (st == "ran" && r.StdoutBytes > 0) {
 				for _, k := range []string{r.Name, canonicalToolName(r.Name), r.Module, "tools_" + r.Name} {
 					parsedEvidence[strings.ToLower(k)] = true
 				}

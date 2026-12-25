@@ -159,6 +159,11 @@ func cmdAuto(args []string) error {
 		return fmt.Errorf("auto mode: --payloads needs --approve payloads (no payloads sent)")
 	}
 	modules := targets.DefaultModules
+	if allRunRequested(args) { // Lane C ALLRUN
+		modules = allRunModules()
+		modulesFlag = ""
+	}
+	applyAllToolsMode(args)
 	if modulesFlag != "" {
 		modules = strings.Split(modulesFlag, ",")
 		for i := range modules {
@@ -298,7 +303,7 @@ func cmdAuto(args []string) error {
 			fmt.Printf("auto [%s] skipped: already done (resume)\n", slug)
 			continue
 		}
-		res := runAutoTarget(e, outAbs, modules, payloadMode, autoApproveOn(args), vendorRoot, noAI, autoSt, stratEng)
+		res := runAutoTarget(e, outAbs, modules, payloadMode, autoApproveOn(args), vendorRoot, noAI, autoSt, stratEng, installConsentForwardArgs(args))
 		if res.Status == "done" {
 			if err := ckpt.Done("auto", slug,
 				fmt.Sprintf("%d endpoints, %d candidates, %d confirmed", res.Endpoints, res.Candidates, res.Confirmed)); err != nil {
@@ -575,7 +580,7 @@ func autoContinueAfterPhase(phase string, err error, artifactPresent bool) bool 
 	return false
 }
 
-func runAutoTarget(e targets.Entry, outAbs string, modules []string, payloadMode bool, autoApprove bool, vendorRoot string, noAI bool, runStore *store.Store, stratEng *strategy.Engine) (res autoResult) {
+func runAutoTarget(e targets.Entry, outAbs string, modules []string, payloadMode bool, autoApprove bool, vendorRoot string, noAI bool, runStore *store.Store, stratEng *strategy.Engine, installArgs []string) (res autoResult) {
 	slug := e.Slug()
 	res = autoResult{
 		Target:  e.Addr(),
@@ -720,7 +725,7 @@ func runAutoTarget(e targets.Entry, outAbs string, modules []string, payloadMode
 		// phases 4–6 below. A pre-pass failure never fails the
 		// target — cmdDiscover --deep is the artifact writer.
 		var dagEndpoints []string
-		if res, derr := runOrchestratedDiscover(e, modules, payloadMode, autoApprove, false, stratEng); derr != nil {
+		if res, derr := runOrchestratedDiscover(e, modules, payloadMode, autoApprove, false, stratEng, installArgs); derr != nil {
 			fmt.Printf("auto [%s] orchestrated discover pre-pass failed (continuing with cmdDiscover): %s\n", slug, core.Redact(derr.Error()))
 		} else {
 			fmt.Printf("auto [%s] orchestrated discover cross-check: DAG found %d endpoint URL(s)\n", slug, len(res.State.Endpoints))
@@ -809,6 +814,7 @@ func runAutoTarget(e targets.Entry, outAbs string, modules []string, payloadMode
 	if autoApprove {
 		huntArgs = append(huntArgs, "--auto-approve")
 	}
+	huntArgs = append(huntArgs, installArgs...)
 	if err := autoPhase(slug, "hunt", func() error { return cmdHunt(huntArgs) }); err != nil {
 		if _, serr := os.Stat("candidates.json"); !autoContinueAfterPhase("hunt", err, serr == nil) {
 			return fail("hunt: " + core.Redact(err.Error()))
@@ -909,7 +915,7 @@ func runAutoTarget(e targets.Entry, outAbs string, modules []string, payloadMode
 //     (auto_test.go) proves the path; the production switch waits
 //     on the plan/62 reproduction gate (DAG discovery must
 //     reproduce cmdDiscover's numbers first).
-func runOrchestratedDiscover(e targets.Entry, mods []string, payloadMode bool, autoApprove bool, wireAdapters bool, stratEng *strategy.Engine) (*orchestrate.RunResult, error) {
+func runOrchestratedDiscover(e targets.Entry, mods []string, payloadMode bool, autoApprove bool, wireAdapters bool, stratEng *strategy.Engine, installArgs []string) (*orchestrate.RunResult, error) {
 	s, err := loadScope(nil) // scope.yaml in the target dir
 	if err != nil {
 		return nil, err
@@ -946,6 +952,7 @@ func runOrchestratedDiscover(e targets.Entry, mods []string, payloadMode bool, a
 			if autoApprove {
 				huntArgs = append(huntArgs, "--auto-approve")
 			}
+			huntArgs = append(huntArgs, installArgs...)
 			if err := cmdHunt(huntArgs); err != nil {
 				return nil, err
 			}

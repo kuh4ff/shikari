@@ -2838,15 +2838,15 @@
       "scan",
       "file",
       "-f",
-      "{input_file}",
+      "-",
       "--screenshot-path",
       "{output_file}",
       "--threads",
-      "2"
+      "1"
      ],
-     "stdin": "",
+     "stdin": "hosts",
      "flags_verified": true,
-     "verification": "batch12-16: threads pinned; evidence only, one screenshotter per session; flags present in --help captured from bin/gowitness"
+     "verification": "lease next5 26 Dec 2026: upstream gowitness 3.2.2 scan file --help -f - stdin (bare host http+https prepend); lab stdin 2 URL --threads 1 = 1 sequential Chrome page load/URL status 200 (screenshot sandbox Chrome timeout, load count only). Bounded-stdin lease: page loads <=20 derivation-enforced, file-path shape refuse. f1 list flow; f2 single next3 covered"
     },
     {
      "phase": "discover",
@@ -4831,6 +4831,16 @@
       "-cmd",
       "-config",
       "scanner.threadPerHost=1",
+      "-config",
+      "network.ratelimit.rules.rule.description=shikari",
+      "-config",
+      "network.ratelimit.rules.rule.enabled=true",
+      "-config",
+      "network.ratelimit.rules.rule.matchString={host}",
+      "-config",
+      "network.ratelimit.rules.rule.matchRegex=false",
+      "-config",
+      "network.ratelimit.rules.rule.requestsPerSecond=5",
       "-quickurl",
       "{base_url}",
       "-quickout",
@@ -4838,7 +4848,7 @@
      ],
      "stdin": "",
      "flags_verified": true,
-     "verification": "upstream shape proof 25 Dec 2026 (Lane L): Kali zaproxy -h -cmd/-config kvpair/-quickurl/-quickout (config key scanner.threadPerHost shape-only, value semantics not separately proven); binary absent on VM"
+     "verification": "upstream shape proof 26 Dec 2026 (lease next5): ZAP 2.17.1 lab (network add-on 0.33.0) -config network.ratelimit.rules.rule.* keys accepted + config.xml me ek rule persist (description/enabled/matchString/matchRegex/requestsPerSecond, groupBy default); official Rate Limit docs requestsPerSecond = max req/sec host matcher. Timing spacing sandbox Java-TCP intercept se measure nahi hua, named caveat. delayInMs deprecated, use nahi. Gates unchanged (f2/f4 approve:exploit)"
     }
    ],
    "parse": {

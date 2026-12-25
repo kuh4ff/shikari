@@ -250,6 +250,12 @@ func BudgetFromArgv(argv []string, stdin string) (hosts []string, rate int, ok b
 			// ke andar) + sslyze --reneg single command
 			// (tool_budget_lease4.go).
 			rate = 1
+		} else if r, ok := leaseNext5Rate(tool, argv, stdin); ok {
+			// Lease next5 lane: zaproxy Network Rate
+			// Limit config (rate = requestsPerSecond)
+			// + gowitness bounded-stdin page loads
+			// (tool_budget_lease5.go).
+			rate = r
 		} else {
 			return nil, 0, false
 		}
@@ -318,6 +324,10 @@ func RewriteArgvRate(argv []string, rate int) []string {
 	if len(out) > 0 {
 		out = rewritePacingForGrant(ToolNameFromArgv0(out[0]), out, rate)
 	}
+	// Lease next5: zaproxy ratelimit requestsPerSecond
+	// bhi grant par rewrite ho, warna partial grant
+	// outrun hoga.
+	out = rewriteZaproxyRateForGrant(out, rate)
 	return out
 }
 

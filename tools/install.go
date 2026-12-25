@@ -906,39 +906,12 @@ func download(ctx context.Context, url string) (string, error) {
 }
 
 func downloadAs(ctx context.Context, url, assetName string) (string, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
-	if err != nil {
-		return "", err
-	}
-	req.Header.Set("User-Agent", "shikari-tools/1.0")
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		return "", fmt.Errorf("download %s failed: %w", url, err)
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("download %s: HTTP %d", url, resp.StatusCode)
-	}
-	suffix := ""
-	if assetName != "" {
-		lower := strings.ToLower(assetName)
-		for _, ext := range []string{".tar.gz", ".tgz", ".zip", ".gz", ".exe"} {
-			if strings.HasSuffix(lower, ext) {
-				suffix = ext
-				break
-			}
-		}
-	}
-	f, err := os.CreateTemp(BundledDir(), "shikari-tool-*"+suffix)
-	if err != nil {
-		return "", err
-	}
-	defer f.Close()
-	if _, err := io.Copy(f, resp.Body); err != nil {
-		os.Remove(f.Name())
-		return "", fmt.Errorf("download %s failed: %w", url, err)
-	}
-	return f.Name(), nil
+	// NEXT5: resumable .part download with progress lines
+	// (download_resume_next5.go). Same contract as before:
+	// complete bytes in a temp file keeping the asset suffix,
+	// caller removes it; checksum verification stays with the
+	// installers.
+	return downloadResumable(ctx, url, assetName)
 }
 
 // parseChecksums parses a checksums file ("<sha256>  <file>" or
@@ -1169,8 +1142,19 @@ func installGithubRelease(ctx context.Context, entry *Tool) (*InstallResult, err
 	ctx, cancel := context.WithTimeout(ctx, githubReleaseTimeout)
 	defer cancel()
 	rel, err := fetchReleaseTag(ctx, entry.Repo, entry.Version)
+	apiNote := ""
 	if err != nil {
-		return nil, fmt.Errorf("install %s: %w", entry.Name, err)
+		// Pinned version + pinned asset SHA: the API lookup is
+		// not needed to locate or trust the download, and its
+		// unauthenticated rate limit must not block install
+		// (lane B2 feroxbuster 403). Fall back to the direct
+		// release URL; the SHA pin check below still gates it.
+		if fb := pinnedReleaseFallback(entry, runtime.GOOS); fb != nil {
+			rel = fb
+			apiNote = "; GitHub API lookup failed, used pinned direct download URL"
+		} else {
+			return nil, fmt.Errorf("install %s: %w", entry.Name, err)
+		}
 	}
 	asset := PickReleaseAsset(entry.AssetFor(runtime.GOOS), rel.Assets)
 	if asset == nil {
@@ -1185,11 +1169,25 @@ func installGithubRelease(ctx context.Context, entry *Tool) (*InstallResult, err
 		return nil, fmt.Errorf("install %s: %w", entry.Name, err)
 	}
 	defer os.Remove(tmp)
-	note := ""
+	note := apiNote
 	if entry.Version != "" {
-		note = "pinned release " + entry.Version
+		note = "pinned release " + entry.Version + note
 	} else {
 		note = "unpinned latest release " + rel.TagName + " (catalog entry pins no version)"
+	}
+	// Pinned asset SHA-256 (lane ALLRUN-B): checked first and
+	// regardless of upstream checksums — x8/findomain publish
+	// no checksums file and previously installed unverified.
+	pinnedSHA := githubReleasePin(entry.Name, asset.Name)
+	if pinnedSHA != "" {
+		got, err := sha256File(tmp)
+		if err != nil {
+			return nil, fmt.Errorf("install %s: cannot hash download: %w", entry.Name, err)
+		}
+		if !strings.EqualFold(got, pinnedSHA) {
+			return nil, fmt.Errorf("install %s: SHA-256 mismatch for %s (pinned %s, got %s) — refusing install", entry.Name, asset.Name, pinnedSHA, got)
+		}
+		note += "; SHA-256 verified against SHIKARI pin"
 	}
 	if sums := findChecksumsAssetFor(rel.Assets, asset.Name); sums != nil {
 		sumsPath, err := download(ctx, sums.BrowserDownloadURL)
@@ -1202,9 +1200,10 @@ func installGithubRelease(ctx context.Context, entry *Tool) (*InstallResult, err
 			return nil, fmt.Errorf("install %s: cannot read checksums file: %w", entry.Name, err)
 		}
 		want, ok := checksumForAsset(parseChecksums(data), asset.Name)
-		if !ok {
-			// Checksums published but no entry for this asset:
-			// proceed, but say so — the install is unverified.
+		if !ok && pinnedSHA == "" {
+			// Checksums published but no entry for this asset
+			// and no SHIKARI pin: proceed, but say so — the
+			// install is unverified.
 			note += "; checksums file " + sums.Name + " published but no entry for " + asset.Name + " — installed unverified"
 		} else {
 			got, err := sha256File(tmp)
@@ -1216,7 +1215,7 @@ func installGithubRelease(ctx context.Context, entry *Tool) (*InstallResult, err
 			}
 			note += "; SHA-256 verified against upstream " + sums.Name
 		}
-	} else {
+	} else if pinnedSHA == "" {
 		note += "; no checksums file published for this release — installed unverified"
 	}
 	dest, err := extractBinaryAs(tmp, asset.Name, entry.Binary, BundledDir())
@@ -1256,7 +1255,13 @@ func pipModuleName(entry *Tool) (string, error) {
 		return *entry.Module, nil
 	}
 	base := entry.Package
-	if i := strings.Index(base, "["); i >= 0 {
+	// Strip extras AND any version specifier / marker: a pinned
+	// package ("uro==1.0.2", lane ALLRUN-B) must derive module
+	// "uro", not "uro==1.0.2". The old code stripped only "[",
+	// so every pinned pip entry needed an explicit Module field
+	// to install at all — pinning a package silently broke its
+	// launcher derivation.
+	if i := strings.IndexAny(base, "[=<>~!; \t"); i >= 0 {
 		base = base[:i]
 	}
 	return strings.ReplaceAll(base, "-", "_"), nil
@@ -1618,7 +1623,7 @@ func installPip(ctx context.Context, entry *Tool) (*InstallResult, error) {
 		return nil, fmt.Errorf("install %s: %w", entry.Name, err)
 	}
 	pipArgs := append(append([]string{}, pipArgv[1:]...), "-m", "pip", "install", "--target", target, entry.Package)
-	out, err := runCmd(ctx, "", nil, pipArgv[0], pipArgs...)
+	out, err := runCmd(ctx, "", bundledPathEnv(), pipArgv[0], pipArgs...)
 	if err != nil {
 		return nil, fmt.Errorf("install %s: %w", entry.Name, err)
 	}

@@ -741,7 +741,19 @@ NOT findings — run validate next).
              explicit --approve <capability> typed for this run
              confirms that capability's operations (e.g.
              --payloads --approve payloads runs deep SSRF probes
-             non-interactively). There is no --yes flag.
+             non-interactively).
+  --yes        install consent ONLY: at hunt start, install
+             every missing installable tool (count + size
+             estimate printed first) without the prompt, then
+             hunt. Grants NO approve gate, payloads or
+             auto-approve. Without --yes an interactive hunt
+             asks once [y/N]; non-interactive/TUI hunts ask
+             nothing, download nothing, and named-skip.
+  --no-install never ask, never download missing tools this
+             run; skips named in install-consent.json/report.
+  --install-tools core|<name,name>
+             limit the install-consent plan to the core six
+             or the named catalog tools.
   --auto-approve   explicit per-run opt-in (default OFF, never
              saved, no env/config/scope enable): auto-approves
              EVERY approve-gated gate in this run - payloads
@@ -4089,7 +4101,17 @@ func cmdHunt(args []string) error {
 	if _, err := runCredentialPreflight("hunt", args, runDir); err != nil {
 		return err
 	}
-	printToolsRunPreflight(args) // tools-run lane D: approve/missing/WSL queue up front
+	// NEXT5 install-consent: missing installable tools ginati +
+	// size estimate + EK consent (prompt / --yes), bina consent
+	// download 0 aur named skips, consent par progress/resume/
+	// checksum install — sab pehle target request se pehle.
+	// Flag conflict / unknown --install-tools hunt refuse karta
+	// hai; declined/not-asked/partial-fail par hunt named skips
+	// ke saath aage badhta hai.
+	if err := huntInstallConsent(args, runDir); err != nil {
+		return err
+	}
+	printToolsRunPreflight(args) // tools-run lane D: approve/missing/WSL queue up front (post-consent truth)
 	c := huntClient(s)
 	// Resilience Phase A (A5): proxy pool from
 	// config/proxies.yaml. A missing file (or an empty

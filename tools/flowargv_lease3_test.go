@@ -15,7 +15,7 @@ func TestLeaseNext3ArgvRedesigns(t *testing.T) {
 		"jsubfinder.f1-js-file-subdomain-extraction": "jsubfinder search -u https://lab.example.test -t 1 -o staged/out.json",
 		"jsubfinder.f2-url-list-mode-feeding":        "jsubfinder search -f staged/input.txt -t 1 -o staged/out.json",
 		"gowitness.f2-single-url-evidence-shot":      "gowitness scan single --url https://lab.example.test --screenshot-path staged/out.json --threads 1",
-		"gowitness.f1-screenshot-live-in-scope":      "gowitness scan file -f staged/input.txt --screenshot-path staged/out.json --threads 2",
+		"gowitness.f1-screenshot-live-in-scope":      "gowitness scan file -f - --screenshot-path staged/out.json --threads 1", // lease next5 bounded-stdin redesign
 		// Title-sahi split, lease phir bhi named.
 		"joomscan.f2-component-enumeration":    "joomscan -u https://lab.example.test --enumerate-components",
 		"joomscan.f1-fingerprint-gated-detect": "joomscan -u https://lab.example.test",

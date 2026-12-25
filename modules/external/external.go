@@ -27,6 +27,7 @@ import (
 
 	"shikari/core"
 	"shikari/core/events"
+	"shikari/core/provision"
 	"shikari/core/strategy"
 	"shikari/core/toolwatch"
 	"shikari/discovery"
@@ -166,6 +167,16 @@ func templatesDirCandidates() []string {
 	home := ""
 	if h, err := os.UserHomeDir(); err == nil {
 		home = filepath.Join(h, "nuclei-templates")
+	}
+	// Hunt-next5: the pinned provision cache (`shikari
+	// provision fetch --yes`, SHA-256 verified) was missing
+	// from this candidate list, so the legacy nuclei runner
+	// said "no templates" even after the user consented and
+	// fetched them; only multiflow shard flows saw the cache.
+	// It ranks with the exe bundle (both are the set this
+	// binary was built to scan), ahead of the repo walk-up.
+	if pr := provision.TemplatesRoot(); pr != "" {
+		exeDirs = append(exeDirs, pr)
 	}
 	return orderTemplatesDirCandidates(strings.TrimSpace(os.Getenv(templatesEnv)), exeDirs, walkUp, home)
 }
@@ -826,7 +837,7 @@ func runNucleiScopeOnce(inv discovery.Inventory, header string, opts core.RunOpt
 	}
 	tdirs := templatesDirCandidates()
 	if len(tdirs) == 0 {
-		return nil, journalSkipNote("nuclei", "no nuclei templates found - ship the bundled templates (tools/nuclei-templates) or set $SHIKARI_TEMPLATES_DIR"), nil, 0, 0, nucleiShardInfo{}
+		return nil, journalSkipNote("nuclei", "no nuclei templates found - run `shikari provision fetch --yes` (consent, pinned SHA-256) or set $SHIKARI_TEMPLATES_DIR"), nil, 0, 0, nucleiShardInfo{}
 	}
 	roots := NucleiTargetsScoped(inv, s) // wave9 roots+endpoints, batch10 scope-filtered
 	if len(roots) == 0 {

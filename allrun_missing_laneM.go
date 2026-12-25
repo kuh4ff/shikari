@@ -1038,7 +1038,19 @@ func multiflowBridgeSupplyInputs(runDir string, s *core.Scope, job multiflow.Job
 		base := filepath.Join(runDir,
 			"multiflow-"+job.FlowID+"-"+job.ID())
 		if a["output_file"] == "" {
-			if strings.HasPrefix(job.FlowID, "gowitness.") {
+			if strings.HasPrefix(job.FlowID, "wafme0w.") {
+				// Hunt-next5: wafme0w rejects an unknown
+				// --output extension (".out" exit 1 in the
+				// lab hunt, every flow); it wants .json.
+				a["output_file"] = base + ".json"
+			} else if strings.HasPrefix(job.FlowID, "sourcemapper.") {
+				// -output is a directory it unpacks into,
+				// not a file.
+				a["output_file"] = base + "-maps"
+				if write {
+					_ = os.MkdirAll(a["output_file"], 0o755)
+				}
+			} else if strings.HasPrefix(job.FlowID, "gowitness.") {
 				// --screenshot-path is a directory.
 				a["output_file"] = base + "-shots"
 				if write {

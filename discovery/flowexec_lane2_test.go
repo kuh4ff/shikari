@@ -145,6 +145,14 @@ func allApprovals() map[string]bool {
 // approve:payloads); windows no-wsl 248->264 lease
 // 47->31; wsl 323->340 lease 73->56. Approve 135 /
 // manual 38 har scenario me unchanged.
+// Lease next5 (26 Dec): lease -6 distinct (zaproxy 5
+// ratelimit config, gowitness f1 bounded-stdin).
+// All-approve built 340->346 lease 55->49; auto
+// 234->235 lease 31->30 (zaproxy auto flows exploit-
+// choke par approve-required hi, sirf gowitness auto
+// cover); windows no-wsl 264->265 lease 31->30
+// (zaproxy WSL-side); wsl 340->346 lease 56->50.
+// Approve 135 / manual 38 unchanged.
 func TestFlowExecClassifyCounts(t *testing.T) {
 	scenarios := []struct {
 		name  string
@@ -152,33 +160,33 @@ func TestFlowExecClassifyCounts(t *testing.T) {
 		built int
 		gaps  map[string]int
 	}{
-		{"auto-only linux", func(r *FlowExecRequest) {}, 234, map[string]int{"approve-required": 135, "lease-uncovered": 31, "manual": 38, "missing-input": 4, "secret-input": 1}},
+		{"auto-only linux", func(r *FlowExecRequest) {}, 235, map[string]int{"approve-required": 135, "lease-uncovered": 30, "manual": 38, "missing-input": 4, "secret-input": 1}},
 		{"all-approve confirmed linux allowUnverified", func(r *FlowExecRequest) {
 			r.Approvals = allApprovals()
 			r.ApproveConfirmed = true
 			r.AllowUnverified = true
-		}, 340, map[string]int{"lease-uncovered": 55, "manual": 38, "missing-input": 8, "platform": 1, "secret-input": 1}},
+		}, 346, map[string]int{"lease-uncovered": 49, "manual": 38, "missing-input": 8, "platform": 1, "secret-input": 1}},
 		{"all-approve confirmed linux verified-only", func(r *FlowExecRequest) {
 			r.Approvals = allApprovals()
 			r.ApproveConfirmed = true
-		}, 336, map[string]int{"flags-unverified": 4, "lease-uncovered": 55, "manual": 38, "missing-input": 8, "platform": 1, "secret-input": 1}},
+		}, 342, map[string]int{"flags-unverified": 4, "lease-uncovered": 49, "manual": 38, "missing-input": 8, "platform": 1, "secret-input": 1}},
 		{"all-approve NOT confirmed linux allowUnverified", func(r *FlowExecRequest) {
 			r.Approvals = allApprovals()
 			r.AllowUnverified = true
-		}, 234, map[string]int{"approve-required": 135, "lease-uncovered": 31, "manual": 38, "missing-input": 4, "secret-input": 1}},
+		}, 235, map[string]int{"approve-required": 135, "lease-uncovered": 30, "manual": 38, "missing-input": 4, "secret-input": 1}},
 		{"all-approve confirmed windows no-wsl allowUnverified", func(r *FlowExecRequest) {
 			r.Approvals = allApprovals()
 			r.ApproveConfirmed = true
 			r.AllowUnverified = true
 			r.GOOS = "windows"
-		}, 264, map[string]int{"lease-uncovered": 31, "manual": 38, "missing-input": 1, "platform": 108, "secret-input": 1}},
+		}, 265, map[string]int{"lease-uncovered": 30, "manual": 38, "missing-input": 1, "platform": 108, "secret-input": 1}},
 		{"all-approve confirmed windows wsl allowUnverified", func(r *FlowExecRequest) {
 			r.Approvals = allApprovals()
 			r.ApproveConfirmed = true
 			r.AllowUnverified = true
 			r.GOOS = "windows"
 			r.WSLAvailable = true
-		}, 340, map[string]int{"lease-uncovered": 56, "manual": 38, "missing-input": 8, "secret-input": 1}},
+		}, 346, map[string]int{"lease-uncovered": 50, "manual": 38, "missing-input": 8, "secret-input": 1}},
 	}
 	for _, sc := range scenarios {
 		req := fullFlowExecTemplate()
@@ -337,8 +345,11 @@ func TestFlowExecAuditDimensions(t *testing.T) {
 	// ab built: dup 74/227->78/240; sslyze reneg split
 	// distinct +1), distinct argv 170->178,
 	// lease-covered 252->269.
-	if cls.Built != 340 || len(argvSeen) != 178 || dupGroups != 78 || dupFlows != 240 ||
-		offlineBuilt != 72 || leaseBuilt != 269 || len(binaryMismatch) != 13 {
+	// Lease next5: built +6 (zaproxy 5 ek hi argv dup
+	// group +1/+5, gowitness stdin argv distinct +1),
+	// distinct argv 178->180, lease-covered 269->275.
+	if cls.Built != 346 || len(argvSeen) != 180 || dupGroups != 79 || dupFlows != 245 ||
+		offlineBuilt != 72 || leaseBuilt != 275 || len(binaryMismatch) != 13 {
 		t.Fatalf("executor-built drift: built=%d distinctArgv=%d dup=%d/%d offline=%d lease=%d binaryMismatch=%d",
 			cls.Built, len(argvSeen), dupGroups, dupFlows, offlineBuilt, leaseBuilt, len(binaryMismatch))
 	}

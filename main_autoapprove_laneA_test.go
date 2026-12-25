@@ -94,8 +94,13 @@ func TestAutoApproveEnvAndSpellingNeverEnable(t *testing.T) {
 			t.Fatalf("%s must be refused loudly", spelling)
 		}
 	}
-	if err := checkAutoApproveFlags([]string{"--yes"}); err == nil {
-		t.Fatal("--yes must stay refused")
+	// NEXT5: --yes is install consent only; accepted by the
+	// flag check, never read as auto-approve.
+	if err := checkAutoApproveFlags([]string{"--yes"}); err != nil {
+		t.Fatalf("--yes (install consent) must be accepted: %v", err)
+	}
+	if autoApproveOn([]string{"--yes"}) {
+		t.Fatal("--yes must never turn auto-approve on")
 	}
 	if err := checkAutoApproveFlags([]string{"--auto-approve"}); err != nil {
 		t.Fatalf("exact --auto-approve must be accepted: %v", err)
