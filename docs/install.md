@@ -11,7 +11,6 @@ Supported platforms:
 | OS | Architectures | Notes |
 |---|---|---|
 | Linux | amd64, arm64 | Full catalog support (see [tools.md](tools.md)) |
-| macOS | arm64 (Apple Silicon) | No Intel (darwin/amd64) build — named error, not a silent failure |
 | Windows | amd64 | Native binary; 47 linux-only catalog tools need WSL (named per tool) |
 
 ## Linux
@@ -43,18 +42,11 @@ Uninstall (config and data are kept):
 curl -fsSL https://github.com/kuh4ff/shikari/releases/latest/download/install.sh | sh -s -- --uninstall
 ```
 
-## macOS (Apple Silicon)
+## macOS
 
-Same one command as Linux:
-
-```bash
-curl -fsSL https://github.com/kuh4ff/shikari/releases/latest/download/install.sh | sh
-shikari version
-```
-
-Installs per-user to `~/.local/bin/shikari`, checksum-verified. Intel Macs
-are not supported by a native build; use the Linux build inside a VM/WSL-
-equivalent, or build from source (below).
+Not supported — SHIKARI is published for Windows and Linux only.
+There is no macOS build; the installer refuses by name instead of
+failing silently.
 
 ## Windows
 
@@ -76,11 +68,11 @@ SHIKARI names those tools per tool instead of pretending they ran.
 
 Every platform archive plus `checksums.txt` is on the
 [releases page](https://github.com/kuh4ff/shikari/releases):
-`linux_amd64`, `linux_arm64`, `darwin_arm64`, `windows_amd64`.
+`linux_amd64`, `linux_arm64`, `windows_amd64`. No macOS archive exists.
 Verify before running:
 
 ```bash
-sha256sum -c checksums.txt   # Linux/macOS (shasum -a 256 -c also works)
+sha256sum -c checksums.txt   # Linux
 ```
 
 ```powershell

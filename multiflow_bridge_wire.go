@@ -122,6 +122,10 @@ func multiflowBridgeExecRequest(runDir string, s *core.Scope, job multiflow.Job,
 	if runtime.GOOS == "windows" {
 		_, wsl = tools.WSLAvailable()
 	}
+	// Lane M hook: stamp producer inputs (output/wordlist/
+	// input-list/apps/keyword/base_url) from hunt data
+	// before argv build; see allrun_missing_laneM.go.
+	job = multiflowBridgeSupplyInputs(runDir, s, job, !dryRun)
 	req := discovery.FlowExecRequest{
 		Scope:  s,
 		OutDir: runDir,
@@ -136,6 +140,16 @@ func multiflowBridgeExecRequest(runDir string, s *core.Scope, job multiflow.Job,
 		AllowUnverified: false,
 		WSLAvailable:    wsl,
 		DryRun:          dryRun,
+	}
+	// Lane M: FlowArgvInputFromJob does not map apps_file.
+	if req.Input.AppsFile == "" {
+		req.Input.AppsFile = job.Attrs["apps_file"]
+	}
+	// Successor lane1: same for resolvers_file (the second
+	// puredns placeholder); supply stamps it only from
+	// operator resolver data, never from the host list.
+	if req.Input.ResolversFile == "" {
+		req.Input.ResolversFile = job.Attrs["resolvers_file"]
 	}
 	if strings.TrimSpace(req.Stdin) == "" {
 		// Chain lane (25 Dec 2026): 51 distinct bridge flows
@@ -183,6 +197,9 @@ func multiflowStdinPayload(kind string, job multiflow.Job) string {
 			if strings.Contains(cand, "://") {
 				return cand + "\n"
 			}
+		}
+		if b := strings.TrimSpace(a["base_url"]); strings.Contains(b, "://") {
+			return strings.TrimSuffix(b, "/") + "/\n"
 		}
 		if h := hostOf(job.Target); h != "" {
 			return "https://" + h + "/\n"

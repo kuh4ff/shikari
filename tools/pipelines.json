@@ -2696,13 +2696,13 @@
       "-p",
       "Gxss",
       "-c",
-      "5",
+      "1",
       "-o",
       "{output_file}"
      ],
      "stdin": "urls",
      "flags_verified": true,
-     "verification": "flags present in --help output captured from bin/gxss"
+     "verification": "lease next4 25 Dec 2026: local bin/gxss --help -c concurrency default 50, pin 1 sequential; lab 1 GET/param, bounded-stdin lease (params<=20 derivation-enforced)"
     }
    ],
    "parse": {
@@ -2742,12 +2742,12 @@
       "-payload",
       "confirm(1)",
       "-c",
-      "2",
+      "1",
       "-s"
      ],
      "stdin": "urls",
      "flags_verified": true,
-     "verification": "flags present in --help output captured from bin/airixss"
+     "verification": "lease next4 25 Dec 2026: local bin/airixss --help -c concurrency default 50, pin 1 sequential; lab 1 GET/URL subresource fetch nahi, bounded-stdin lease (lines<=20 derivation-enforced)"
     }
    ],
    "parse": {
@@ -3217,11 +3217,11 @@
      "variant": "default",
      "argv": [
       "-t",
-      "2"
+      "1"
      ],
      "stdin": "ips",
      "flags_verified": true,
-     "verification": "flags present in --help output captured batch06 from laptop bin/ (-h, help.txt/lab)"
+     "verification": "lease next4 25 Dec 2026: local bin/hakip2host --help -t threads default 32, pin 1 sequential; lab 1 TLS connect/IP + PTR, bounded-stdin lease (lines<=20 derivation-enforced)"
     }
    ],
    "parse": {
@@ -4550,7 +4550,8 @@
      "phase": "discover",
      "variant": "default",
      "argv": [
-      "-a=1",
+      "-a",
+        "1",
       "-t",
       "1",
       "--log-json={output_file}",
@@ -5006,6 +5007,21 @@
      "stdin": "",
      "flags_verified": true,
      "verification": "lease next-tranche 25 Dec 2026 upstream shape proof: Kali sslyze 6.3.1 help --slow_connection greatly reduce concurrent connections (no numeric bound, not rate); explicit scan commands only, lease named"
+    },
+    {
+     "phase": "discover",
+     "variant": "renegotiation",
+     "argv": [
+      "--quiet",
+      "--json_out",
+      "{output_file}",
+      "--slow_connection",
+      "--reneg",
+      "{host}:443"
+     ],
+     "stdin": "",
+     "flags_verified": true,
+     "verification": "lease next4 25 Dec 2026: Kali sslyze 6.3.1 --help --reneg test insecure + client-initiated renegotiation; lab sslyze 7.0.1 local TLS server --reneg only = 4 connections (full default shape = 606, named); f3 renegotiation flow title-sahi variant"
     }
    ],
    "parse": {

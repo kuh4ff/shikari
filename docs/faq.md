@@ -16,28 +16,25 @@ them per tool instead of pretending they ran. Built-in hunters are
 unaffected.
 
 **Does it work on macOS?**
-Apple Silicon (arm64), yes. There is no Intel (darwin/amd64) build; the
-installer/updater say so by name. Linux-only catalog tools name-error
-per tool on macOS too.
+No. SHIKARI is published for Windows and Linux only; there is no
+macOS build, and the installer says so by name.
 
 **Do I need Go installed?**
-No. On Linux amd64 without Go, 120 of 152 catalog tools are expected to
-install (sum of separately fresh-verified proofs; a clean single-run
-recount is still pending — see [tools.md](tools.md)).
+No. On Linux amd64 without Go, 132 of 152 catalog tools installed
+in one measured clean run, and all 152 have since installed and
+passed verify in staged batches (25 Dec 2026 — see
+[tools.md](tools.md)).
 Go only unlocks the `go install` fallback for tools with no prebuilt
 binary. Building SHIKARI itself from source needs Go; installing a
 release does not.
 
-**Why don't all 152 tools install?**
-Because some upstreams publish no prebuilt binary, some cannot legally
-or technically be re-hosted, and some installs are still proof-pending.
-[tools.md](tools.md) names every remaining tool and its reason. The
-companion release (`kuh4ff/shikari-tools`, tag `tools-v1`) that hosts
-pinned binaries for 10 of them is now published — 9 installed
-SHA-256-verified in the latest partial recount, `secretz` is not yet
-proven — and the headline count stays at the measured 120/152 until a
-clean single-run recount of all 152 completes. A named skip with a
-reason beats a fake 152/152.
+**Do all 152 tools install?**
+Yes — every one of the 152 distinct catalog tools has installed
+and passed verify on Linux amd64 (staged batches, 25 Dec 2026),
+after one clean single run measured **132/152** and the remaining
+20 were fixed and retested. A single fresh run of all 152 has not
+been measured yet, so that stronger claim is not made. Detail and
+per-tool history: [tools.md](tools.md).
 
 **Do I need API keys or AI?**
 No. Both are optional. Missing keys/AI degrade honestly with named

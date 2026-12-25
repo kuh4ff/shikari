@@ -11,7 +11,7 @@ shikari payloads status # payload lists: fetched or not
 
 ## Install problems
 
-**`shikari: command not found` after install (Linux/macOS)**
+**`shikari: command not found` after install (Linux)**
 The binary installed to `~/.local/bin/shikari`, which is not on your
 `PATH`. The installer prints the exact line; add it to your shell
 profile and open a new shell:
@@ -31,9 +31,8 @@ the exact output if a fresh manual download also mismatches. Never
 bypass a checksum failure by hand-installing an unverified binary.
 
 **"Unsupported OS/architecture"**
-Supported: Linux amd64/arm64, macOS arm64, Windows amd64. Intel Macs
-(darwin/amd64) have no native build — use a Linux VM or build from
-source ([install.md](install.md)). On Windows, use `install.ps1`, not
+Supported: Linux amd64/arm64, Windows amd64. macOS has no native
+build — use a Linux VM or build from source ([install.md](install.md)). On Windows, use `install.ps1`, not
 `install.sh`.
 
 **Download fails / 404 / offline**
@@ -63,7 +62,7 @@ essential.
 **A tool fails to install**
 Read the named reason first — SHIKARI distinguishes: no prebuilt for
 your platform, Go required for the fallback (install Go, or skip the
-tool), linux-only tool on Windows/macOS (WSL on Windows), missing
+tool), linux-only tool on Windows (WSL is the route), missing
 prerequisite (git/Node/Python — named), network/checksum failure
 (retry; never hand-bypass). Then:
 
@@ -72,14 +71,13 @@ shikari tools verify --name <tool>
 shikari tools repair
 ```
 
-**"120 of 152" — why not all of them?**
-Measured reality, named per tool in [tools.md](tools.md): 120 is the
-sum of separately fresh-verified proofs, and a clean single-run
-recount of all 152 is still pending (the latest attempt aborted at
-94/152 processed on a disk-quota limit). The companion
-`kuh4ff/shikari-tools` `tools-v1` release is published; the rest are
-no-prebuilt / license / proof-pending cases. This is expected
-behaviour, not your machine being broken.
+**Install counts — 132 or 152?**
+Both, measured differently (25 Dec 2026, detail in
+[tools.md](tools.md)): one clean single run on fresh Linux amd64
+without Go installed 132 of 152; the other 20 were then fixed and
+retested in staged batches, so all 152 distinct tools have now
+installed and passed verify at least once. A single fresh run of
+all 152 is not claimed until measured.
 
 **Kali home-apt or Node tarball route unwanted**
 Both are per-user and opt-out-able:

@@ -52,8 +52,12 @@ func TestLeaseNext2Shapes(t *testing.T) {
 		"subjack resolver": {"subjack", "-d", "lab.example.test", "-r", "resolvers.txt", "-t", "1"},
 		// Named groups dobara verify: concurrency-only,
 		// DNS/cloud bulk, sequential unbounded, third-party.
-		"gxss concurrency":      {"gxss", "-p", "Gxss", "-c", "5", "-o", "staged/out.json"},
-		"hakrawler crawl":       {"hakrawler", "-u", "-t", "1", "-d", "1", "-timeout", "30"},
+		"gxss concurrency": {"gxss", "-p", "Gxss", "-c", "5", "-o", "staged/out.json"},
+		// Lease next4 flip: hakrawler -d 1 -t 1 bounded-
+		// stdin shape ab cover hai (21-seed refuse
+		// tool_budget_lease4_test.go me); depth 2 crawl
+		// named hi hai.
+		"hakrawler crawl d2":    {"hakrawler", "-u", "-t", "1", "-d", "2", "-timeout", "30"},
 		"shuffledns brute":      {"shuffledns", "-d", "lab.example.test", "-w", "staged/words.txt", "-r", "staged/resolvers.txt", "-mode", "bruteforce", "-t", "20"},
 		"dnsrecon srv":          {"dnsrecon", "-d", "lab.example.test", "--threads", "1", "-t", "srv"},
 		"joomscan":              {"joomscan", "-u", "https://lab.example.test"},

@@ -65,9 +65,9 @@ every update after that is `shikari update`.
 
 ## Platform notes
 
-- **Intel Mac (darwin/amd64):** no release asset is built, so update
-  reports that by name with the available asset list instead of failing
-  obscurely. Apple Silicon (arm64) is supported.
+- **macOS:** no release asset is built (Windows and Linux only), so
+  update reports that by name with the available asset list instead
+  of failing obscurely.
 - **Windows:** the rename-aside path is covered by tests; if an update
   ever leaves a `shikari.exe.old-<timestamp>` file behind, it is safe to
   delete once the new version runs.

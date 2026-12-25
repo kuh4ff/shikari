@@ -111,6 +111,11 @@ func sqlmapTargetFromCandidate(cd core.Candidate) (sqlmapTarget, string) {
 	}
 	switch kind {
 	case "query":
+		// Hunt-next4 NOTE: percent-encoded placeholder
+		// (%5BPAYLOAD%5D) yahan jaan-boojh kar NAHI pehchana
+		// gaya -- pehchanne se sqlmap/ghauri/nosqli confirmer
+		// sirf --approve payloads par chal pada (lab proof);
+		// exploit-class gate sacred hai, woh faisla parent ka.
 		if !strings.Contains(cd.URL, "[PAYLOAD]") {
 			return sqlmapTarget{}, "query URL has no [PAYLOAD] placeholder"
 		}

@@ -407,9 +407,21 @@ func multiflowScanSignals(f multiflowFacts) []multiflow.Signal {
 		if !hi.live {
 			continue
 		}
+		// Hunt-next4: base inventory endpoint origin se
+		// (http://127.0.0.1:12787 jaisa asal), fabricated
+		// https://host sirf jab koi endpoint URL na ho.
+		base := "https://" + name
+		for _, ep := range f.Inv.Endpoints {
+			if eu, err := url.Parse(strings.TrimSpace(ep.URL)); err == nil &&
+				strings.EqualFold(eu.Hostname(), name) &&
+				(eu.Scheme == "http" || eu.Scheme == "https") {
+				base = eu.Scheme + "://" + eu.Host
+				break
+			}
+		}
 		attrs := map[string]string{
 			"live": "true", "host": name,
-			"url": "https://" + name, "base_url": "https://" + name,
+			"url": base, "base_url": base,
 		}
 		enriched := false
 		if len(hi.tech) > 0 {

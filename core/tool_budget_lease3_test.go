@@ -39,14 +39,15 @@ func TestLeaseNext3Shapes(t *testing.T) {
 		"gowitness delay":   {"gowitness", "scan", "file", "-f", "staged/input.txt", "--delay", "3", "--threads", "1"},
 		"gowitness cidr":    {"gowitness", "scan", "cidr", "--cidr", "192.0.2.0/24", "--threads", "1"},
 		// Named groups dobara verify (next3 research):
-		// stdin-single census fiction, sequential bade
-		// counts, third-party host underivable.
-		"gxss stdin single":     {"gxss", "-p", "Gxss", "-c", "1", "-o", "staged/out.json"},
+		// sequential bade counts, third-party host
+		// underivable. Lease next4 flip: gxss/airixss/
+		// jsleak/hakip2host/hakrawler stdin shapes ab
+		// bounded-stdin derivation se cover hain (bound
+		// derivation ke andar, 21-line list refuse --
+		// tool_budget_lease4_test.go); bina-bound shape
+		// ke liye next3 ka reject sahi tha. kxss parallel
+		// workers + 13 char/param, named hi raha.
 		"kxss stdin single":     {"kxss"},
-		"airixss stdin single":  {"airixss", "-payload", "confirm(1)", "-c", "1", "-s"},
-		"jsleak stdin single":   {"jsleak", "-pattern", "staged/words.txt", "-json", "staged/out.json", "-timeout", "10"},
-		"hakip2host stdin":      {"hakip2host", "-t", "1"},
-		"hakrawler stdin d1":    {"hakrawler", "-u", "-t", "1", "-d", "1", "-timeout", "30"},
 		"nosqli 183 per param":  {"nosqli", "scan", "-t", "https://lab.example.test/api/items?id=1"},
 		"cewl depth0 no spider": {"cewl", "-d", "0", "-m", "5", "--lowercase", "-w", "staged/out.json", "https://lab.example.test"},
 		"crlfuzz list post":     {"crlfuzz", "-l", "staged/input.txt", "-o", "staged/out.json", "-c", "2", "-X", "POST"},

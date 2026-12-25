@@ -687,9 +687,10 @@ func runWhatWebBase(lt linuxTool, base string, strat *strategy.Strategy) (WhatWe
 	}
 	defer os.RemoveAll(tmp)
 	outFile := filepath.Join(tmp, "whatweb.json")
-	// -a=1/-t 1 pinned (batch03): vendor defaults are aggression 1
-	// but 25 threads; the contract rate flag is "-a=1 -t 1".
-	argv := []string{"-a=1", "-t", "1", "--log-json=" + lt.path(outFile), "--quiet", "--no-errors", base}
+	// -a 1/-t 1 pinned (batch03): vendor defaults are aggression 1
+	// but 25 threads. Hunt-next4: whatweb 0.5.5 "-a=1" reject
+	// karta hai ("=1 is invalid", phir bhi exit 0); "-a 1" sahi hai.
+	argv := []string{"-a", "1", "-t", "1", "--log-json=" + lt.path(outFile), "--quiet", "--no-errors", base}
 	_, _, timedOut, runErr := runResolvedToolStrat(lt, whatwebTimeout, -1, strat, argv...)
 	if timedOut {
 		return WhatWebResult{}, fmt.Errorf("whatweb timed out after %s on %s", whatwebTimeout, base)

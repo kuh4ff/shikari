@@ -1003,7 +1003,27 @@ func runGitleaksDetect(dir string, strat *strategy.Strategy) ([]secretHit, error
 		return nil, fmt.Errorf("gitleaks failed: %v (output suppressed: may contain secrets)", runErr)
 	}
 	if exitNoReport {
-		return nil, fmt.Errorf("gitleaks exited non-zero with no findings report (old binary without the git/dir/stdin verbs? reinstall the pinned release: shikari tools install gitleaks) — scan NOT proven clean")
+		// Hunt-next4: purana gitleaks (<8.19, Ubuntu
+		// 8.16) dir verb nahi janta -- ek retry detect
+		// argv se (detect --source <dir> --no-git,
+		// --redact bool form). Wahi staged dir, wahi
+		// report file, redact kabhi drop nahi.
+		_ = os.Remove(reportName)
+		oldArgv := []string{path, "detect", "--source", dir, "--no-git",
+			"--report-format", "json", "--report-path", reportName,
+			"--redact", "--no-banner"}
+		exitNoReport = false
+		hits = nil
+		_, _, timedOut2, runErr2 := runReconWithStrategyParsed("", secretScanTimeout, 1, strat, parseFn, oldArgv...)
+		if timedOut2 {
+			return nil, fmt.Errorf("gitleaks timed out after %s", secretScanTimeout)
+		}
+		if runErr2 != nil {
+			return nil, fmt.Errorf("gitleaks failed: %v (output suppressed: may contain secrets)", runErr2)
+		}
+		if exitNoReport {
+			return nil, fmt.Errorf("gitleaks exited non-zero with no findings report (dir + detect dono argv fail; reinstall the pinned release: shikari tools install gitleaks) — scan NOT proven clean")
+		}
 	}
 	return hits, nil
 }

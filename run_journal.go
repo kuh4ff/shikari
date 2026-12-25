@@ -1293,10 +1293,25 @@ func isProbeArgvMain(argv []string) bool {
 	if len(argv) < 2 {
 		return false
 	}
-	for _, tok := range argv[1:] {
+	for i, tok := range argv[1:] {
 		switch tok {
-		case "-version", "--version", "version", "-h", "--help", "help":
+		case "-version", "--version", "--help":
 			return true
+		case "version", "help":
+			// Subcommand position only: a later bare
+			// "version"/"help" is a path/arg value.
+			if i == 0 {
+				return true
+			}
+		case "-h":
+			// Hunt-next4: nikto `-h <host>` is the HOST
+			// flag, not help -- the old rule journalled
+			// every nikto scan "version/help probe only"
+			// and the registry skipped it. -h is help
+			// only when nothing (or another flag) follows.
+			if i+2 >= len(argv) || strings.HasPrefix(argv[i+2], "-") {
+				return true
+			}
 		}
 	}
 	return false

@@ -944,6 +944,66 @@ func multiflowBridgeSupplyInputs(runDir string, s *core.Scope, job multiflow.Job
 		job.Attrs = map[string]string{}
 	}
 	a := job.Attrs
+	// Hunt-next4 (sabse bada bina-wajah): signal producers
+	// base_url "https://"+host fabricate karte the, scheme/
+	// port drop -- twin http://127.0.0.1:12787 par whatweb/
+	// cewl/nikto https://127.0.0.1:443 gaye, sslscan/openssl
+	// 443 par, asal target par external scan 0. Scope Bases
+	// (operator-proven) ya corpus endpoint origin (observed)
+	// authoritative hai; fabricated shape hi override hota
+	// hai, asal endpoint URL kabhi nahi badalta.
+	host0 := strings.ToLower(strings.TrimSpace(a["host"]))
+	if host0 == "" {
+		for _, raw := range []string{a["url"], a["base_url"], job.Target} {
+			if strings.Contains(raw, "://") {
+				if pu, err := url.Parse(raw); err == nil && pu.Hostname() != "" {
+					host0 = strings.ToLower(pu.Hostname())
+					break
+				}
+			}
+		}
+	}
+	if host0 == "" && !strings.Contains(job.Target, "://") {
+		host0 = strings.ToLower(strings.TrimSpace(job.Target))
+	}
+	if host0 != "" {
+		origin := ""
+		if s != nil {
+			for _, b := range s.Bases {
+				if bu, err := url.Parse(strings.TrimSpace(b)); err == nil &&
+					strings.EqualFold(bu.Hostname(), host0) &&
+					(bu.Scheme == "http" || bu.Scheme == "https") {
+					origin = bu.Scheme + "://" + bu.Host
+					break
+				}
+			}
+		}
+		if origin == "" {
+			for _, ep := range laneMLoadCorpus(runDir, s).endpoints {
+				if eu, err := url.Parse(strings.TrimSpace(ep.URL)); err == nil &&
+					strings.EqualFold(eu.Hostname(), host0) &&
+					(eu.Scheme == "http" || eu.Scheme == "https") {
+					origin = eu.Scheme + "://" + eu.Host
+					break
+				}
+			}
+		}
+		if origin != "" && origin != "https://"+host0 {
+			if a["base_url"] == "" || a["base_url"] == "https://"+host0 {
+				a["base_url"] = origin
+			}
+			if a["url"] == "https://"+host0 || a["url"] == "https://"+host0+"/" {
+				a["url"] = origin + "/"
+			}
+			if ou, err := url.Parse(origin); err == nil && ou.Port() != "" {
+				if a["ports"] == "" {
+					a["ports"] = ou.Port()
+				}
+				a["host_port"] = ou.Host
+				a["scheme"] = ou.Scheme
+			}
+		}
+	}
 	u := laneMJobURL(job)
 	host := strings.ToLower(strings.TrimSpace(a["host"]))
 	if u != nil {

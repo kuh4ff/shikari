@@ -100,7 +100,7 @@ func Classify(in SkipInput) Resolution {
 		} else {
 			r.State, r.Action, r.AutoFix = StateInstallWSL, "setup installs it inside the WSL distro from missing-tools.json (one approval for the whole list)", true
 		}
-	case code == "tool-missing-windows":
+	case strings.HasPrefix(code, "tool-missing-") && !strings.HasPrefix(code, "tool-missing-wsl"): // hunt-next4: tool-missing-<goos>
 		if in.CatalogKnown && !in.SupportsCurrentOS {
 			r.State, r.Action, r.AutoFix = StateInstallWSL, "linux-only catalog tool mislabelled windows-missing: route to WSL pack install", true
 		} else {

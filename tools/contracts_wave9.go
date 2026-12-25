@@ -410,7 +410,7 @@ var rateFlags = map[string]string{
 	"ghauri":  "--delay 0.2 --threads 1",
 	"commix":  "--delay 0.2",
 	"xsser":   "--threads=1 --delay=1",
-	"whatweb": "-a=1 -t 1",
+	"whatweb": "-a 1 -t 1",
 	// batch05 rate pins: onesixtyone -w is ms between packets
 	// (default 10 = 100 pps); smtp-user-enum -m is worker
 	// processes (default 5); cloud_enum -t threads (default 5);

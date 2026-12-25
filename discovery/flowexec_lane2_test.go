@@ -136,6 +136,15 @@ func allApprovals() map[string]bool {
 // wsl 320->323 lease 76->73. Joomscan f2 component split
 // title-sahi hai, lease named hi raha. Approve 135 /
 // manual 38 har scenario me unchanged.
+// Lease next4 (25 Dec): lease -17 distinct (bounded-stdin
+// hakrawler 3 + jsleak 5 + gxss 3 + airixss 3 +
+// hakip2host 2, bound derivation-enforced <=20 nominal
+// sequential request; sslyze f3 --reneg variant 4-conn
+// lab). All-approve built 323->340 lease 72->55; auto
+// 223->234 lease 42->31 (11 auto cover, gxss/airixss 6
+// approve:payloads); windows no-wsl 248->264 lease
+// 47->31; wsl 323->340 lease 73->56. Approve 135 /
+// manual 38 har scenario me unchanged.
 func TestFlowExecClassifyCounts(t *testing.T) {
 	scenarios := []struct {
 		name  string
@@ -143,33 +152,33 @@ func TestFlowExecClassifyCounts(t *testing.T) {
 		built int
 		gaps  map[string]int
 	}{
-		{"auto-only linux", func(r *FlowExecRequest) {}, 223, map[string]int{"approve-required": 135, "lease-uncovered": 42, "manual": 38, "missing-input": 4, "secret-input": 1}},
+		{"auto-only linux", func(r *FlowExecRequest) {}, 234, map[string]int{"approve-required": 135, "lease-uncovered": 31, "manual": 38, "missing-input": 4, "secret-input": 1}},
 		{"all-approve confirmed linux allowUnverified", func(r *FlowExecRequest) {
 			r.Approvals = allApprovals()
 			r.ApproveConfirmed = true
 			r.AllowUnverified = true
-		}, 323, map[string]int{"lease-uncovered": 72, "manual": 38, "missing-input": 8, "platform": 1, "secret-input": 1}},
+		}, 340, map[string]int{"lease-uncovered": 55, "manual": 38, "missing-input": 8, "platform": 1, "secret-input": 1}},
 		{"all-approve confirmed linux verified-only", func(r *FlowExecRequest) {
 			r.Approvals = allApprovals()
 			r.ApproveConfirmed = true
-		}, 319, map[string]int{"flags-unverified": 4, "lease-uncovered": 72, "manual": 38, "missing-input": 8, "platform": 1, "secret-input": 1}},
+		}, 336, map[string]int{"flags-unverified": 4, "lease-uncovered": 55, "manual": 38, "missing-input": 8, "platform": 1, "secret-input": 1}},
 		{"all-approve NOT confirmed linux allowUnverified", func(r *FlowExecRequest) {
 			r.Approvals = allApprovals()
 			r.AllowUnverified = true
-		}, 223, map[string]int{"approve-required": 135, "lease-uncovered": 42, "manual": 38, "missing-input": 4, "secret-input": 1}},
+		}, 234, map[string]int{"approve-required": 135, "lease-uncovered": 31, "manual": 38, "missing-input": 4, "secret-input": 1}},
 		{"all-approve confirmed windows no-wsl allowUnverified", func(r *FlowExecRequest) {
 			r.Approvals = allApprovals()
 			r.ApproveConfirmed = true
 			r.AllowUnverified = true
 			r.GOOS = "windows"
-		}, 248, map[string]int{"lease-uncovered": 47, "manual": 38, "missing-input": 1, "platform": 108, "secret-input": 1}},
+		}, 264, map[string]int{"lease-uncovered": 31, "manual": 38, "missing-input": 1, "platform": 108, "secret-input": 1}},
 		{"all-approve confirmed windows wsl allowUnverified", func(r *FlowExecRequest) {
 			r.Approvals = allApprovals()
 			r.ApproveConfirmed = true
 			r.AllowUnverified = true
 			r.GOOS = "windows"
 			r.WSLAvailable = true
-		}, 323, map[string]int{"lease-uncovered": 73, "manual": 38, "missing-input": 8, "secret-input": 1}},
+		}, 340, map[string]int{"lease-uncovered": 56, "manual": 38, "missing-input": 8, "secret-input": 1}},
 	}
 	for _, sc := range scenarios {
 		req := fullFlowExecTemplate()
@@ -323,8 +332,13 @@ func TestFlowExecAuditDimensions(t *testing.T) {
 	// Lease next3: built +3 (subzy verify/jsubfinder js/
 	// gowitness single variant splits, dup groups same),
 	// distinct argv 167->170, lease-covered 249->252.
-	if cls.Built != 323 || len(argvSeen) != 170 || dupGroups != 74 || dupFlows != 227 ||
-		offlineBuilt != 72 || leaseBuilt != 252 || len(binaryMismatch) != 13 {
+	// Lease next4: built +17 (bounded-stdin dup argv
+	// groups hakrawler/jsleak/gxss/airixss/hakip2host
+	// ab built: dup 74/227->78/240; sslyze reneg split
+	// distinct +1), distinct argv 170->178,
+	// lease-covered 252->269.
+	if cls.Built != 340 || len(argvSeen) != 178 || dupGroups != 78 || dupFlows != 240 ||
+		offlineBuilt != 72 || leaseBuilt != 269 || len(binaryMismatch) != 13 {
 		t.Fatalf("executor-built drift: built=%d distinctArgv=%d dup=%d/%d offline=%d lease=%d binaryMismatch=%d",
 			cls.Built, len(argvSeen), dupGroups, dupFlows, offlineBuilt, leaseBuilt, len(binaryMismatch))
 	}
@@ -332,7 +346,9 @@ func TestFlowExecAuditDimensions(t *testing.T) {
 	// testssl/subjack/shuffledns/crlfuzz +1 each, hakrawler
 	// +2), dup groups 98->94. Lease next3 +4 splits
 	// (subzy/jsubfinder/gowitness/joomscan), dup 94->91.
-	if len(allArgv) != 212 || dg != 91 || df != 275 {
+	// Lease next4 +1 split (sslyze renegotiation),
+	// builder distinct 212->213, dup flows 275->274.
+	if len(allArgv) != 213 || dg != 91 || df != 274 {
 		t.Fatalf("builder collapse drift: distinctArgv=%d dupGroups=%d dupFlows=%d", len(allArgv), dg, df)
 	}
 	for _, e := range dupExamples {
@@ -449,16 +465,11 @@ func TestFlowExecSafetyGates(t *testing.T) {
 	}
 
 	// Lease-uncovered network argv never launches. (Lane L:
-	// gau ab passive-lease covered hai; gxss concurrency-only
-	// named lease-uncovered hai -- wahi example hai ab.)
+	// gau passive-lease covered; lease next4: gxss bounded-
+	// stdin covered -- nextr4y JS-asset count target-
+	// dependent named lease-uncovered hai, wahi example.)
 	req = base
-	req.FlowID = "gxss.f1-chunked-reflection-flow"
-	// Successor Lane-2: gxss gate is approve:payloads, so the
-	// lease example must grant+confirm payloads first or it
-	// gaps approve-required and never reaches the lease check
-	// (pre-existing test bug, Lane L safety.txt same FAIL).
-	req.Approvals = map[string]bool{"payloads": true}
-	req.ApproveConfirmed = true
+	req.FlowID = "nextr4y.f1-next-js-manifest-route"
 	req.AllowUnverified = true
 	if out := ExecuteFlowExec(req); out.GapKind != "lease-uncovered" || out.Status.Ran {
 		t.Fatalf("lease-uncovered: %+v", out)

@@ -6,6 +6,7 @@ package discovery
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -61,7 +62,7 @@ func TestSkipReasonLaneA(t *testing.T) {
 		"not installed in WSL distro kali-linux (install: sudo apt install x)": "tool-missing-wsl:kali-linux",
 		"covered by testssl":       "covered-by:testssl",
 		"--approve race chahiye":   "approve-gated",
-		"binary not found on PATH": "tool-missing-windows",
+		"binary not found on PATH": "tool-missing-" + runtime.GOOS,
 		"no in-scope bases":        "scope",
 	}
 	for note, want := range cases {

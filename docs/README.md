@@ -5,7 +5,7 @@ are explicitly authorised to test. Start here:
 
 1. **[Getting started](getting-started.md)** — zero to a first safe hunt
    in about ten minutes.
-2. **[Install](install.md)** — Linux, macOS, Windows, manual download,
+2. **[Install](install.md)** — Linux, Windows, manual download,
    build from source.
 3. **[Your first hunt](first-hunt.md)** — scope → discover → hunt →
    validate → report, with a localhost practice target.

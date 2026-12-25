@@ -8,7 +8,7 @@
 
 [![Release](https://img.shields.io/github/v/release/kuh4ff/shikari?style=for-the-badge&logo=github&label=GitHub%20Release&color=22c55e)](https://github.com/kuh4ff/shikari/releases/latest)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue?style=for-the-badge)](LICENSE)
-[![Platforms](https://img.shields.io/badge/Linux%20%7C%20Windows%20%7C%20macOS-supported-22c55e?style=for-the-badge)](#install)
+[![Platforms](https://img.shields.io/badge/Linux%20%7C%20Windows-supported-22c55e?style=for-the-badge)](#install)
 [![Hunters](https://img.shields.io/badge/built--in%20hunters-121-818cf8?style=for-the-badge)](#what-it-hunts)
 [![Tool catalog](https://img.shields.io/badge/tool%20catalog-152-e879f9?style=for-the-badge)](#the-152-tool-catalog)
 [![Telemetry](https://img.shields.io/badge/telemetry-none-0ea5e9?style=for-the-badge)](#safety-and-approval-model)
@@ -76,7 +76,7 @@ generic scanners do not give you.
 
 ## Install
 
-### GitHub Release — Linux & macOS (one command)
+### GitHub Release — Linux (one command)
 
 ```bash
 curl -fsSL https://github.com/kuh4ff/shikari/releases/latest/download/install.sh | sh
@@ -84,8 +84,7 @@ shikari version
 shikari
 ```
 
-The installer detects your OS/architecture (Linux amd64/arm64, macOS
-arm64), downloads the matching release archive, verifies its SHA-256
+The installer detects your architecture (Linux amd64/arm64), downloads the matching release archive, verifies its SHA-256
 against `checksums.txt` **before** extracting, and installs per-user to
 `~/.local/bin/shikari` — no `sudo`.
 
@@ -105,7 +104,8 @@ Windows; SHIKARI names them per tool instead of pretending they ran.
 
 Every platform archive plus `checksums.txt` is on the
 [releases page](https://github.com/kuh4ff/shikari/releases):
-`linux_amd64`, `linux_arm64`, `darwin_arm64`, `windows_amd64`.
+`linux_amd64`, `linux_arm64`, `windows_amd64`. Windows and Linux
+only — there is no macOS build.
 
 
 
@@ -124,9 +124,12 @@ go build -trimpath -ldflags "-s -w" -o shikari .
 ./shikari version
 ```
 
-SHIKARI installs per-user — no administrator / `sudo` rights needed.
-Of the 152 catalog tools, 47 are linux-only; on Windows those need WSL,
-and SHIKARI says so per tool instead of pretending they ran.
+
+Already installed? `shikari update --check` looks for a newer release;
+`shikari update` applies it with your consent — checksum-verified,
+rollback copy kept, config untouched. Very old builds without the
+update feature need one reinstall with the script above.
+See [docs/update.md](docs/update.md).
 
 ## Quickstart — your first authorised hunt
 
@@ -146,6 +149,11 @@ shikari validate
 # 5. Report a triager can replay.
 shikari report --format md,html,sarif
 ```
+
+First time? Practise on the built-in localhost target first:
+`shikari twin setup` + `shikari twin serve` (127.0.0.1 only, seeded
+bugs) — learn the report on a target that cannot be harmed.
+Walkthrough: [docs/first-hunt.md](docs/first-hunt.md).
 
 Use your own target, only one you are authorised to test.
 `--safe` is the normal way to hunt; deeper modes add depth only — never an
@@ -187,6 +195,15 @@ First run offers tiers — **core** tools for a fast start, **full** catalog
 when you want everything — with progress, resume, and honest named skips
 for anything your platform cannot run.
 
+Honest counts (25 Dec 2026): in one clean fresh-Linux-amd64 run
+without Go, **132 of 152** catalog tools installed and passed their
+smoke test. The other 20 were then fixed and retested in staged
+batches, and **all 152 distinct catalog tools have now installed
+and passed verify at least once** on Linux amd64. That is staged
+proof, not one single fresh run of all 152 — SHIKARI does not
+claim a single-run 152/152 until that run is measured.
+Per-tool detail: [docs/tools.md](docs/tools.md).
+
 ## The report bundle
 
 Every hunt ends with a bundle you can hand to a developer or a triager:
@@ -213,7 +230,7 @@ Every hunt ends with a bundle you can hand to a developer or a triager:
 - **Your credentials stay yours.** API keys and test-account sessions are
   stored owner-only, never printed (masked views only), validated before
   saving. Use only your own test accounts — never anyone else's data.
-- **No telemetry.** No analytics, no crash reporting, no usage pings. The update check (`shikari update`, plus a cached notice refreshed at most once per 24h) sends only a plain GET to the GitHub releases API — no identifier, no usage data — and `SHIKARI_NO_UPDATE_CHECK=1` turns the passive notice off.
+- **No telemetry.** No analytics, no crash reporting, no usage pings.
 
 > ⚠️ **Dual-use disclosure.** SHIKARI is a dual-use security testing tool
 > for websites you own or are explicitly authorised to test (bug bounty
@@ -243,6 +260,20 @@ Single Go binary, terminal-first UI, deterministic engine, optional AI
 advisor. Sessions, checkpoints and resume are built in, so an interrupted
 hunt continues instead of restarting.
 
+## Documentation
+
+New here? Start with the guides — each is short and honest about limits:
+
+- [Getting started](docs/getting-started.md) — zero to first safe hunt
+- [Install](docs/install.md) — Linux, Windows, manual, from source
+- [Your first hunt](docs/first-hunt.md) — scope → discover → hunt → validate → report
+- [The 152-tool catalog](docs/tools.md) — installing external tools, honest counts
+- [Payloads](docs/payloads.md) — why lists are fetched, never bundled
+- [Updating](docs/update.md) — `shikari update`, rollback, opt-out
+- [Understanding reports](docs/understanding-reports.md) — candidates vs confirmed vs payable
+- [FAQ](docs/faq.md) · [Troubleshooting](docs/troubleshooting.md)
+- [Security policy](SECURITY.md) · [Contributing](CONTRIBUTING.md)
+
 ## Commands overview
 
 Run `shikari <command> --help` for full flags.
@@ -259,9 +290,14 @@ Run `shikari <command> --help` for full flags.
 **Does it work on Windows?** Yes, natively; 47 linux-only catalog tools need WSL there.
 **Do I need API keys or AI?** No. Both are optional; missing pieces degrade honestly with named reasons.
 **Can I use it for bug bounty?** Yes — that is what it is built for, inside program scope and rules.
-**Does it send my data anywhere?** No telemetry. Only your authorised testing traffic, downloads you request, and the identifier-free GitHub update check described above.
-**How do I update?** Run `shikari update` — it checks GitHub Releases, asks before downloading, verifies the SHA-256 checksum, and keeps a rollback copy. `shikari update --check` only reports whether a newer version exists.
+**Does it send my data anywhere?** No telemetry. Only your authorised testing traffic and downloads you request.
 **Where do payloads come from?** Payload lists are not bundled. On your explicit consent they are fetched from upstream PayloadsAllTheThings (MIT), pinned and hash-verified — see Install.
+**Do all 152 tools install?** Every one of the 152 has installed
+and passed verify on Linux amd64 (staged batches, 25 Dec 2026);
+one single fresh run measured 132/152 before the last fixes, and
+a single-run 152/152 is not claimed until measured. Detail:
+[docs/tools.md](docs/tools.md).
+More: [docs/faq.md](docs/faq.md).
 **Is it a replacement for Burp Suite?** No — it complements manual testing: SHIKARI automates recon, hunting and evidence; your manual per-endpoint testing stays yours.
 
 ## License

@@ -42,7 +42,7 @@ func TestBatch03RateUnits(t *testing.T) {
 		"ghauri":  "--delay 0.2",
 		"commix":  "--delay 0.2",
 		"xsser":   "--threads=1",
-		"whatweb": "-a=1",
+		"whatweb": "-a 1",
 	} {
 		c := batch03Contract(t, name)
 		if strings.Contains(c.RateFlag, "{budget}") || !strings.Contains(c.RateFlag, want) {
@@ -158,7 +158,7 @@ func TestBatch03PipelineArgv(t *testing.T) {
 	if a := argvOf("wpscan"); !strings.Contains(a, "--throttle 200") {
 		t.Fatalf("wpscan argv %q must pin --throttle 200ms", a)
 	}
-	if a := argvOf("whatweb"); !strings.Contains(a, "--log-json=") || !strings.Contains(a, "-a=1") {
-		t.Fatalf("whatweb argv %q must pin -a=1 + --log-json", a)
+	if a := argvOf("whatweb"); !strings.Contains(a, "--log-json=") || !strings.Contains(a, "-a 1") {
+		t.Fatalf("whatweb argv %q must pin -a 1 + --log-json (hunt-next4: -a=1 binary reject karta hai)", a)
 	}
 }

@@ -27,6 +27,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"time"
 )
@@ -242,6 +243,13 @@ func BudgetFromArgv(argv []string, stdin string) (hosts []string, rate int, ok b
 			// re-check, jsubfinder single-URL, gowitness
 			// scan single (tool_budget_lease3.go).
 			rate = 1
+		} else if leaseNext4Rate(tool, argv, stdin) {
+			// Lease next4 lane: bounded-stdin sequential
+			// per-line shapes (hakrawler/jsleak/gxss/
+			// airixss/hakip2host, stdin bound derivation
+			// ke andar) + sslyze --reneg single command
+			// (tool_budget_lease4.go).
+			rate = 1
 		} else {
 			return nil, 0, false
 		}
@@ -441,6 +449,41 @@ func journalToolRun(tool string, argv []string, exit int, ms int64, stdout, stde
 	// proven by the parsed count the runner reports). The old
 	// stdout-only test labelled nextr4y (46,053B on stderr/file,
 	// parsed fine) DEGRADED-EMPTY in the 19 Dec live run.
+	// Hunt-next4: exit-0 jhootha-ran band. whatweb -a=1
+	// "Error in processing commandline options" ke saath
+	// exit 0 deta tha, cewl/sslscan galat port par
+	// "Unable to connect"/"Could not open a connection"
+	// ke saath exit 0 -- teeno registry me ran gine gaye,
+	// asal scan 0. Parsed records hon to exempt (partial
+	// multi-host run), warna failed by name.
+	if errStr == "" && (parsed == nil || *parsed <= 0) {
+		lowOut := strings.ToLower(string(stdout) + "\n" + string(stderr))
+		for _, sig := range []string{
+			"error in processing commandline options",
+			"unknown command", "unknown flag",
+			"unrecognized arguments", "invalid option",
+			"invalid output format",
+		} {
+			if strings.Contains(lowOut, sig) {
+				errStr = "failed: tool rejected its argv (" + sig + " in output, exit " +
+					fmt.Sprint(exit) + ") -- not a scan"
+				statusOverride = ""
+				break
+			}
+		}
+		if errStr == "" {
+			for _, sig := range []string{
+				"unable to connect", "could not open a connection",
+			} {
+				if strings.Contains(lowOut, sig) {
+					errStr = "failed: target unreachable at the argv address (" + sig +
+						" in output, exit " + fmt.Sprint(exit) + ") -- not a scan"
+					statusOverride = ""
+					break
+				}
+			}
+		}
+	}
 	parsedN, parsedKnown := 0, false
 	if parsed != nil {
 		parsedN, parsedKnown = *parsed, true
@@ -554,10 +597,25 @@ func isProbeArgv(argv []string) bool {
 	if len(argv) < 2 {
 		return false
 	}
-	for _, tok := range argv[1:] {
+	for i, tok := range argv[1:] {
 		switch tok {
-		case "-version", "--version", "version", "-h", "--help", "help":
+		case "-version", "--version", "--help":
 			return true
+		case "version", "help":
+			// Subcommand position only: a later bare
+			// "version"/"help" is a path/arg value.
+			if i == 0 {
+				return true
+			}
+		case "-h":
+			// Hunt-next4: nikto `-h <host>` is the HOST
+			// flag, not help -- the old rule journalled
+			// every nikto scan "version/help probe only"
+			// and the registry skipped it. -h is help
+			// only when nothing (or another flag) follows.
+			if i+2 >= len(argv) || strings.HasPrefix(argv[i+2], "-") {
+				return true
+			}
 		}
 	}
 	return false
@@ -672,7 +730,7 @@ func ClassifySkipReason(note string) string {
 		return "tool-missing-wsl:unavailable"
 	}
 	if missing {
-		return "tool-missing-windows"
+		return "tool-missing-" + runtime.GOOS // hunt-next4: Linux run pe windows label jhooth tha
 	}
 	if i := strings.Index(low, "blocked:"); i >= 0 {
 		rest := strings.Fields(low[i+len("blocked:"):])
@@ -796,6 +854,18 @@ func argvOutputFileBytes(argv []string) int {
 		}
 		if fi, err := os.Stat(path); err == nil && !fi.IsDir() {
 			total += int(fi.Size())
+			return
+		}
+		// Hunt-next4: multiflow output_file relative hota
+		// hai (runDir ke andar), journal cwd alag -- stat
+		// fail par whatweb 404B log-json ke bawjud
+		// degraded-empty gina gaya. Capture dir se try karo.
+		if !filepath.IsAbs(path) {
+			if d := CaptureDir(); d != "" {
+				if fi, err := os.Stat(filepath.Join(d, path)); err == nil && !fi.IsDir() {
+					total += int(fi.Size())
+				}
+			}
 		}
 	}
 	for i, a := range argv {

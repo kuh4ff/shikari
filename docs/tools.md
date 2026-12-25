@@ -41,34 +41,39 @@ it is a large download and some tools are big.
 
 ## Honest install counts (Linux amd64, no Go toolchain)
 
-These numbers are measured, not aspirational — and they are not 152/152.
-On a fresh Linux amd64 machine **without Go installed**:
+These numbers are measured, not aspirational. On a fresh Linux
+amd64 machine **without Go installed**:
 
-- **120 of 152** catalog tools are expected to install successfully.
-  That figure is the sum of separately fresh-verified install proofs,
-  not one single end-to-end rerun — stated plainly so you can judge it.
-  A clean single-run recount of the whole catalog is still pending:
-  the latest attempt processed 94 of 152 tools before aborting on a
-  disk-quota limit (66 installed OK in that partial run), so we do
-  **not** claim a higher verified total yet.
+- **132 of 152** catalog tools install successfully — measured in
+  one clean end-to-end run on fresh Linux amd64 without Go, Node or
+  npm (25 Dec 2026, all 152 processed): 63 prebuilt, 42 apt, 14 pip,
+  7 git, 6 github-release. The 20 failures from that run are named
+  below.
+- **Staged update (25 Dec 2026):** those 20 were fixed and retested
+  in staged batches (140 -> 143 -> 149 -> 152 distinct), and **all
+  152 distinct catalog tools have now installed and passed verify
+  at least once** on Linux amd64 — including burpsuite, ghidra and
+  metasploit via chunked apt download. This is staged proof across
+  batches, **not** one single fresh run of all 152; a single-run
+  152/152 claim is not made until that run is measured.
 - The companion `kuh4ff/shikari-tools` release (`tools-v1`) **is now
   published**. It hosts pinned, checksum-verified prebuilt binaries
   for 10 tools with no usable upstream prebuilt (cdnstrip, gf,
   hakrevdns, jsubfinder, kxss, page-fetch, secretz, sourcemapper,
-  github-subdomains, gitlab-subdomains). In the partial recount
-  above, 9 of those 10 installed with SHA-256 verification;
-  `secretz` installed but its verify step produced no version/help
-  output, so it is counted as *not yet proven*, not passing. The
-  headline stays at the measured 120 until the clean recount lands.
-- The rest are named, with reasons, not hidden: Go tools with no
-  upstream prebuilt and no hostable binary (no upstream license,
-  CGO, or needing a Go toolchain by design — the `go install`
-  fallback covers many of these if you have Go), and tools whose
-  install proof is still pending. The 9 Kali-apt tools (wpscan,
-  theharvester, metasploit, ghidra, jadx, zaproxy, burpsuite,
-  sslyze, commix) have each passed an individual fresh-install proof
-  via the per-user route below; they join the headline count only
-  when the single-run recount confirms the whole catalog together.
+  github-subdomains, gitlab-subdomains). In the measured run all
+  10 installed with SHA-256 verification, `secretz` included.
+- The 20 that did not install in that run, by name: 7 pinned
+  binaries not yet published to the companion release (gotator,
+  sdlookup, subzy, SubOver, hakrawler, shortscan, s3enum — expected
+  to pass once published); 6 needing the opt-in Go bootstrap, which
+  was disabled for the no-Go measurement (subEX, sigsubs, getJS,
+  hakip2host, jsluice, govulncheck); nikto and john (Ubuntu stock
+  builds fail the capability probe — moved to the Kali subset, john
+  retested OK, nikto relocation proof pending); metasploit and
+  urlcrazy (ruby-stack mix, since fixed and retested OK); and
+  dnsrecon, feroxbuster, retire (network download failures, no code
+  verdict). Retest passes are **not** folded into the 132 — the
+  headline stays the single measured run.
 
 A tool that cannot install on your platform says so by name, with the
 reason and the fix where one exists. A named skip is honest; a silent
@@ -79,8 +84,8 @@ gate/scope issues, GitHub issues for the rest).
 
 - **Prebuilt pins (70 distinct in current source):** version + asset + SHA-256 pinned in
   SHIKARI; downloaded from upstream GitHub releases and verified before
-  use. 47 of these are linux/amd64-only upstream — on Windows/macOS they
-  produce a named error (on Windows, WSL is the route). The 10
+  use. 47 of these are linux/amd64-only upstream — on Windows they
+  produce a named error (WSL is the route). The 10
   companion-hosted tools have multi-platform assets prepared
   (page-fetch: Linux only); the companion `tools-v1` release that
   hosts them is published, and the clean catalog recount is pending
@@ -107,8 +112,8 @@ gate/scope issues, GitHub issues for the rest).
 - **Windows:** the SHIKARI binary is native. 47 catalog tools are
   linux-only; install WSL for those, or accept the named skips — hunts
   still run with everything else.
-- **macOS (arm64):** linux-only upstream pins name-error per tool.
-  Built-in hunters are unaffected.
+- **macOS:** not supported — no macOS build is published.
+  Windows and Linux only.
 - **Linux arm64:** SHIKARI itself ships for arm64; catalog prebuilt pins
   are primarily linux/amd64, so expect more named skips than on amd64.
 

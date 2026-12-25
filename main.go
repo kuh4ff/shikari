@@ -681,7 +681,9 @@ NOT findings — run validate next).
   --target   hunt this host instead of the scope target — refused
              unless the host is already in scope.yaml.
   --modules  comma list: a01,a05,h02,h06,h05,burp-otp,h08,h16_clientside,
-             pack-live,pack-inventory,ai-pack,bugclasses,psw (default: a01,a05,h02,h16_clientside,pack-live,pack-inventory,ai-pack,bugclasses,psw = targets.DefaultModules, same as auto).
+             pack-live,pack-inventory,ai-pack,bugclasses,psw (default: ALL of them = targets.DefaultModules, same as auto; gated modules named-skip on their own --approve/--har gate).
+  --all-modules  schedule every top-level module (same as the default; explicit --modules overrides).
+  --all-tools    --all-modules + execute the multiflow tool worklist (default observe = recorded only) and the external tail. Scheduling only: approve gates + scope guard unchanged; SHIKARI_MULTIFLOW=off is respected and named.
              bugclasses runs all 46 bug-class hunters (plan/38,
              BC01-BC46); psw runs all 15 PortSwigger hunters (plan/58,
              PSW01-PSW15); a single slug (e.g. xxe-injection,
@@ -3860,6 +3862,11 @@ func cmdHunt(args []string) error {
 	// Â§4.1). The default now includes the bugclasses group; an
 	// explicit --modules still overrides it completely.
 	mods := strings.Split(flagVal(args, "--modules", strings.Join(targets.DefaultModules, ",")), ",")
+	mods = resolveAllRunModules(args, mods) // Lane C ALLRUN: --all-modules/--all-tools/--modules all
+	applyAllToolsMode(args)
+	for _, l := range scheduleAuditLines(mods, args) {
+		fmt.Println(l)
+	}
 	safe := hasFlag(args, "--safe")
 	if !safe {
 		return fmt.Errorf("refusing to hunt without --safe in Phase 0")
@@ -4039,6 +4046,14 @@ func cmdHunt(args []string) error {
 	// below can no longer authorize a hunt on its own.
 	if n := countInventoryRowsForTarget(inv, s.Target); n == 0 {
 		return fmt.Errorf("hunt refuses: inventory has no rows for target %q (%d row(s) for other host(s)) — run `shikari discover --target %s` first", s.Target, len(inv.Endpoints), s.Target)
+	}
+	// Hunt-next4: external tail/multiflow ko inventory
+	// origin wala asal base (scheme+port), fabricated
+	// https://target nahi. --base-url pehle se set ho to
+	// wohi jeet-ta hai (helper nil deta hai).
+	if bases := huntBasesFromInventory(inv, s); len(bases) > 0 {
+		s.Bases = bases
+		fmt.Printf("hunt: bases inventory origin se: %s\n", strings.Join(bases, ", "))
 	}
 	// Lane C: hunt every live in-scope subdomain, not just the
 	// apex. Load the discovery union, build the prioritised
@@ -7704,7 +7719,7 @@ func externalTailWanted(args []string, mods []string) (bool, string) {
 	if hasFlag(args, "--no-external") {
 		return false, "--no-external given"
 	}
-	if hasFlag(args, "--external") {
+	if hasFlag(args, "--external") || hasFlag(args, "--all-tools") { // Lane C: --all-tools schedules the external tail too
 		return true, ""
 	}
 	if flagVal(args, "--modules", "") != "" {

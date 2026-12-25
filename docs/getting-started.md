@@ -14,7 +14,7 @@ Deeper pages: [Install](install.md) · [First hunt](first-hunt.md) ·
 
 ## 1. Install
 
-Linux / macOS:
+Linux:
 
 ```bash
 curl -fsSL https://github.com/kuh4ff/shikari/releases/latest/download/install.sh | sh
@@ -30,9 +30,9 @@ shikari version
 
 Per-user install, no `sudo` / administrator rights. The installer verifies
 the release archive's SHA-256 against `checksums.txt` before extracting.
-Platforms: Linux amd64/arm64, macOS arm64 (Apple Silicon), Windows amd64.
-There is no Intel-Mac (darwin/amd64) build; the installer and updater say
-so by name instead of failing silently. Full options, manual download and
+Platforms: Linux amd64/arm64, Windows amd64. No macOS build.
+The installer and updater refuse unsupported platforms by name
+instead of failing silently. Full options, manual download and
 build-from-source: [install.md](install.md).
 
 ## 2. First run

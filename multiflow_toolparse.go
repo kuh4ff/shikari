@@ -247,7 +247,13 @@ func (p *multiflowParseState) addLive(host, rawURL string, status int, tech []st
 	}
 	if rawURL != "" {
 		attrs["url"] = capAttr(rawURL)
-		attrs["base_url"] = "https://" + host
+		// Hunt-next4: origin rawURL se (scheme+port asal),
+		// fabricated https://host nahi.
+		if ru, err := url.Parse(rawURL); err == nil && ru.Host != "" {
+			attrs["base_url"] = ru.Scheme + "://" + ru.Host
+		} else {
+			attrs["base_url"] = "https://" + host
+		}
 	}
 	if len(tech) > 0 {
 		lower := make([]string, 0, len(tech))

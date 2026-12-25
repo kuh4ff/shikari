@@ -1255,10 +1255,17 @@ func kxssTargetFromCandidate(cd core.Candidate) (targetURL, param, why string) {
 	if kind != "query" {
 		return "", "", "kind " + kind + " is not kxss-testable (kxss only fetches GET URLs)"
 	}
-	if !strings.Contains(cd.URL, "[PAYLOAD]") {
-		return "", "", "query URL has no [PAYLOAD] placeholder"
+	// Hunt-next4: h16 candidate URL placeholder ko
+	// percent-encoded rakhta hai (%5BPAYLOAD%5D, twin
+	// EV-H16D-001) -- literal-only check har aise
+	// candidate ko bina-wajah skip karta tha.
+	if strings.Contains(cd.URL, "[PAYLOAD]") {
+		return strings.Replace(cd.URL, "[PAYLOAD]", "1", 1), param, ""
 	}
-	return strings.Replace(cd.URL, "[PAYLOAD]", "1", 1), param, ""
+	if i := strings.Index(strings.ToUpper(cd.URL), "%5BPAYLOAD%5D"); i >= 0 {
+		return cd.URL[:i] + "1" + cd.URL[i+len("%5BPAYLOAD%5D"):], param, ""
+	}
+	return "", "", "query URL has no [PAYLOAD] placeholder"
 }
 
 // runKXSS runs kxss once over urls (stdin) and returns its
