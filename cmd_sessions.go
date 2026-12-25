@@ -62,6 +62,8 @@ func cmdAuth(args []string) error {
 	switch args[0] {
 	case "add":
 		return cmdAuthAdd(args[1:])
+	case "capture":
+		return cmdAuthCapture(args[1:])
 	case "list":
 		return cmdAuthList(args[1:])
 	case "test":
@@ -73,7 +75,7 @@ func cmdAuth(args []string) error {
 	case "identify":
 		return cmdAuthIdentify(args[1:])
 	default:
-		return fmt.Errorf("unknown auth subcommand %q (add, list, test, identify, remove, import)", args[0])
+		return fmt.Errorf("unknown auth subcommand %q (capture, add, list, test, identify, remove, import)", args[0])
 	}
 }
 

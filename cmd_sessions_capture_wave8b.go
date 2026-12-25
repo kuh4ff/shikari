@@ -254,7 +254,14 @@ func promptAddSessionsForTarget(base, sessionDir, host string) error {
 		return tui.ConfirmCaptureRole(role, host, existing != nil, sessions.RequiredRole(role), sessions.SkipConsequence(role))
 	}
 	capture := func(role string) error {
-		return tui.RunAuthFormFor(sessionDir, role, host)
+		// Browser-login pehle (user sirf login+Enter); chrome
+		// na mile/fail ho to paste form fallback named.
+		err := cmdAuthCapture([]string{"--role", role, "--target", host, "--own-account", "--store", sessions.DefaultPath(sessionDir)})
+		if err != nil {
+			fmt.Printf("sessions: browser-login capture nahi hua (%v) - paste form khul raha hai\n", err)
+			return tui.RunAuthFormFor(sessionDir, role, host)
+		}
+		return nil
 	}
 	if _, err := runGuidedCapture(sessionDir, host, ask, capture, os.Stdout); err != nil {
 		return err
