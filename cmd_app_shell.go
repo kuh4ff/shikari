@@ -15,6 +15,15 @@ import (
 )
 
 func cmdAppShell(base string) error {
+	// Pin base absolute before any hunt: runSessionScan chdirs
+	// into the session dir and never chdirs back, so a relative
+	// base ("." from bare `shikari`) would resolve inside the
+	// session dir on shell re-entry — the main menu then showed
+	// "0 hunt sessions stored" with the session on disk (26 Dec
+	// human test issue 4), and a second new hunt would nest its
+	// session inside the first. Every dispatch below (new /
+	// resume / keys / setup / book) inherits the pinned base.
+	base = tuiBaseDir(base)
 	maybeDashboardBeforeTUI(tuiBaseDir(base))
 	keys.SetStoreBase(tuiBaseDir(base))
 	if !tui.IsTTY() {

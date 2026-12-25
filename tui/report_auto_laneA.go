@@ -138,6 +138,14 @@ func validateArtifactsFresh(dir string) bool {
 	return err == nil && !info.ModTime().Before(cand.ModTime())
 }
 
+// ReportAutoRunning reports whether the async validate->report
+// generation is still in flight. runWithLive uses it on exit:
+// quitting the finished screen mid-generation must name the
+// bundle INTERIM, never let the earlier FINAL claim stand.
+func (m LiveModel) ReportAutoRunning() bool {
+	return m.reportAutoState == reportAutoRunning
+}
+
 // reportAutoStatusLine is the one status line shown on the
 // finished head (and mirrored into lastAction on transitions).
 func (m LiveModel) reportAutoStatusLine() string {

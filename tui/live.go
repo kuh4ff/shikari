@@ -4697,11 +4697,27 @@ func (m *LiveModel) dispatchKeymap(key string) (tea.Cmd, bool) {
 	switch {
 	case matches(CmdAppQuit):
 		m.quit = true
-		m.detach = true
+		// P1 finished-before-unwind (26 Dec 2026 human run):
+		// q on the FINISHED screen is "results dashboard",
+		// never detach. Detach re-executes the whole pipeline
+		// as a background child (cmd_tui.go runWithLive), so a
+		// finished hunt quit with q silently re-ran
+		// hunt+validate+report (exchanges 82 -> 142) and the
+		// FINAL bundle shown at finish went stale. Detach is
+		// only for a scan still running.
+		if !m.finished {
+			m.detach = true
+		}
 		return tea.Quit, true
 	case matches(CmdAppStop):
 		m.quit = true
-		m.stopped = true
+		// Same guard: Ctrl+C after finish must not take the
+		// stop path (cancel + bounded unwind wait on an
+		// already-consumed doneCh = false "did not unwind"
+		// + a bogus stop.json over a completed run).
+		if !m.finished {
+			m.stopped = true
+		}
 		return tea.Quit, true
 	case matches(CmdHelpShow):
 		m.pushDialog(NewHelpDialog(m.keymap))
@@ -5498,8 +5514,14 @@ func (m LiveModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 func (m LiveModel) Finished() bool { return m.finished }
 func (m LiveModel) RunErr() error  { return m.runErr }
-func (m LiveModel) Detach() bool   { return m.detach }
-func (m LiveModel) Stopped() bool  { return m.stopped }
+
+// Detach/Stopped are boundary invariants, not raw flags: once
+// the pipeline has unwound (finished), neither may read true,
+// whatever order keys arrived in — runWithLive trusts these to
+// decide whether to spawn a detached re-run / write a stop
+// record (P1 finished-before-unwind, 26 Dec 2026).
+func (m LiveModel) Detach() bool  { return m.detach && !m.finished }
+func (m LiveModel) Stopped() bool { return m.stopped && !m.finished }
 
 // aiCompact is the NOW-strip AI state: ON/OFF + activity,
 // never a bare dot. Full line lives in the status sidebar.

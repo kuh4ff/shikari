@@ -126,6 +126,11 @@ func cmdTUI(args []string) error {
 			// screen passes it through in detachArgs).
 			aggressive, _ := cmd.Flags().GetBool("aggressive")
 			autoApprove, _ := cmd.Flags().GetBool("auto-approve")
+			// Next6: detached child ko card ka jawab flag
+			// se milta hai; dobara nahi puchega.
+			if v, _ := cmd.Flags().GetString("install-consent"); v == "yes" || v == "no" {
+				tuiInstallConsent = v
+			}
 			// F1 (3 Dec 2026): the detached child runs in the
 			// session dir, so it cannot find the base store by
 			// CWD — the parent passes --base explicitly.
@@ -167,6 +172,7 @@ func cmdTUI(args []string) error {
 	pipeline.Flags().Bool("payloads", false, "send payload probes (same --approve gate as the CLI)")
 	pipeline.Flags().Bool("aggressive", false, "aggressive depth for this run only (never saved)")
 	pipeline.Flags().Bool("auto-approve", false, "auto-approve every gate for this run only (never saved)")
+	pipeline.Flags().String("install-consent", "", "install-consent card answer from the parent TUI: yes|no (yes = install consent only, never an approve gate)")
 	pipeline.Flags().String("base", "", "base directory holding config/keys.yaml (keys store)")
 	views := &cobra.Command{
 		Use:   "views",
@@ -315,6 +321,11 @@ func cmdTUINewSession(base string) error {
 		if err != nil {
 			return err
 		}
+		// Next6 install-consent card: auto-approve ON ho
+		// tab bhi alag puchega -- install consent aur
+		// approve gates do alag consent hain. Default No,
+		// No/Esc = download 0 + named skips.
+		tuiInstallConsent = askTUIInstallConsent(nil)
 		// Wave4 (screenshot critique): OAST is never asked in
 		// the normal flow. The managed client auto-restarts
 		// internally and the user only sees the OAST ON live
@@ -423,6 +434,9 @@ func runSessionScan(sessionDir, host string, payloads bool, aggressive bool, aut
 	if autoApprove {
 		detachArgs = append(detachArgs, "--auto-approve")
 	}
+	if tuiInstallConsent != "" {
+		detachArgs = append(detachArgs, "--install-consent", tuiInstallConsent)
+	}
 	// Plan/84: when payloads are armed, the live screen starts in
 	// full verbose mode — the user asked for every payload to be
 	// visible; compact would hide them until v is pressed.
@@ -491,7 +505,7 @@ func writeDiscoverDoneMarker(host string) error {
 // --approve graphql, h08 needs --approve race + config/race-targets.json,
 // h05 needs --har + config/flows.json) - the skips are visible, never
 // silent.
-const allHuntModules = "a01,a05,h02,h05,h06,h08,h16_clientside,pack-live,pack-inventory,ai-pack,bugclasses,psw"
+const allHuntModules = "a01,a05,h02,h05,burp-otp,h06,h08,h16_clientside,pack-live,pack-inventory,ai-pack,bugclasses,psw"
 
 func runSessionPipeline(host, modules string, payloads bool, aggressive bool, autoApprove bool) error {
 	huntArgs := []string{"--safe", "--target", host}
@@ -508,6 +522,7 @@ func runSessionPipeline(host, modules string, payloads bool, aggressive bool, au
 	if autoApprove {
 		huntArgs = append(huntArgs, "--auto-approve")
 	}
+	huntArgs = applyTUIInstallConsent(huntArgs, tuiInstallConsent)
 	huntErr := guardPhase("hunt", func() error { return cmdHunt(huntArgs) })
 	validateArgs := []string{}
 	if aggressive {
@@ -969,8 +984,12 @@ func waitScanBounded(done <-chan error, d time.Duration) {
 // TUI polls dir in the foreground. The scan's stdout goes to a
 // temp log while the TUI owns the terminal; the log path is
 // printed afterwards. Behaviour on exit:
-//   - scan finished: the results dashboard is shown, then the
-//     scan error (if any) is returned.
+//   - scan finished (pipeline unwound, doneCh consumed by the
+//     model): the results dashboard is shown, then the scan
+//     error (if any) is returned. q/Ctrl+C here never detach
+//     or stop — there is nothing left to detach (P1 26 Dec
+//     2026: finished-screen q re-ran the whole pipeline as a
+//     detached child and staled the FINAL bundle).
 //   - q (detach): the scan is re-executed as a detached child
 //     process (same args, same dir, output to the log) and this
 //     command returns immediately — the scan keeps running in
@@ -1035,6 +1054,34 @@ func runWithLive(dir, baseDir string, scan func() error, detachArgs []string) er
 	_ = logf.Close()
 	fmt.Printf("scan output was logged to %s\n", logPath)
 	live, _ := tui.UnwrapObserver(final).(tui.LiveModel)
+	if live.Finished() {
+		// P1 finished-before-unwind (26 Dec 2026 human run):
+		// the pipeline already unwound — doneCh's single value
+		// was consumed by the live model, so the detach/stop
+		// branches below must never run for a finished hunt.
+		// They did: q on the finished screen set detach, this
+		// function spawned a detached pipeline child that
+		// re-ran hunt+validate+report in the background
+		// (exchanges 82 -> 142, first FINAL bundle stale), and
+		// waitScanBounded then timed out on the consumed
+		// channel with a false "scan did not unwind". A
+		// finished hunt goes straight to the results
+		// dashboard with the run's own error.
+		removeRunningMarker(dir)
+		if live.ReportAutoRunning() {
+			// The async validate->report generation is still
+			// in flight: the bundle on disk is INTERIM until
+			// it lands — name it, never claim FINAL.
+			fmt.Printf("report bundle: INTERIM — validate/report generation still running in the background (log: %s); the FINAL bundle lands in Downloads/SHIKARI when it finishes\n", filepath.Join(dir, "report-auto-tui.log"))
+		}
+		if progErr != nil {
+			return progErr
+		}
+		if err := tui.RunDashboard(dir); err != nil {
+			return err
+		}
+		return live.RunErr()
+	}
 	if live.Detach() {
 		removeRunningMarker(dir)
 		if len(detachArgs) == 0 {
@@ -1106,6 +1153,9 @@ func cmdHuntTUI(args []string) error {
 		fmt.Print(tui.PlainSummary("."))
 		return err
 	}
+	// Next6: hunt --tui par bhi card live screen se pehle;
+	// --yes/--no-install pehle se ho to card nahi.
+	plain = applyTUIInstallConsent(plain, askTUIInstallConsent(plain))
 	baseDir, _ := filepath.Abs(".")
 	keys.SetStoreBase(baseDir)
 	return runWithLive(".", baseDir, func() error { return cmdHunt(plain) }, append([]string{"hunt"}, plain...))
@@ -1122,6 +1172,7 @@ func cmdAutoTUI(args []string) error {
 		fmt.Print(tui.PlainSummary(out))
 		return err
 	}
+	plain = applyTUIInstallConsent(plain, askTUIInstallConsent(plain))
 	baseDir := tuiBaseDir(out)
 	keys.SetStoreBase(baseDir)
 	return runWithLive(out, baseDir, func() error { return cmdAuto(plain) }, append([]string{"auto"}, plain...))

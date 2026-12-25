@@ -373,7 +373,18 @@ func BuildLane2Data(base string) Lane2Data {
 	if err != nil {
 		abs = base
 	}
-	entries := ListSessions(base)
+	// A hunt chdirs into <base>/sessions/<id> and never chdirs
+	// back, so a caller rebuilding with a relative base ("."
+	// from bare `shikari`) lands inside the session dir and
+	// the main menu read <session>/sessions: "0 hunt sessions
+	// stored" with the session on disk (26 Dec human test
+	// issue 4). Same convention as the host's tuiBaseDir: a
+	// dir directly under sessions/ is a session, its
+	// grandparent is the base.
+	if filepath.Base(filepath.Dir(abs)) == SessionsDirName {
+		abs = filepath.Dir(filepath.Dir(abs))
+	}
+	entries := ListSessions(abs)
 	target := scopeTargetFor(abs)
 	if target == "" && len(entries) > 0 {
 		target = entries[0].Target

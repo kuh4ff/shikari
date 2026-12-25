@@ -16,7 +16,10 @@ func fullFlowArgvInput() FlowArgvInput {
 		Keyword: "lab", Ports: "80,443", Service: "ssh",
 		UserList: "staged/users.txt", PassList: "staged/pass.txt",
 		HashFile: "staged/hash.txt", HashMode: "0", AppsFile: "staged/technologies.json",
-		ScopeHosts: []string{"example.test"}, HostCapRate: 5,
+		ResolversFile: "staged/resolvers.txt",
+		HostsCSV:      "lab.example.test,api.lab.example.test",
+		URLsCSV:       "https://lab.example.test/,https://lab.example.test/a",
+		ScopeHosts:    []string{"example.test"}, HostCapRate: 5,
 		Targets: 10, UnitsPerTarget: 100,
 		Approvals: map[string]bool{
 			"payloads": true, "exploit": true, "bruteforce": true,

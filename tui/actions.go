@@ -431,7 +431,9 @@ func paletteCommands() []paletteCmd {
 		}},
 		{name: "stop", desc: "stop the hunt and detach", run: func(m *LiveModel, args []string) tea.Cmd {
 			m.quit = true
-			m.stopped = true
+			if !m.finished { // finished: plain exit, no stop record (see dispatchKeymap)
+				m.stopped = true
+			}
 			return tea.Quit
 		}},
 		{name: "pause", desc: "pause the live display (the scan keeps running)", run: func(m *LiveModel, args []string) tea.Cmd {
@@ -459,7 +461,9 @@ func paletteCommands() []paletteCmd {
 		}},
 		{name: "quit", desc: "detach — the scan keeps running", run: func(m *LiveModel, args []string) tea.Cmd {
 			m.quit = true
-			m.detach = true
+			if !m.finished { // finished: results dashboard, never a detached re-run (P1 26 Dec 2026)
+				m.detach = true
+			}
 			return tea.Quit
 		}},
 		{name: "mouse", desc: "toggle the mouse (off restores native copy-paste)", run: func(m *LiveModel, args []string) tea.Cmd {

@@ -17,7 +17,9 @@
   "{keyword}": "brute keyword derived from target (first DNS label, batch05 cloud-enum)",
   "{output_base}": "output file base path; tool appends .json/.xml (theharvester -f)",
   "{apps_file}": "webanalyze technologies.json definitions file, provisioned beside the binary at install (lane FLOW-ARGV)",
-  "{resolvers_file}": "operator DNS resolvers file, one resolver IP per line (puredns/shuffledns -r; never the host list, allrun successor lane1)"
+  "{resolvers_file}": "operator DNS resolvers file, one resolver IP per line (puredns/shuffledns -r; never the host list, allrun successor lane1)",
+  "{hosts_csv}": "comma-separated in-scope host list, bounded <=20 (subzy --target list; lease next6 argv-visible bound)",
+  "{urls_csv}": "comma-separated in-scope URL list, bounded <=20 (jsubfinder -u stringSlice; lease next6 argv-visible bound)"
  },
  "stdin_kinds": {
   "": "no stdin",
@@ -1032,11 +1034,11 @@
      "variant": "default",
      "argv": [
       "run",
-      "--targets",
-      "{input_file}",
+      "--target",
+      "{hosts_csv}",
       "--https",
       "--concurrency",
-      "2",
+      "1",
       "--timeout",
       "10",
       "--output",
@@ -3365,8 +3367,8 @@
      "variant": "default",
      "argv": [
       "search",
-      "-f",
-      "{input_file}",
+      "-u",
+      "{urls_csv}",
       "-t",
       "1",
       "-o",

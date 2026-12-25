@@ -37,7 +37,11 @@ func fullFlowExecTemplate() FlowExecRequest {
 			// {input_file} (puredns/shuffledns -r); mirror
 			// tools.fullFlowArgvInput.
 			ResolversFile: "staged/resolvers.txt",
-			ScopeHosts:    []string{"example.test"}, HostCapRate: 5,
+			// Lease next6 mirror: argv-visible bounded
+			// comma lists (subzy/jsubfinder).
+			HostsCSV:   "lab.example.test,api.lab.example.test",
+			URLsCSV:    "https://lab.example.test/,https://lab.example.test/a",
+			ScopeHosts: []string{"example.test"}, HostCapRate: 5,
 			Targets: 10, UnitsPerTarget: 100,
 		},
 		Stdin: "lab.example.test\n",
@@ -153,6 +157,12 @@ func allApprovals() map[string]bool {
 // cover); windows no-wsl 264->265 lease 31->30
 // (zaproxy WSL-side); wsl 340->346 lease 56->50.
 // Approve 135 / manual 38 unchanged.
+// Lease next6 (26 Dec): lease -2 distinct (subzy f1
+// comma-host-list, jsubfinder f2 comma-URL-list, bound
+// 20 derivation-enforced, lab 1 request/item). All-approve
+// built 346->348 lease 49->47; auto 235->237 lease 30->28;
+// windows no-wsl 265->267 lease 30->28; wsl 346->348
+// lease 50->48. Approve 135 / manual 38 unchanged.
 func TestFlowExecClassifyCounts(t *testing.T) {
 	scenarios := []struct {
 		name  string
@@ -160,33 +170,33 @@ func TestFlowExecClassifyCounts(t *testing.T) {
 		built int
 		gaps  map[string]int
 	}{
-		{"auto-only linux", func(r *FlowExecRequest) {}, 235, map[string]int{"approve-required": 135, "lease-uncovered": 30, "manual": 38, "missing-input": 4, "secret-input": 1}},
+		{"auto-only linux", func(r *FlowExecRequest) {}, 237, map[string]int{"approve-required": 135, "lease-uncovered": 28, "manual": 38, "missing-input": 4, "secret-input": 1}},
 		{"all-approve confirmed linux allowUnverified", func(r *FlowExecRequest) {
 			r.Approvals = allApprovals()
 			r.ApproveConfirmed = true
 			r.AllowUnverified = true
-		}, 346, map[string]int{"lease-uncovered": 49, "manual": 38, "missing-input": 8, "platform": 1, "secret-input": 1}},
+		}, 348, map[string]int{"lease-uncovered": 47, "manual": 38, "missing-input": 8, "platform": 1, "secret-input": 1}},
 		{"all-approve confirmed linux verified-only", func(r *FlowExecRequest) {
 			r.Approvals = allApprovals()
 			r.ApproveConfirmed = true
-		}, 342, map[string]int{"flags-unverified": 4, "lease-uncovered": 49, "manual": 38, "missing-input": 8, "platform": 1, "secret-input": 1}},
+		}, 344, map[string]int{"flags-unverified": 4, "lease-uncovered": 47, "manual": 38, "missing-input": 8, "platform": 1, "secret-input": 1}},
 		{"all-approve NOT confirmed linux allowUnverified", func(r *FlowExecRequest) {
 			r.Approvals = allApprovals()
 			r.AllowUnverified = true
-		}, 235, map[string]int{"approve-required": 135, "lease-uncovered": 30, "manual": 38, "missing-input": 4, "secret-input": 1}},
+		}, 237, map[string]int{"approve-required": 135, "lease-uncovered": 28, "manual": 38, "missing-input": 4, "secret-input": 1}},
 		{"all-approve confirmed windows no-wsl allowUnverified", func(r *FlowExecRequest) {
 			r.Approvals = allApprovals()
 			r.ApproveConfirmed = true
 			r.AllowUnverified = true
 			r.GOOS = "windows"
-		}, 265, map[string]int{"lease-uncovered": 30, "manual": 38, "missing-input": 1, "platform": 108, "secret-input": 1}},
+		}, 267, map[string]int{"lease-uncovered": 28, "manual": 38, "missing-input": 1, "platform": 108, "secret-input": 1}},
 		{"all-approve confirmed windows wsl allowUnverified", func(r *FlowExecRequest) {
 			r.Approvals = allApprovals()
 			r.ApproveConfirmed = true
 			r.AllowUnverified = true
 			r.GOOS = "windows"
 			r.WSLAvailable = true
-		}, 346, map[string]int{"lease-uncovered": 50, "manual": 38, "missing-input": 8, "secret-input": 1}},
+		}, 348, map[string]int{"lease-uncovered": 48, "manual": 38, "missing-input": 8, "secret-input": 1}},
 	}
 	for _, sc := range scenarios {
 		req := fullFlowExecTemplate()
@@ -348,8 +358,12 @@ func TestFlowExecAuditDimensions(t *testing.T) {
 	// Lease next5: built +6 (zaproxy 5 ek hi argv dup
 	// group +1/+5, gowitness stdin argv distinct +1),
 	// distinct argv 178->180, lease-covered 269->275.
-	if cls.Built != 346 || len(argvSeen) != 180 || dupGroups != 79 || dupFlows != 245 ||
-		offlineBuilt != 72 || leaseBuilt != 275 || len(binaryMismatch) != 13 {
+	// Lease next6: built +2 (subzy comma-list +
+	// jsubfinder comma-URL-list, dono distinct argv,
+	// dup same), distinct argv 180->182,
+	// lease-covered 275->277.
+	if cls.Built != 348 || len(argvSeen) != 182 || dupGroups != 79 || dupFlows != 245 ||
+		offlineBuilt != 72 || leaseBuilt != 277 || len(binaryMismatch) != 13 {
 		t.Fatalf("executor-built drift: built=%d distinctArgv=%d dup=%d/%d offline=%d lease=%d binaryMismatch=%d",
 			cls.Built, len(argvSeen), dupGroups, dupFlows, offlineBuilt, leaseBuilt, len(binaryMismatch))
 	}

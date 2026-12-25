@@ -21,8 +21,9 @@ func TestLeaseNext3Shapes(t *testing.T) {
 	}
 	refuse := map[string][]string{
 		// subzy widening: file list, comma list, concurrency.
-		"subzy list":        {"subzy", "run", "--targets", "staged/input.txt", "--https", "--concurrency", "2", "--timeout", "10", "--output", "staged/out.json"},
-		"subzy comma":       {"subzy", "run", "--target", "a.example.test,b.example.test", "--concurrency", "1"},
+		"subzy list": {"subzy", "run", "--targets", "staged/input.txt", "--https", "--concurrency", "2", "--timeout", "10", "--output", "staged/out.json"},
+		// subzy comma-list lease next6 me bounded (<=20)
+		// cover hai; yahan sirf bound-se-badi list refuse.
 		"subzy concurrency": {"subzy", "run", "--target", "lab.example.test", "--concurrency", "2"},
 		"subzy two targets": {"subzy", "run", "--target", "a.example.test", "--target", "b.example.test", "--concurrency", "1"},
 		// jsubfinder widening: file, crawl, greedy, secrets, threads.
@@ -31,7 +32,8 @@ func TestLeaseNext3Shapes(t *testing.T) {
 		"jsubfinder greedy":  {"jsubfinder", "search", "-u", "https://lab.example.test", "-g", "-t", "1"},
 		"jsubfinder secrets": {"jsubfinder", "search", "-u", "https://lab.example.test", "-t", "1", "-s", "secrets.json"},
 		"jsubfinder threads": {"jsubfinder", "search", "-u", "https://lab.example.test", "-t", "5"},
-		"jsubfinder two url": {"jsubfinder", "search", "-u", "https://lab.example.test", "-u", "https://other.example.test", "-t", "1"},
+		// jsubfinder repeated/comma -u lease next6 me
+		// bounded (<=20) cover hai.
 		// gowitness widening: file, ports, threads, delay-as-rate.
 		"gowitness file":    {"gowitness", "scan", "file", "-f", "staged/input.txt", "--screenshot-path", "staged/out.json", "--threads", "2"},
 		"gowitness port":    {"gowitness", "scan", "single", "--url", "https://lab.example.test", "--port", "80", "--port", "443", "--threads", "1"},

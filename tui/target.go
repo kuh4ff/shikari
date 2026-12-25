@@ -276,6 +276,25 @@ func ConfirmPayloads() (bool, error) {
 	return ok, nil
 }
 
+// ConfirmInstallConsent is the hunt-start install-consent
+// card (next6): missing tools ginati + estimate title me,
+// default No. Yes sirf install consent hai -- approve
+// gates is card se kabhi grant nahi hote. Only the caller
+// on a TTY calls this, live screen se pehle.
+func ConfirmInstallConsent(title string) (bool, error) {
+	var ok bool
+	form := huh.NewForm(
+		huh.NewGroup(
+			huh.NewConfirm().Title(title).
+				Affirmative("Yes, install missing tools, then hunt").Negative("No, hunt without them (named skips)").Value(&ok),
+		),
+	)
+	if err := runObservedForm("hunt.install-consent", form); err != nil {
+		return false, err
+	}
+	return ok, nil
+}
+
 // ConfirmAggressive asks once whether this run uses aggressive
 // mode (cred-lane Batch 6, DESIGN.md §4.1): full depth, same
 // scope, same rate cap, same confirmation gates. Default is No.

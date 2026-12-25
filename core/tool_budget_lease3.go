@@ -63,6 +63,15 @@ func leaseNext3Rate(tool string, argv []string) bool {
 		// files fetch nahi hotin, extraction usi page se
 		// hai. -f list / -c / -g / -s secrets / dusra -u
 		// refuse. URL-list flow (f2) named rehta hai.
+		// Lease next6: comma-URL-list is single shape se
+		// kabhi accept nahi -- list sirf lease6 ke <=20
+		// bound + explicit -t 1 se chalti hai (warna 21-URL
+		// comma token ek URL gin ke lease le leta).
+		for _, a := range argv {
+			if strings.Contains(a, ",http") {
+				return false
+			}
+		}
 		if argvHasFlag(argv, "-f", "--inputFile", "-c", "--crawl",
 			"-g", "--greedy", "-s", "--secrets") {
 			return false

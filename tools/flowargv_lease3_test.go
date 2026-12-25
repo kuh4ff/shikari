@@ -11,9 +11,9 @@ import "testing"
 func TestLeaseNext3ArgvRedesigns(t *testing.T) {
 	cases := map[string]string{
 		"subzy.f2-verify-mode-re-check":              "subzy run --target lab.example.test --https --concurrency 1 --timeout 10 --output staged/out.json",
-		"subzy.f1-takeover-check-with-concurrency":   "subzy run --targets staged/input.txt --https --concurrency 2 --timeout 10 --output staged/out.json",
+		"subzy.f1-takeover-check-with-concurrency":   "subzy run --target lab.example.test,api.lab.example.test --https --concurrency 1 --timeout 10 --output staged/out.json", // lease next6 comma-list redesign
 		"jsubfinder.f1-js-file-subdomain-extraction": "jsubfinder search -u https://lab.example.test -t 1 -o staged/out.json",
-		"jsubfinder.f2-url-list-mode-feeding":        "jsubfinder search -f staged/input.txt -t 1 -o staged/out.json",
+		"jsubfinder.f2-url-list-mode-feeding":        "jsubfinder search -u https://lab.example.test/,https://lab.example.test/a -t 1 -o staged/out.json", // lease next6 comma-list redesign
 		"gowitness.f2-single-url-evidence-shot":      "gowitness scan single --url https://lab.example.test --screenshot-path staged/out.json --threads 1",
 		"gowitness.f1-screenshot-live-in-scope":      "gowitness scan file -f - --screenshot-path staged/out.json --threads 1", // lease next5 bounded-stdin redesign
 		// Title-sahi split, lease phir bhi named.

@@ -1,0 +1,107 @@
+package main
+
+// Install-consent next6 lane (26 Dec 2026): TUI consent
+// card. Next5 me TUI hunt stdin prompt nahi kar sakta tha,
+// isliye decision not-asked-tui named skip tha aur download
+// 0. Ab hunt start par, live screen se pehle (terminal free
+// hai, target/payload/aggressive confirms wali hi jagah),
+// ek huh confirm card aata hai: missing installable ginati
+// + size estimate + naam sample, default No.
+//
+// Jawab hunt args me jaata hai: Yes -> --yes (sirf install
+// consent, approve gate kabhi nahi -- auto-approve ON ho
+// tab bhi card alag puchega, dono consent alag hain),
+// No/Esc/error -> --no-install (download 0, named skips
+// install-consent.json + report me, next5 wala hi raasta).
+// Kuch missing nahi / --yes ya --no-install pehle se /
+// SHIKARI_INSTALL_CONSENT=off / non-TTY -> card nahi,
+// purana vyavhaar (not-asked-* named) waisa hi.
+//
+// Detached pipeline child (q-detach) ko jawab
+// --install-consent yes|no flag se milta hai, taaki detach
+// ke baad dobara na puche aur bina consent download na ho.
+
+import (
+	"fmt"
+	"os"
+	"sort"
+	"strings"
+
+	"shikari/tools"
+	"shikari/tui"
+)
+
+// tuiInstallConsent is this run's card answer: "yes", "no",
+// or "" (card not asked / not applicable). Per-run only,
+// never saved.
+var tuiInstallConsent string
+
+// tuiConsentAsk is the card itself, injectable for tests.
+// Default No; Esc/Ctrl+C error -> caller treats as No.
+var tuiConsentAsk = func(title string) (bool, error) {
+	return tui.ConfirmInstallConsent(title)
+}
+
+// installConsentCardTitle builds the one card's text from
+// the plan (distinct counts, estimate labelled estimate).
+func installConsentCardTitle(plan tools.ConsentPlan) string {
+	var names []string
+	for _, r := range append(append([]tools.ConsentTool{}, plan.Native...), plan.WSL...) {
+		names = append(names, r.Name)
+	}
+	sort.Strings(names)
+	shown := names
+	more := ""
+	if len(shown) > 12 {
+		shown, more = shown[:12], fmt.Sprintf(" ... +%d more", len(names)-12)
+	}
+	return fmt.Sprintf(
+		"Install %d missing tool(s) before the hunt? (~%s estimated download+disk, estimate actual varies; per-user, no admin; checksum-verified, interrupted downloads resume)\n%s%s\nYes = install consent ONLY -- approve gates (payloads/exploit) bilkul alag hain, ye card unhe kabhi grant nahi karta. No = hunt bina in tools ke, har skip report me named.",
+		plan.Installable(), tools.HumanBytes(plan.EstBytes),
+		strings.Join(shown, ", "), more)
+}
+
+// askTUIInstallConsent runs the card when it applies and
+// returns "yes"/"no"/"" (not applicable). Fail-closed:
+// plan error, card error, Esc -- sab "no" (download 0)
+// jab missing installable ho; kuch missing hi nahi to "".
+func askTUIInstallConsent(args []string) string {
+	if hasFlag(args, "--yes") || hasFlag(args, "--no-install") {
+		return "" // jawab args me pehle se hai
+	}
+	if os.Getenv("SHIKARI_INSTALL_CONSENT") == "off" {
+		return ""
+	}
+	subset := flagVal(args, "--install-tools", "")
+	plan, unknown, err := tools.PlanInstallConsent(nil, nil, subset)
+	if err != nil || len(unknown) > 0 {
+		// Plan/unknown ka named raasta huntInstallConsent
+		// ka hai (refuse/named skip); card guess nahi karta.
+		return ""
+	}
+	if plan.Installable() == 0 {
+		return ""
+	}
+	ok, err := tuiConsentAsk(installConsentCardTitle(plan))
+	if err != nil || !ok {
+		return "no"
+	}
+	return "yes"
+}
+
+// applyTUIInstallConsent appends the card answer to hunt
+// args: yes -> --yes, no -> --no-install, "" -> unchanged.
+// --yes yahan bhi sirf install consent hai.
+func applyTUIInstallConsent(args []string, decision string) []string {
+	switch decision {
+	case "yes":
+		if !hasFlag(args, "--yes") && !hasFlag(args, "--no-install") {
+			return append(args, "--yes")
+		}
+	case "no":
+		if !hasFlag(args, "--yes") && !hasFlag(args, "--no-install") {
+			return append(args, "--no-install")
+		}
+	}
+	return args
+}

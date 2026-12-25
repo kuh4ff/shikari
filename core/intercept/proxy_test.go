@@ -237,11 +237,24 @@ func TestProxyMITMLoop(t *testing.T) {
 	}
 
 	// 4. The recorded requests: 3 lines, 2 distinct hosts,
-	// redacted headers, no live values.
-	if err := rec.Flush(); err != nil {
-		t.Fatalf("Flush: %v", err)
+	// redacted headers, no live values. Record handler
+	// goroutine me response copy ke BAAD hota hai (summary
+	// ko body length chahiye), isliye client ke body padh
+	// lene se record ka ho jana proven nahi -- deadline
+	// tak poll karo (next6 suite flake root fix: parallel
+	// load me lines=2 aaya tha, record khoya nahi tha).
+	var lines []map[string]any
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		if err := rec.Flush(); err != nil {
+			t.Fatalf("Flush: %v", err)
+		}
+		lines = readJSONL(t, filepath.Join(outDir, "requests.jsonl"))
+		if len(lines) == 3 || time.Now().After(deadline) {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
 	}
-	lines := readJSONL(t, filepath.Join(outDir, "requests.jsonl"))
 	if len(lines) != 3 {
 		t.Fatalf("requests.jsonl lines = %d, want 3", len(lines))
 	}

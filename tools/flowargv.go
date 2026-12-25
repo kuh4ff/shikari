@@ -93,6 +93,14 @@ type FlowArgvInput struct {
 	// template unbuildable honestly (allrun successor
 	// lane1, Lane M defect 1).
 	ResolversFile string
+	// Lease next6: argv-visible bounded lists. HostsCSV is a
+	// comma-separated in-scope host list (subzy --target),
+	// URLsCSV a comma-separated in-scope URL list
+	// (jsubfinder -u stringSlice). The lease derivation
+	// bounds both at <=20 items; a longer list refuses the
+	// lease by name, never runs unleased.
+	HostsCSV string
+	URLsCSV  string
 
 	// ScopeHosts are the in-scope roots. Required for network
 	// flows (fail-closed); ignored for offline flows.
@@ -940,6 +948,7 @@ func placeholderVars(in FlowArgvInput) map[string]string {
 		"{template}": in.Template, "{query}": in.Query,
 		"{keyword}": in.Keyword, "{apps_file}": in.AppsFile,
 		"{resolvers_file}": in.ResolversFile,
+		"{hosts_csv}":      in.HostsCSV, "{urls_csv}": in.URLsCSV,
 	}
 }
 

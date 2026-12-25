@@ -511,6 +511,7 @@ func FlowArgvInputFromJob(job multiflow.Job, scopeHosts []string, approvals map[
 		OutputFile: a["output_file"], OutputBase: a["output_base"],
 		Wordlist: a["wordlist"], Template: a["template"], Query: a["query"],
 		Keyword: a["keyword"], Ports: a["ports"], Service: a["service"],
+		HostsCSV: a["hosts_csv"], URLsCSV: a["urls_csv"],
 		UserList: a["user_list"], PassList: a["pass_list"],
 		HashFile: a["hash_file"], HashMode: a["hash_mode"],
 		ScopeHosts: scopeHosts, Approvals: approvals, HostCapRate: hostCapRate,
@@ -527,6 +528,15 @@ func FlowArgvInputFromJob(job multiflow.Job, scopeHosts []string, approvals map[
 	}
 	if in.URL == "" {
 		in.URL = in.BaseURL
+	}
+	// Lease next6: bounded-list placeholders fall back to the
+	// job's own proven host/URL (one item); lane M stamps a
+	// capped corpus list when it can prove one.
+	if in.HostsCSV == "" {
+		in.HostsCSV = in.Host
+	}
+	if in.URLsCSV == "" {
+		in.URLsCSV = in.URL
 	}
 	return in
 }

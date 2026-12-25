@@ -173,7 +173,12 @@ func BudgetFromArgv(argv []string, stdin string) (hosts []string, rate int, ok b
 			if strings.Contains(v, "://") {
 				addURL(v)
 			} else {
-				addHost(strings.Split(v, ":")[0])
+				// Lease next6: comma-separated host
+				// list (subzy --target a,b,c) -- har
+				// host lease me alag reserve hota hai.
+				for _, h := range strings.Split(v, ",") {
+					addHost(strings.Split(strings.TrimSpace(h), ":")[0])
+				}
 			}
 			continue
 		}
@@ -256,6 +261,12 @@ func BudgetFromArgv(argv []string, stdin string) (hosts []string, rate int, ok b
 			// + gowitness bounded-stdin page loads
 			// (tool_budget_lease5.go).
 			rate = r
+		} else if leaseNext6Rate(tool, argv) {
+			// Lease next6 lane: argv-visible bounded
+			// comma lists (subzy --target hosts,
+			// jsubfinder -u URLs), bound <=20 inside
+			// the derivation (tool_budget_lease6.go).
+			rate = 1
 		} else {
 			return nil, 0, false
 		}

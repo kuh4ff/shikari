@@ -1106,6 +1106,50 @@ func multiflowBridgeSupplyInputs(runDir string, s *core.Scope, job multiflow.Job
 			a["input_file"] = p
 		}
 	}
+	// Lease next6: argv-visible bounded comma lists.
+	// subzy f1 hosts_csv / jsubfinder f2 urls_csv corpus se,
+	// scope-filtered, cap 20 (derivation bound); cap se zyada
+	// corpus ho to pehle 20 is run me, baki hosts/URLs apne
+	// per-job flows se cover hote hain -- list chup-chaap
+	// bada karke lease refuse nahi karwana.
+	if a["hosts_csv"] == "" && strings.HasPrefix(job.FlowID, "subzy.") {
+		seen := map[string]bool{}
+		var hs []string
+		addH := func(h string) {
+			h = strings.ToLower(strings.TrimSpace(strings.SplitN(h, ":", 2)[0]))
+			if h == "" || seen[h] || len(hs) >= 20 {
+				return
+			}
+			if s != nil && !s.HostAllowed(h) {
+				return
+			}
+			seen[h] = true
+			hs = append(hs, h)
+		}
+		addH(a["host"])
+		for _, h := range corpus.hosts {
+			addH(h)
+		}
+		if len(hs) > 0 {
+			a["hosts_csv"] = strings.Join(hs, ",")
+		}
+	}
+	if a["urls_csv"] == "" && strings.HasPrefix(job.FlowID, "jsubfinder.") {
+		lines := laneMURLList(job, corpus, true)
+		// Comma URL me nahi hona chahiye (stringSlice split
+		// kar dega); aisi URL list se bahar, named skip nahi
+		// -- baki URLs chalte hain.
+		var us []string
+		for _, u := range lines {
+			if strings.Contains(u, ",") || len(us) >= 20 {
+				continue
+			}
+			us = append(us, u)
+		}
+		if len(us) > 0 {
+			a["urls_csv"] = strings.Join(us, ",")
+		}
+	}
 	// Successor lane1: puredns/shuffledns resolvers ride
 	// their own attr (the {resolvers_file} placeholder),
 	// from operator data only. Supply is not approval:
