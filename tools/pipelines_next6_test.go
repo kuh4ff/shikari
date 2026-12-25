@@ -24,10 +24,17 @@ func TestPipelinesNext6HelpVerifiedFlips(t *testing.T) {
 	}
 	for name, ver := range flipped {
 		pipe, ok := p.PipelineFor(name)
-		if !ok || len(pipe.Invocations) != 1 {
+		if !ok || len(pipe.Invocations) == 0 {
 			t.Fatalf("%s: pipeline missing/multi (%v, %+v)", name, ok, pipe)
 		}
+		// Lease next-tranche: testssl header variant add hua;
+		// next6 proof default invocation par hai, wahi check.
 		inv := pipe.Invocations[0]
+		for _, cand := range pipe.Invocations {
+			if cand.Variant == "default" {
+				inv = cand
+			}
+		}
 		if !inv.FlagsVerified {
 			t.Errorf("%s: want flags_verified=true after exact --help match", name)
 		}

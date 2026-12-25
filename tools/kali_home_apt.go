@@ -124,6 +124,17 @@ func kaliHomeAptOpts(state string) []string {
 		"-o", "Acquire::IndexTargets::deb::DEP-11::DefaultEnabled=false",
 		"-o", "Acquire::IndexTargets::deb::DEP-11-icons::DefaultEnabled=false",
 		"-o", "Acquire::IndexTargets::deb::CNF::DefaultEnabled=false",
+		// Socket timeouts + bounded retries (lane ALLRUN-B):
+		// a dead mirror in the copied system sources (cogentco
+		// on the audit VM) otherwise stalls `apt-get update`
+		// for the full 15-minute context cap, then the retry
+		// stalls again — nikto install burned 15+ min with
+		// lists frozen at 36 MB. 60 s is an idle-socket
+		// timeout, not a total-download cap, so a slow proxy
+		// still completes large Packages files.
+		"-o", "Acquire::http::Timeout=60",
+		"-o", "Acquire::https::Timeout=60",
+		"-o", "Acquire::Retries=2",
 	}
 }
 
@@ -191,7 +202,7 @@ func setupKaliHomeAptState() (string, error) {
 	// _rust .so needs OPENSSL_3.2.0, Ubuntu 24.04 libssl is
 	// 3.0 (proven 25 Dec kali9, sslyze ImportError).
 	prefs := "Package: *\nPin: release a=kali-rolling\nPin-Priority: 100\n\n" +
-		"Package: python3* libpython3* libssl3* ruby* libruby*\nPin: release a=kali-rolling\nPin-Priority: 600\n"
+		"Package: python3* libpython3* libssl3* ruby* libruby* john nikto\nPin: release a=kali-rolling\nPin-Priority: 600\n"
 	if err := writeFileIfChanged(filepath.Join(state, "preferences"), []byte(prefs), 0o644); err != nil {
 		return "", fmt.Errorf("kali home apt state: cannot write preferences: %w", err)
 	}
@@ -321,13 +332,27 @@ func ensureKaliHomeLists(state, pkg string, force bool) error {
 	return nil
 }
 
-// kaliDepClosure is aptDepClosure against the home-state lists.
+// kaliDepClosure is aptDepClosure against the home-state lists,
+// including the same named aptClosureExtraPackages merge as the
+// system route (dnsrecon -> python3-pkg-resources): an
+// undeclared runtime import is missing from the extracted
+// prefix whichever route downloaded the closure.
 // An apt-cache failure is a named error, never a silent
 // single-package "closure": the 25 Dec kali9 commix install
 // degraded to [commix] when apt-cache died on the pkgcache
 // quota write, extracted only commix itself, and then
 // verify-failed with a misleading hardcoded-path message.
 func kaliDepClosure(state, pkg string) ([]string, error) {
+	closure, err := kaliDepClosureRaw(state, pkg)
+	if err != nil {
+		return nil, err
+	}
+	return mergeAptClosureExtras(closure, pkg, func(extra string) ([]string, error) {
+		return kaliDepClosureRaw(state, extra)
+	})
+}
+
+func kaliDepClosureRaw(state, pkg string) ([]string, error) {
 	aptCache, err := sysToolPath("apt-cache")
 	if err != nil {
 		return nil, err

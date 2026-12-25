@@ -971,17 +971,52 @@ func buildPipelineArgv(tool string, f ToolFlow, in FlowArgvInput) ([]string, str
 	}
 	var chosen *PipelineInvocation
 	fallback := false
-	for i := range pipe.Invocations {
-		inv := &pipe.Invocations[i]
-		if inv.Phase != phase {
-			continue
+	// Lease next-tranche lane: same-phase variant-token
+	// precedence. Flow apne suffix me variant naam leta hai
+	// (urlcrazy f2-...-list -> list, testssl f3-header ->
+	// header, subjack f2-fingerprint -> fingerprint) to
+	// wahi invocation banti hai, default nahi -- warna har
+	// flow ek hi argv chalata aur title jhootha rehta.
+	// Exactly-one match hi chalta hai; ambiguous (2+ token
+	// match) ya koi match nahi to purana default rule.
+	{
+		suffix := strings.TrimPrefix(f.ID, tool+".")
+		tokens := map[string]bool{}
+		for _, tok := range strings.FieldsFunc(suffix, func(r rune) bool {
+			return r == '-' || r == '_' || r == '.'
+		}) {
+			tokens[tok] = true
 		}
-		if inv.Variant == "default" {
-			chosen = inv
-			break
+		var match *PipelineInvocation
+		matches := 0
+		for i := range pipe.Invocations {
+			inv := &pipe.Invocations[i]
+			if inv.Phase != phase || inv.Variant == "" ||
+				inv.Variant == "default" {
+				continue
+			}
+			if tokens[inv.Variant] {
+				match = inv
+				matches++
+			}
 		}
-		if chosen == nil {
-			chosen = inv
+		if matches == 1 {
+			chosen = match
+		}
+	}
+	if chosen == nil {
+		for i := range pipe.Invocations {
+			inv := &pipe.Invocations[i]
+			if inv.Phase != phase {
+				continue
+			}
+			if inv.Variant == "default" {
+				chosen = inv
+				break
+			}
+			if chosen == nil {
+				chosen = inv
+			}
 		}
 	}
 	if chosen == nil {
@@ -1012,11 +1047,25 @@ func buildPipelineArgv(tool string, f ToolFlow, in FlowArgvInput) ([]string, str
 				variantMatches++
 			}
 		}
+		// Lease next-tranche: ek hi default invocation ho
+		// to phase fallback unambiguous hai (testssl hunt
+		// flows, discover default + header variant) --
+		// variant flow apna naam leta hai, baaki default.
+		var defaultInv *PipelineInvocation
+		defaults := 0
+		for i := range pipe.Invocations {
+			if pipe.Invocations[i].Variant == "default" {
+				defaultInv = &pipe.Invocations[i]
+				defaults++
+			}
+		}
 		switch {
 		case variantMatches == 1:
 			chosen, fallback = variantMatch, true
 		case len(pipe.Invocations) == 1:
 			chosen, fallback = &pipe.Invocations[0], true
+		case defaults == 1:
+			chosen, fallback = defaultInv, true
 		default:
 			return nil, "", "", false, gap("no-builder", f, "tool "+tool+" has no "+phase+" pipeline invocation and phase fallback is ambiguous ("+strconv.Itoa(len(pipe.Invocations))+" variants, flow names none)")
 		}

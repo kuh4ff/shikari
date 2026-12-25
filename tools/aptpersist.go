@@ -98,6 +98,72 @@ var aptDataEnv = map[string][]string{
 	"commix": {"PYTHONPATH=\"$ROOT/usr/share/commix${PYTHONPATH:+:$PYTHONPATH}\""},
 }
 
+// aptClosureExtraPackages maps an apt package to extra
+// packages that must join its download closure even though
+// Debian does not declare them in Depends. Named entries only,
+// proven per tool — a missing undeclared runtime import only
+// surfaces at verify time inside the extracted prefix, where
+// the system copy that masked it on the build host is absent:
+//   - dnsrecon: `from dnsrecon import __main__` imports
+//     pkg_resources, but the Ubuntu dnsrecon package does not
+//     depend on python3-pkg-resources (on a stock host some
+//     other package provides it in the system dist-packages,
+//     which the prefix python does not see). Extracted verify
+//     died ModuleNotFoundError: pkg_resources (25 Dec 2026
+//     allrun-next-install); with the system dist-packages on
+//     PYTHONPATH it printed "DNSRecon version 1.1.5", proving
+//     the closure — not the extract — was incomplete.
+//
+// Both download routes (system aptDepClosure and Kali home-apt
+// kaliDepClosure) merge these extras — including each extra's
+// own dependency closure — via mergeAptClosureExtras, so the
+// fix holds whichever route a package resolves through.
+var aptClosureExtraPackages = map[string][]string{
+	"dnsrecon": {"python3-pkg-resources"},
+}
+
+// mergeAptClosureExtras appends the named extra packages for
+// pkg (aptClosureExtraPackages) and each extra's own closure
+// (via expand, the route's raw closure function) to closure,
+// deduped, original order preserved, extras after the declared
+// closure. An extra already in the declared closure is skipped:
+// its own deps are already there via the closure walk. An
+// expand failure is a loud error — downloading a closure known
+// to be incomplete would only fail later at verify with a
+// misleading hardcoded-path message.
+func mergeAptClosureExtras(closure []string, pkg string, expand func(string) ([]string, error)) ([]string, error) {
+	extras := aptClosureExtraPackages[pkg]
+	if len(extras) == 0 {
+		return closure, nil
+	}
+	seen := make(map[string]bool, len(closure))
+	out := make([]string, 0, len(closure)+len(extras))
+	for _, p := range closure {
+		if !seen[p] {
+			seen[p] = true
+			out = append(out, p)
+		}
+	}
+	for _, extra := range extras {
+		if seen[extra] {
+			continue
+		}
+		sub, err := expand(extra)
+		if err != nil {
+			return nil, fmt.Errorf("apt closure extra %s for %s: %w", extra, pkg, err)
+		}
+		// The extra itself first, even if expand returned only
+		// its deps (or nothing): the named package must land.
+		for _, p := range append([]string{extra}, sub...) {
+			if !seen[p] {
+				seen[p] = true
+				out = append(out, p)
+			}
+		}
+	}
+	return out, nil
+}
+
 // aptBinDirs are the prefix subdirs searched for the real
 // binary, in order.
 var aptBinDirs = []string{"usr/bin", "usr/sbin", "usr/games", "bin", "sbin"}
@@ -161,6 +227,10 @@ var aptRelocatedScripts = map[string]string{
 	// 25 Dec kali9 rerun); relocation rewrites it to the
 	// prefix wrapper, patched by fixPrefixMetasploitRuby.
 	"msfconsole": "metasploit-framework",
+	// nikto (Kali 2.6.1): usr/bin/nikto is
+	// `exec /var/lib/nikto/nikto.pl` absolute (tools152
+	// retest); relocation rewrites /var/lib/nikto too.
+	"nikto": "nikto",
 }
 
 // aptShareBinaries maps a catalog binary to its exact
@@ -672,17 +742,6 @@ func fixPrefixJavaWrappers(root string) {
 	patched = strings.ReplaceAll(patched,
 		"/usr/share/java", filepath.Join(root, "usr", "share", "java"))
 	patched = collapseDoubledRoot(patched, root)
-	// The wrapper ends `exec ruby "$@"`: PATH ruby is the
-	// ubuntu ruby3.2 symlink while the kali stack (RUBYLIB/
-	// GEM_PATH in the launcher) is 3.3 — "ruby lib version
-	// doesn't match" (metasploit verify-fail, tools152
-	// run2+run3). Pin the wrapper to the highest rubyX.Y
-	// actually in the prefix. Idempotent: re-patching an
-	// already-pinned wrapper is a no-op.
-	if v := prefixRubyVersion(root); v != "" {
-		patched = regexp.MustCompile(`(?m)^exec ruby([0-9]\.[0-9])? `).
-			ReplaceAllString(patched, "exec ruby"+v+" ")
-	}
 	if patched != string(data) {
 		_ = os.WriteFile(p, []byte(patched), 0o644)
 	}
@@ -705,8 +764,74 @@ func fixPrefixMetasploitRuby(root string) {
 	patched = strings.ReplaceAll(patched,
 		"/usr/share/rubygems-integration", filepath.Join(root, "usr", "share", "rubygems-integration"))
 	patched = collapseDoubledRoot(patched, root)
+	// The wrapper ends `exec ruby "$@"`: PATH ruby is the
+	// ubuntu ruby3.2 symlink while the kali stack (RUBYLIB/
+	// GEM_PATH in the launcher) is 3.3 — "ruby lib version
+	// doesn't match" (metasploit verify-fail, tools152
+	// run2+run3). Pin the wrapper to the highest rubyX.Y
+	// actually in the prefix. Idempotent: re-patching an
+	// already-pinned wrapper is a no-op.
+	if v := prefixRubyVersion(root); v != "" {
+		patched = regexp.MustCompile(`(?m)^exec ruby([0-9]\.[0-9])? `).
+			ReplaceAllString(patched, "exec ruby"+v+" ")
+	}
 	if patched != string(data) {
 		_ = os.WriteFile(p, []byte(patched), 0o755)
+	}
+}
+
+// fixPrefixUrlcrazy rewrites the hardcoded
+// /usr/share/urlcrazy require inside the inner share script
+// (the relocated usr/bin wrapper only fixes its own cd;
+// tools152 retest: LoadError /usr/share/urlcrazy/inflector.rb).
+func fixPrefixUrlcrazy(root string) {
+	p := filepath.Join(root, "usr", "share", "urlcrazy", "urlcrazy")
+	data, err := os.ReadFile(p)
+	if err != nil {
+		return
+	}
+	patched := strings.ReplaceAll(string(data),
+		"/usr/share/urlcrazy", filepath.Join(root, "usr", "share", "urlcrazy"))
+	patched = collapseDoubledRoot(patched, root)
+	if patched != string(data) {
+		_ = os.WriteFile(p, []byte(patched), 0o755)
+	}
+}
+
+// fixPrefixNikto rewrites hardcoded /var/lib/nikto +
+// /etc/nikto paths inside the inner nikto.pl (Kali wrapper
+// relocation only fixes usr/bin/nikto; tools152 retest:
+// Can't locate /var/lib/nikto/plugins/LW2.pm).
+func fixPrefixNikto(root string) {
+	// nikto.pl reads PLUGINDIR/EXECDIR from etc/nikto.conf
+	// (+ etc/nikto/config.txt), all absolute /var/lib/nikto.
+	// BUT config priority puts $NIKTODIR/nikto.conf.default
+	// (next to nikto.pl) ABOVE the system etc/nikto.conf, and
+	// the Kali package ships that default with absolute
+	// PLUGINDIR=/var/lib/nikto/plugins — rewriting only etc/
+	// left the default winning and LW2.pm unfound (allrun
+	// fresh install 25 Dec 2026, verify fail). Rewrite every
+	// config nikto.pl can load first.
+	for _, rel := range []string{
+		"var/lib/nikto/nikto.pl",
+		"var/lib/nikto/nikto.conf",
+		"var/lib/nikto/nikto.conf.default",
+		"etc/nikto.conf",
+		"etc/nikto/config.txt",
+	} {
+		p := filepath.Join(root, filepath.FromSlash(rel))
+		data, err := os.ReadFile(p)
+		if err != nil {
+			continue
+		}
+		patched := strings.ReplaceAll(string(data),
+			"/var/lib/nikto", filepath.Join(root, "var", "lib", "nikto"))
+		patched = strings.ReplaceAll(patched,
+			"/etc/nikto", filepath.Join(root, "etc", "nikto"))
+		patched = collapseDoubledRoot(patched, root)
+		if patched != string(data) {
+			_ = os.WriteFile(p, []byte(patched), 0o644)
+		}
 	}
 }
 
@@ -714,6 +839,8 @@ func writeAptLauncher(entry *Tool, realRel string) (string, error) {
 	fixPrefixJvmSymlinks(AptRootDir())
 	fixPrefixJavaWrappers(AptRootDir())
 	fixPrefixMetasploitRuby(AptRootDir())
+	fixPrefixUrlcrazy(AptRootDir())
+	fixPrefixNikto(AptRootDir())
 	dest := filepath.Join(BundledDir(), entry.Binary)
 	var b strings.Builder
 	b.WriteString("#!/bin/sh\n")
@@ -747,7 +874,25 @@ func writeAptLauncher(entry *Tool, realRel string) (string, error) {
 	// resolve inside the extracted prefix (lane KALI: wpscan,
 	// commix, joomscan & friends are interpreter scripts whose
 	// modules/gems live in the prefix, not the system).
-	b.WriteString("PATH=\"$ROOT/usr/bin:$ROOT/usr/sbin:$PATH\"\n")
+	// Kali ruby tools whose inner scripts resolve `ruby`
+	// via PATH (urlcrazy env-ruby, metasploit wrapper) hit
+	// the ubuntu ruby3.2 symlink while RUBYLIB is kali 3.3.
+	// A per-tool shim dir with ruby -> rubyX.Y, first on
+	// PATH, makes PATH lookup match the stack.
+	shimPath := ""
+	if kaliSourceAptPackages[entry.Package] {
+		if v := prefixRubyVersion(AptRootDir()); v != "" && v != prefixRubySymlinkVersion(AptRootDir()) {
+			shimDir := filepath.Join(BundledDir(), ".interp-shim-"+entry.Binary)
+			if err := os.MkdirAll(shimDir, 0o755); err == nil {
+				link := filepath.Join(shimDir, "ruby")
+				_ = os.Remove(link)
+				if err := os.Symlink(filepath.Join(AptRootDir(), "usr", "bin", "ruby"+v), link); err == nil {
+					shimPath = "$BUNDLED_DIR/.interp-shim-" + entry.Binary + ":"
+				}
+			}
+		}
+	}
+	fmt.Fprintf(&b, "PATH=\"%s$ROOT/usr/bin:$ROOT/usr/sbin:$PATH\"\n", shimPath)
 	b.WriteString("export PATH\n")
 	rubyVer := prefixRubyVersion(AptRootDir())
 	if !kaliSourceAptPackages[entry.Package] {
@@ -787,6 +932,8 @@ func writeAptLauncher(entry *Tool, realRel string) (string, error) {
 		}
 		patched := strings.ReplaceAll(string(orig),
 			"/usr/share/"+shareDir, "${SHIKARI_APT_ROOT}/usr/share/"+shareDir)
+		patched = strings.ReplaceAll(patched,
+			"/var/lib/"+entry.Binary, "${SHIKARI_APT_ROOT}/var/lib/"+entry.Binary)
 		// Debian java-wrappers scripts source the absolute
 		// /usr/lib/java-wrappers/java-wrappers.sh (burpsuite).
 		patched = strings.ReplaceAll(patched,
@@ -1177,7 +1324,19 @@ func parseAptDependsClosure(out []byte, pkg string) []string {
 	return closure
 }
 
+// aptDepClosure is the system-route closure: the declared
+// Depends closure plus any named aptClosureExtraPackages for
+// pkg (dnsrecon -> python3-pkg-resources), each extra expanded
+// through the same raw closure walk.
 func aptDepClosure(pkg string) ([]string, error) {
+	closure, err := aptDepClosureRaw(pkg)
+	if err != nil {
+		return nil, err
+	}
+	return mergeAptClosureExtras(closure, pkg, aptDepClosureRaw)
+}
+
+func aptDepClosureRaw(pkg string) ([]string, error) {
 	aptCache, err := sysToolPath("apt-cache")
 	if err != nil {
 		return []string{pkg}, nil // lists may be gone; the download step retries after update

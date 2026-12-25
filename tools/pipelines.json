@@ -552,7 +552,88 @@
      ],
      "stdin": "",
      "flags_verified": true,
-     "verification": "-t 100 (default 10000 concurrent) -retries 1 -wt 10 -sw batch07; BLOCKED massdns missing live FTL; flags verified in --help captured 16 Dec"
+     "verification": "lease next-tranche 25 Dec 2026 upstream shape proof: upstream shuffledns README -mode bruteforce/resolve/filter, -t concurrent massdns resolves (RATE-LIMIT heading but concurrency, not req/s), massdns -i is retry interval not pacing; lease named"
+    },
+    {
+     "phase": "discover",
+     "variant": "resolve",
+     "argv": [
+      "-d",
+      "{target}",
+      "-list",
+      "{input_file}",
+      "-r",
+      "{resolvers_file}",
+      "-mode",
+      "resolve",
+      "-silent",
+      "-json",
+      "-duc",
+      "-t",
+      "20",
+      "-retries",
+      "1",
+      "-wt",
+      "10",
+      "-sw"
+     ],
+     "stdin": "",
+     "flags_verified": true,
+     "verification": "lease next-tranche 25 Dec 2026 upstream shape proof: f1 resolve-mode title now builds -mode resolve -list input (upstream README resolve example), not bruteforce; lease named, concurrency is not rate"
+    },
+    {
+     "phase": "discover",
+     "variant": "brute",
+     "argv": [
+      "-d",
+      "{target}",
+      "-w",
+      "{wordlist}",
+      "-r",
+      "{resolvers_file}",
+      "-mode",
+      "bruteforce",
+      "-silent",
+      "-json",
+      "-duc",
+      "-t",
+      "20",
+      "-retries",
+      "1",
+      "-wt",
+      "10",
+      "-sw"
+     ],
+     "stdin": "",
+     "flags_verified": true,
+     "verification": "lease next-tranche 25 Dec 2026 upstream shape proof: f2 brute-mode approve-gated title, wordlist bruteforce argv; lease named"
+    },
+    {
+     "phase": "discover",
+     "variant": "wildcard",
+     "argv": [
+      "-d",
+      "{target}",
+      "-w",
+      "{wordlist}",
+      "-r",
+      "{resolvers_file}",
+      "-mode",
+      "bruteforce",
+      "-silent",
+      "-json",
+      "-duc",
+      "-t",
+      "20",
+      "-retries",
+      "1",
+      "-wt",
+      "10",
+      "-sw"
+     ],
+     "stdin": "",
+     "flags_verified": true,
+     "verification": "lease next-tranche 25 Dec 2026 upstream shape proof: f3 wildcard-filtered title, -sw strict-wildcard argv; lease named"
     }
    ],
    "parse": {
@@ -893,6 +974,24 @@
      "stdin": "",
      "flags_verified": true,
      "verification": "batch11 live --help/lab 16 Dec 2026 (sslyze: Kali docs, not installed); see batch11-report.md"
+    },
+    {
+     "phase": "hunt",
+     "variant": "fingerprint",
+     "argv": [
+      "-d",
+      "{host}",
+      "-ssl",
+      "-t",
+      "1",
+      "-timeout",
+      "10",
+      "-o",
+      "{output_file}"
+     ],
+     "stdin": "",
+     "flags_verified": true,
+     "verification": "lease next-tranche 25 Dec 2026 upstream shape proof: local bin/subjack -h -d single domain, default sends HTTP only to CNAME-identified fingerprints (-a every-URL refused); f2 fingerprint-targeted single-domain few-shot lease. f1 list map keeps -w argv, lease named"
     }
    ],
    "parse": {
@@ -1199,18 +1298,16 @@
      "variant": "default",
      "argv": [
       "-i",
-      "{input_file}",
+      "{host}",
       "-silent",
       "-jsonl",
-      "-t",
-      "2",
       "-duc",
       "-retry",
       "1"
      ],
      "stdin": "",
      "flags_verified": true,
-     "verification": "-t 2 (vendor default 50) -duc -retry 1 batch07; loopback lab honest zero; flags verified in --help captured 16 Dec"
+     "verification": "lease next-tranche 25 Dec 2026 upstream shape proof: upstream projectdiscovery/cdncheck README -i ip/dns input, -retry dns resolution retries, provider CIDR/ASN/CNAME data compiled into binary; single-host DNS resolve + local match, zero target HTTP, passive lease. Old -t 2 dropped: current upstream help has no -t (concurrency was never rate)"
     }
    ],
    "parse": {
@@ -1577,6 +1674,44 @@
      "stdin": "hosts",
      "flags_verified": true,
      "verification": "flags present in --help output captured from bin/hakrawler"
+    },
+    {
+     "phase": "discover",
+     "variant": "js",
+     "argv": [
+      "-u",
+      "-s",
+      "-t",
+      "1",
+      "-d",
+      "1",
+      "-timeout",
+      "30",
+      "-size",
+      "1024"
+     ],
+     "stdin": "hosts",
+     "flags_verified": true,
+     "verification": "lease next-tranche 25 Dec 2026 upstream shape proof: local bin/hakrawler -h -s show source of URL (href/script/form); f2 JS/endpoint extraction mode. No delay/rate flag; lease named"
+    },
+    {
+     "phase": "discover",
+     "variant": "subs",
+     "argv": [
+      "-u",
+      "-subs",
+      "-t",
+      "1",
+      "-d",
+      "1",
+      "-timeout",
+      "30",
+      "-size",
+      "1024"
+     ],
+     "stdin": "hosts",
+     "flags_verified": true,
+     "verification": "lease next-tranche 25 Dec 2026 upstream shape proof: local bin/hakrawler -h -subs include subdomains; f3 subs-mode title now actually passes -subs. Lease named"
     }
    ],
    "parse": {
@@ -1817,15 +1952,15 @@
      "phase": "discover",
      "variant": "default",
      "argv": [
-      "--input",
-      "{input_file}",
+      "--url",
+      "{base_url}",
       "--complete",
       "--output",
       "{output_file}"
      ],
      "stdin": "",
      "flags_verified": true,
-     "verification": "flags present in --help output captured from bin/getJS"
+     "verification": "lease next-tranche 25 Dec 2026 upstream shape proof: local bin/getJS -h --url single page, --complete appends domain to path (local completion, no fetch), --resolve/--input list shapes refused by lease derivation; upstream 003random/getJS v2 README same semantics. One page fetch, few-shot lease"
     }
    ],
    "parse": {
@@ -3196,12 +3331,14 @@
       "search",
       "-f",
       "{input_file}",
+      "-t",
+      "1",
       "-o",
       "{output_file}"
      ],
      "stdin": "",
      "flags_verified": true,
-     "verification": "flags present in --help output captured from bin/jsubfinder"
+     "verification": "lease next-tranche 25 Dec 2026: local bin/jsubfinder search --help -t threads default 5 pinned 1, -f file containing domains, -c crawl/-g greedy not passed; JS fetch count target-dependent, lease named"
     }
    ],
    "parse": {
@@ -3652,11 +3789,17 @@
      "argv": [
       "--output",
       "json",
+      "--norecurse",
+      "--isvuln",
+      "--concurrency",
+      "2",
+      "--timeout",
+      "5",
       "{base_url}"
      ],
      "stdin": "",
      "flags_verified": true,
-     "verification": "flags present in --help output captured from bin/shortscan"
+     "verification": "lease next-tranche 25 Dec 2026 upstream shape proof: pipeline argv aligned to runner ShortScanArgs (batch08 live -h: --concurrency 2 vendor default 20, --timeout 5, --norecurse, --isvuln); live lab even --isvuln sent 258 requests, not few-shot; lease named"
     }
    ],
    "parse": {
@@ -4681,6 +4824,22 @@
      "stdin": "",
      "flags_verified": true,
      "verification": "verified: testssl 3.2rc3 --help captured on VM 23 Dec 2026: testssl [options] <URI>, --jsonfile <jsonfile>, --quiet, --warnings <batch|off>; exact argv shape match (tools/testdata/help_next6.txt)"
+    },
+    {
+     "phase": "discover",
+     "variant": "header",
+     "argv": [
+      "--jsonfile",
+      "{output_file}",
+      "--quiet",
+      "--warnings",
+      "batch",
+      "-h",
+      "{base_url}"
+     ],
+     "stdin": "",
+     "flags_verified": true,
+     "verification": "lease next-tranche 25 Dec 2026: local testssl --help single check options, -h/--header tests HSTS/HPKP/banner/security headers/cookie/reverse proxy; f3 header flow only, few-shot lease. Deep/starttls flows keep default argv, lease named (starttls needs protocol+port input, not invented)"
     }
    ],
    "parse": {
@@ -4770,6 +4929,7 @@
       "--quiet",
       "--json_out",
       "{output_file}",
+      "--slow_connection",
       "--certinfo",
       "--sslv3",
       "--tlsv1",
@@ -4781,7 +4941,7 @@
      ],
      "stdin": "",
      "flags_verified": true,
-     "verification": "batch11 live --help/lab 16 Dec 2026 (sslyze: Kali docs, not installed); see batch11-report.md"
+     "verification": "lease next-tranche 25 Dec 2026 upstream shape proof: Kali sslyze 6.3.1 help --slow_connection greatly reduce concurrent connections (no numeric bound, not rate); explicit scan commands only, lease named"
     }
    ],
    "parse": {
@@ -4972,6 +5132,20 @@
      "stdin": "",
      "flags_verified": true,
      "verification": "upstream shape proof 25 Dec 2026 (Lane L): urbanadventurer/urlcrazy README -n nocolor -f format json <domain> (-r is --no-resolve, not passed: DNS variant checks stay lease-named); binary absent on VM"
+    },
+    {
+     "phase": "discover",
+     "variant": "list",
+     "argv": [
+      "-n",
+      "-r",
+      "-f",
+      "json",
+      "{target}"
+     ],
+     "stdin": "",
+     "flags_verified": true,
+     "verification": "lease next-tranche 25 Dec 2026 upstream shape proof: upstream urbanadventurer/urlcrazy README -r/--no-resolve Do not resolve DNS; f2 homograph variant LIST is local generation only, passive lease. f1 registration check keeps resolving default argv, lease named"
     }
    ],
    "parse": {
@@ -5834,11 +6008,13 @@
      "argv": [
       "{url}",
       "-o",
-      "{output_file}"
+      "{output_file}",
+      "--concurrent-requests",
+      "1"
      ],
      "stdin": "",
      "flags_verified": true,
-     "verification": "upstream shape proof 25 Dec 2026 (Lane L): PyPI/official README clairvoyance <url> -o schema.json positional url; binary absent on VM"
+     "verification": "lease next-tranche 25 Dec 2026 upstream shape proof: upstream nikitastupin/clairvoyance CLI --concurrent-requests (default 50) pinned 1, --backoff is retry-only not pacing; wordlist schema reconstruction lease named"
     }
    ],
    "parse": {
@@ -5935,6 +6111,23 @@
      "stdin": "",
      "flags_verified": true,
      "verification": "upstream shape proof 25 Dec 2026 (Lane L): crlfuzz flag table -l/-o/-c concurrency (no delay flag exists; lease stays named); binary absent on VM"
+    },
+    {
+     "phase": "hunt",
+     "variant": "post",
+     "argv": [
+      "-l",
+      "{input_file}",
+      "-o",
+      "{output_file}",
+      "-c",
+      "2",
+      "-X",
+      "POST"
+     ],
+     "stdin": "",
+     "flags_verified": true,
+     "verification": "lease next-tranche 25 Dec 2026 upstream shape proof: upstream dwisiswant0/crlfuzz README -X/--method default GET, -c concurrent default 25; f2 POST variant title now sends POST. No delay/rate flag upstream; lease named"
     }
    ],
    "parse": {

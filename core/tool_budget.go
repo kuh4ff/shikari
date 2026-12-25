@@ -231,6 +231,12 @@ func BudgetFromArgv(argv []string, stdin string) (hosts []string, rate int, ok b
 			// Next-lease lane: graphw00f detect-only bounded
 			// sequential probe (tool_budget_nextlease.go).
 			rate = 1
+		} else if leaseNext2Rate(tool, argv) {
+			// Lease next-tranche lane: getJS single-page,
+			// cdncheck single-host passive, urlcrazy
+			// no-resolve list, testssl header single-check,
+			// subjack single-domain (tool_budget_lease2.go).
+			rate = 1
 		} else {
 			return nil, 0, false
 		}
