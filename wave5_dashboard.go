@@ -319,7 +319,7 @@ func statusSymbol(status string) string {
 
 func renderReadiness(st *readinessState) string {
 	var b strings.Builder
-	b.WriteString("SHIKARI readiness dashboard (cached local checks, no network)\n")
+	b.WriteString("SHIKARI readiness dashboard (local checks, no network)\n")
 	for i, r := range st.Rows {
 		fmt.Fprintf(&b, "%2d. %s %-22s (%s) %s\n", i+1, statusSymbol(r.Status), r.Title, r.Tier, r.Detail)
 		if r.Status != "PASS" {
@@ -762,25 +762,26 @@ func dashboardInteractive(home string, st *readinessState, stdin io.Reader, stdo
 	}
 }
 
-// maybeDashboardBeforeTUI: fast cached check before main TUI.
-// Ready = one line, straight to main, background cache refresh.
+// freshReadiness always recomputes Tier-0 local checks and
+// rewrites the cache. The cache file is a record for other
+// consumers, never a display source: trusting it for up to
+// 10 minutes showed stale rows (e.g. core tools 0/6 right
+// after `tools install` finished in another terminal) until
+// the user pressed r. Tier-0 is stat/PATH only, so recompute
+// is the honest fast path.
+func freshReadiness(home string) *readinessState {
+	st := computeReadiness(home)
+	_ = saveReadiness(home, st)
+	return st
+}
+
+// maybeDashboardBeforeTUI: fresh Tier-0 check before main TUI.
+// Ready = one line, straight to main.
 // Not ready + TTY = dashboard checklist first, summary -> main.
 // Non-TTY = never blocks.
 func maybeDashboardBeforeTUI(home string) {
 	start := time.Now()
-	cached, err := loadReadinessCache(home)
-	fresh := err == nil && cached != nil
-	var st *readinessState
-	if fresh {
-		// trust cache only if < 10 min old; else recompute Tier-0
-		if t, perr := time.Parse(time.RFC3339, cached.Updated); perr == nil && time.Since(t) < 10*time.Minute {
-			st = cached
-		}
-	}
-	if st == nil {
-		st = computeReadiness(home)
-		_ = saveReadiness(home, st)
-	}
+	st := freshReadiness(home)
 	// crash-resume banner (exact state, never auto-replay)
 	if banner := crashResumeBanner(home); banner != "" {
 		fmt.Print(banner)
@@ -793,7 +794,6 @@ func maybeDashboardBeforeTUI(home string) {
 			}
 		}
 		fmt.Printf("setup: ready (%d optional item(s) warn/unknown - `shikari dashboard` to review) [%dms]\n", warn, time.Since(start).Milliseconds())
-		go func() { _ = saveReadiness(home, computeReadiness(home)) }()
 		return
 	}
 	if !stdinIsTTY() {

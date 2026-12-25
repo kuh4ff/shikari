@@ -70,6 +70,50 @@ func TestWave5ReadinessFreshVsReady(t *testing.T) {
 	}
 }
 
+// Dashboard stale-cache regression: a fresh-timestamp cache
+// saying scope FAIL / core 0/6 must never be displayed after
+// the real state changed (scope written, tools installed in
+// another terminal). freshReadiness recomputes Tier-0.
+func TestDashboardFreshReadinessIgnoresStaleCache(t *testing.T) {
+	home := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(home, "config"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	stale := &readinessState{Version: 1, Updated: time.Now().Format(time.RFC3339), Rows: []readinessRow{
+		{ID: "scope", Title: "Scope & authorization", Tier: "core", Status: "FAIL", Detail: "STALE no scope"},
+		{ID: "tools", Title: "Core tools", Tier: "core", Status: "WARN", Detail: "core 0/6 present; missing: STALE"},
+	}}
+	if err := saveReadiness(home, stale); err != nil {
+		t.Fatal(err)
+	}
+	scope := "target: example.com\nin_scope:\n  - example.com\nout_of_scope: []\nrate_limit: 5\naccounts:\n  - test-a\ndestructive_tests: false\nallowed:\n  - GET\n"
+	if err := os.WriteFile(filepath.Join(home, "config", "scope.yaml"), []byte(scope), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	st := freshReadiness(home)
+	for _, r := range st.Rows {
+		if strings.Contains(r.Detail, "STALE") {
+			t.Fatalf("stale cache row displayed: %+v", r)
+		}
+		if r.ID == "scope" && r.Status != "PASS" {
+			t.Fatalf("scope must recompute to PASS, got %+v", r)
+		}
+	}
+	// cache file rewritten with fresh rows, not the stale ones
+	cached, err := loadReadinessCache(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range cached.Rows {
+		if strings.Contains(r.Detail, "STALE") {
+			t.Fatalf("cache not rewritten: %+v", r)
+		}
+	}
+	if strings.Contains(renderReadiness(st), "cached local checks") {
+		t.Fatal("dashboard must not claim cached checks")
+	}
+}
+
 func TestWave5DownloadResumeChecksumQuarantine(t *testing.T) {
 	payload := []byte(strings.Repeat("shikari-wave5-", 1000))
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

@@ -26,7 +26,7 @@ if($Uninstall){
   return
 }
 
-$Version=if($env:SHIKARI_VERSION){$env:SHIKARI_VERSION}else{'0.162.13'}
+$Version=if($env:SHIKARI_VERSION){$env:SHIKARI_VERSION}else{'0.162.14'}
 $Base="https://github.com/kuh4ff/shikari/releases/download/v$Version"
 $Archive="shikari_${Version}_windows_amd64.zip"
 $Tmp=Join-Path $env:TEMP "shikari-install"; New-Item -ItemType Directory -Force $Tmp|Out-Null
