@@ -163,6 +163,18 @@ func allApprovals() map[string]bool {
 // built 346->348 lease 49->47; auto 235->237 lease 30->28;
 // windows no-wsl 265->267 lease 30->28; wsl 346->348
 // lease 50->48. Approve 135 / manual 38 unchanged.
+// Lease next7 (26 Dec): lease -4 distinct (shuffledns f1
+// stdin resolve, subjack f1 native stdin, SubOver f1/f2
+// /dev/stdin bounded stdin, nominal bound <=20 derivation
+// me). All-approve built 348->352 lease 47->43; auto
+// 237->241 lease 28->24; windows no-wsl 267->271 lease
+// 28->24; wsl 348->352 lease 48->44. Approve 135 /
+// manual 38 unchanged.
+// Hunt-next7 merge (26 Dec): interactsh-client 3 flows
+// (dns-only/f3/token-watch) ab target ko OAST server
+// stamp nahi karte — bina operator OAST named
+// missing-input. Har scenario built -3, missing +3;
+// lease 43/24/44, approve 135, manual 38 unchanged.
 func TestFlowExecClassifyCounts(t *testing.T) {
 	scenarios := []struct {
 		name  string
@@ -170,33 +182,33 @@ func TestFlowExecClassifyCounts(t *testing.T) {
 		built int
 		gaps  map[string]int
 	}{
-		{"auto-only linux", func(r *FlowExecRequest) {}, 237, map[string]int{"approve-required": 135, "lease-uncovered": 28, "manual": 38, "missing-input": 4, "secret-input": 1}},
+		{"auto-only linux", func(r *FlowExecRequest) {}, 238, map[string]int{"approve-required": 135, "lease-uncovered": 24, "manual": 38, "missing-input": 7, "secret-input": 1}},
 		{"all-approve confirmed linux allowUnverified", func(r *FlowExecRequest) {
 			r.Approvals = allApprovals()
 			r.ApproveConfirmed = true
 			r.AllowUnverified = true
-		}, 348, map[string]int{"lease-uncovered": 47, "manual": 38, "missing-input": 8, "platform": 1, "secret-input": 1}},
+		}, 349, map[string]int{"lease-uncovered": 43, "manual": 38, "missing-input": 11, "platform": 1, "secret-input": 1}},
 		{"all-approve confirmed linux verified-only", func(r *FlowExecRequest) {
 			r.Approvals = allApprovals()
 			r.ApproveConfirmed = true
-		}, 344, map[string]int{"flags-unverified": 4, "lease-uncovered": 47, "manual": 38, "missing-input": 8, "platform": 1, "secret-input": 1}},
+		}, 345, map[string]int{"flags-unverified": 4, "lease-uncovered": 43, "manual": 38, "missing-input": 11, "platform": 1, "secret-input": 1}},
 		{"all-approve NOT confirmed linux allowUnverified", func(r *FlowExecRequest) {
 			r.Approvals = allApprovals()
 			r.AllowUnverified = true
-		}, 237, map[string]int{"approve-required": 135, "lease-uncovered": 28, "manual": 38, "missing-input": 4, "secret-input": 1}},
+		}, 238, map[string]int{"approve-required": 135, "lease-uncovered": 24, "manual": 38, "missing-input": 7, "secret-input": 1}},
 		{"all-approve confirmed windows no-wsl allowUnverified", func(r *FlowExecRequest) {
 			r.Approvals = allApprovals()
 			r.ApproveConfirmed = true
 			r.AllowUnverified = true
 			r.GOOS = "windows"
-		}, 267, map[string]int{"lease-uncovered": 28, "manual": 38, "missing-input": 1, "platform": 108, "secret-input": 1}},
+		}, 268, map[string]int{"lease-uncovered": 24, "manual": 38, "missing-input": 4, "platform": 108, "secret-input": 1}},
 		{"all-approve confirmed windows wsl allowUnverified", func(r *FlowExecRequest) {
 			r.Approvals = allApprovals()
 			r.ApproveConfirmed = true
 			r.AllowUnverified = true
 			r.GOOS = "windows"
 			r.WSLAvailable = true
-		}, 348, map[string]int{"lease-uncovered": 48, "manual": 38, "missing-input": 8, "secret-input": 1}},
+		}, 349, map[string]int{"lease-uncovered": 44, "manual": 38, "missing-input": 11, "secret-input": 1}},
 	}
 	for _, sc := range scenarios {
 		req := fullFlowExecTemplate()
@@ -362,8 +374,16 @@ func TestFlowExecAuditDimensions(t *testing.T) {
 	// jsubfinder comma-URL-list, dono distinct argv,
 	// dup same), distinct argv 180->182,
 	// lease-covered 275->277.
-	if cls.Built != 348 || len(argvSeen) != 182 || dupGroups != 79 || dupFlows != 245 ||
-		offlineBuilt != 72 || leaseBuilt != 277 || len(binaryMismatch) != 13 {
+	// Lease next7: built +4 (SubOver dup pair +1 group/
+	// +2 flows, subjack stdin + shuffledns stdin distinct
+	// +2), distinct argv 182->185, dup 79/245->80/247,
+	// lease-covered 277->281.
+	// Hunt-next7 merge: interactsh 3 flows (ek hi argv
+	// dup group) missing-input named — built 352->349,
+	// distinct argv 185->184, dup 80/247->79/244,
+	// lease-covered 281->278. Lease-uncovered 43 wahi.
+	if cls.Built != 349 || len(argvSeen) != 184 || dupGroups != 79 || dupFlows != 244 ||
+		offlineBuilt != 72 || leaseBuilt != 278 || len(binaryMismatch) != 13 {
 		t.Fatalf("executor-built drift: built=%d distinctArgv=%d dup=%d/%d offline=%d lease=%d binaryMismatch=%d",
 			cls.Built, len(argvSeen), dupGroups, dupFlows, offlineBuilt, leaseBuilt, len(binaryMismatch))
 	}
@@ -373,7 +393,10 @@ func TestFlowExecAuditDimensions(t *testing.T) {
 	// (subzy/jsubfinder/gowitness/joomscan), dup 94->91.
 	// Lease next4 +1 split (sslyze renegotiation),
 	// builder distinct 212->213, dup flows 275->274.
-	if len(allArgv) != 213 || dg != 91 || df != 274 {
+	// Hunt-next7 merge: interactsh argv ab banta hi nahi
+	// (bina OAST missing-input) — builder distinct
+	// 213->212, dup 91/274->90/271.
+	if len(allArgv) != 212 || dg != 90 || df != 271 {
 		t.Fatalf("builder collapse drift: distinctArgv=%d dupGroups=%d dupFlows=%d", len(allArgv), dg, df)
 	}
 	for _, e := range dupExamples {

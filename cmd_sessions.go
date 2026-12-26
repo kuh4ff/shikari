@@ -498,7 +498,7 @@ func toCoreSessions(structured []sessions.Session) []core.Session {
 		cs := core.Session{Role: s.Role, Target: s.Target, Cookie: s.Header(),
 			Headers: s.Headers, Markers: s.Markers, IdentityHash: s.IdentityHash}
 		for _, c := range s.Cookies {
-			cs.Cookies = append(cs.Cookies, core.SessionCookie{Name: c.Name, Value: c.Value, Domain: c.Domain, Path: c.Path})
+			cs.Cookies = append(cs.Cookies, core.SessionCookie{Name: c.Name, Value: c.Value, Domain: c.Domain, Path: c.Path, Secure: c.Secure, HostOnly: c.HostOnly, Expires: c.Expires, FlagsKnown: c.FlagsKnown})
 		}
 		out = append(out, cs)
 	}

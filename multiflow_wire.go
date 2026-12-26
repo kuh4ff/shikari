@@ -352,6 +352,27 @@ func maybeMultiflow(runDir, checkpoint string, s *core.Scope, inv discovery.Inve
 			multiflowBudgetGranted = want
 		}
 	}
+	// Hunt-next7 checkpoint wall-clock budget: cost units
+	// are time-blind -- corpus supply made x8/wfuzz/nmap
+	// actually run and hunt-start multiflow ate the whole
+	// 420s hunt deadline (modules + external tail skipped,
+	// registry ran 109 -> 19 in lab). Multiflow gets at
+	// most 40% of an explicit hunt timeout across its
+	// three checkpoints (hunt-start half of that), or a
+	// 240s default total; the rest stays for hunters and
+	// the external tail. Queued jobs drain deferred by
+	// name, never silently dropped.
+	if mode == "on" {
+		total := 240 * time.Second
+		if ht, err := parseHuntTimeout(args); err == nil && ht > 0 {
+			total = ht * 2 / 5
+		}
+		share := total / 4
+		if checkpoint == "hunt-start" {
+			share = total / 2
+		}
+		multiflowWL.SetDeadline(time.Now().Add(share))
+	}
 	before := len(multiflowWL.Records())
 	var runner multiflow.Runner
 	if mode == "on" {
@@ -594,7 +615,7 @@ func multiflowRunGenericJob(runDir string, s *core.Scope, category string, job m
 	if job.Attrs == nil {
 		job.Attrs = map[string]string{}
 	}
-	if block := multiflowProvisionStamp(&job); block != "" {
+	if block := multiflowProvisionStampIn(runDir, s, &job); block != "" {
 		return multiflow.Result{BlockedReason: block}
 	}
 	if block := multiflowImportGuard(job, s); block != "" {

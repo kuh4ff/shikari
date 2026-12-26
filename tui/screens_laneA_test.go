@@ -243,8 +243,10 @@ func TestLaneAInteraction(t *testing.T) {
 	}
 	nm, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyEsc})
 	m = nm.(Lane2Model)
-	if m.LaneAFrame != 0 {
-		t.Fatalf("search esc frame=%d want hub", m.LaneAFrame)
+	// next7: search is an overlay - esc returns to the
+	// origin frame (3, where "/" was pressed), not the hub.
+	if m.LaneAFrame != 3 {
+		t.Fatalf("search esc frame=%d want origin frame 3", m.LaneAFrame)
 	}
 	// Refresh records host action, never fakes a reload.
 	m = m.Dispatch("lanea.refresh")

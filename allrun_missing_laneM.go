@@ -129,6 +129,7 @@ func laneMLoadCorpus(runDir string, s *core.Scope) *laneMCorpus {
 	var stamp int64
 	for _, rel := range []string{
 		filepath.Join("discovery", "assets.json"), "assets.json",
+		"inventory.json",
 	} {
 		if fi, err := os.Stat(filepath.Join(runDir, rel)); err == nil {
 			if m := fi.ModTime().UnixNano(); m > stamp {
@@ -144,33 +145,65 @@ func laneMLoadCorpus(runDir string, s *core.Scope) *laneMCorpus {
 		return laneMCorpusCache.corpus
 	}
 	c := &laneMCorpus{}
-	if store, _, err := discovery.LoadAssetStore(runDir); err == nil && store != nil {
-		seen := map[string]bool{}
-		for _, h := range store.Hosts {
-			name := strings.ToLower(strings.TrimSpace(h.Name))
-			if name == "" || seen[name] {
-				continue
-			}
-			if s != nil && !s.HostAllowed(name) {
-				continue
-			}
-			seen[name] = true
-			c.hosts = append(c.hosts, name)
+	seenHost := map[string]bool{}
+	addHost := func(name string) {
+		name = strings.ToLower(strings.TrimSpace(name))
+		if name == "" || seenHost[name] {
+			return
 		}
-		sort.Strings(c.hosts)
+		if s != nil && !s.HostAllowed(name) {
+			return
+		}
+		seenHost[name] = true
+		c.hosts = append(c.hosts, name)
+	}
+	seenEP := map[string]bool{}
+	addEP := func(ep discovery.Endpoint) {
+		if ep.URL == "" || seenEP[ep.URL] {
+			return
+		}
+		if s != nil {
+			if u, err := url.Parse(ep.URL); err != nil ||
+				!s.HostAllowed(u.Hostname()) {
+				return
+			}
+		}
+		seenEP[ep.URL] = true
+		c.endpoints = append(c.endpoints, ep)
+	}
+	if store, _, err := discovery.LoadAssetStore(runDir); err == nil && store != nil {
+		for _, h := range store.Hosts {
+			addHost(h.Name)
+		}
 		for _, ep := range store.Endpoints {
-			if ep.URL == "" {
-				continue
-			}
-			if s != nil {
-				if u, err := url.Parse(ep.URL); err != nil ||
-					!s.HostAllowed(u.Hostname()) {
-					continue
-				}
-			}
-			c.endpoints = append(c.endpoints, ep)
+			addEP(ep)
 		}
 	}
+	// Hunt-next7: inventory.json is the hunt's own surface
+	// file (twin setup / discover writes it before hunt;
+	// discovery/assets.json only lands at hunt end). Corpus
+	// supply read assets.json alone, so at every checkpoint
+	// wordlist terms, URL lists, gf classes and JS URLs
+	// starved on a surface the hunt already knew --
+	// feroxbuster/gobuster wordlist, gf class and subjs
+	// input all gapped missing-input with 34 inventory
+	// endpoints on disk (next6 lab). Merge inventory rows
+	// (same Endpoint shape), scope-filtered and deduped
+	// against the asset store exactly as above.
+	if data, err := os.ReadFile(filepath.Join(runDir, "inventory.json")); err == nil {
+		var inv struct {
+			Target    string               `json:"target"`
+			Endpoints []discovery.Endpoint `json:"endpoints"`
+		}
+		if json.Unmarshal(data, &inv) == nil {
+			addHost(inv.Target)
+			for _, ep := range inv.Endpoints {
+				addHost(ep.Subdomain)
+				addEP(ep)
+			}
+		}
+	}
+	sort.Strings(c.hosts)
 	laneMCorpusCache.runDir = runDir
 	laneMCorpusCache.stamp = stamp
 	laneMCorpusCache.corpus = c
@@ -625,26 +658,20 @@ func laneMInputFile(runDir string, s *core.Scope, job multiflow.Job, c *laneMCor
 	tool := strings.SplitN(job.FlowID, ".", 2)[0]
 	name := "input-" + job.FlowID + "-" + job.ID() + ".txt"
 	switch tool {
-	case "tlsx", "puredns", "shuffledns":
-		// Host list (tlsx -l, puredns resolve positional,
-		// shuffledns resolve-mode -list); job host first,
-		// corpus hosts after, scope-filtered. puredns/
-		// shuffledns -r resolvers ride resolvers_file,
-		// never this file (successor lane1 placeholder
-		// split). shuffledns brute/wildcard take -w
-		// wordlist, not a host list: f1 resolve only.
-		if tool == "shuffledns" &&
-			job.FlowID != "shuffledns.f1-resolve-mode" {
-			return ""
-		}
+	case "tlsx", "puredns":
+		// Host list (tlsx -l, puredns resolve positional);
+		// job host first, corpus hosts after,
+		// scope-filtered. puredns/shuffledns -r resolvers
+		// ride resolvers_file, never this file (successor
+		// lane1 placeholder split). Lease next7:
+		// shuffledns f1 resolve ab native stdin host list
+		// leta hai (bridge stdin supply), input_file
+		// staging uske liye band; brute/wildcard -w
+		// wordlist lete hain, host list nahi.
 		seen := map[string]bool{}
 		var lines []string
 		add := func(h string) {
 			h = strings.ToLower(strings.TrimSpace(h))
-			if tool == "shuffledns" {
-				// -list takes domains, never host:port.
-				h = strings.SplitN(h, ":", 2)[0]
-			}
 			if h == "" || seen[h] {
 				return
 			}
@@ -668,6 +695,20 @@ func laneMInputFile(runDir string, s *core.Scope, job multiflow.Job, c *laneMCor
 		return laneMStage(runDir, name, strings.Join(lines, "\n")+"\n", write)
 	case "crlfuzz", "getJS", "gowitness", "subjs", "xnlinkfinder":
 		lines := laneMURLList(job, c, false)
+		if len(lines) == 0 {
+			return ""
+		}
+		return laneMStage(runDir, name, strings.Join(lines, "\n")+"\n", write)
+	case "gotator":
+		// Offline permutation over observed domain hosts.
+		// IP literals permute to nonsense -- domain hosts
+		// only, warna named missing-input stands.
+		var lines []string
+		for _, h := range c.hosts {
+			if net.ParseIP(strings.SplitN(h, ":", 2)[0]) == nil {
+				lines = append(lines, h)
+			}
+		}
 		if len(lines) == 0 {
 			return ""
 		}
@@ -746,29 +787,64 @@ func laneMGFClass(raw string) string {
 	return ""
 }
 
-// laneMGFPatternDirs are the dirs gf itself reads pattern
-// files from (modules/external gfPatternFile mirror:
-// ~/.config/gf first, then ~/.gf). A class whose file is
-// absent there cannot run, however well derived.
-func laneMGFPatternDirs() []string {
-	home, err := os.UserHomeDir()
-	if err != nil || home == "" {
-		return nil
-	}
-	return []string{
-		filepath.Join(home, ".config", "gf"),
-		filepath.Join(home, ".gf"),
-	}
-}
+// laneMGFPatternDirs delegates to tools.GFPatternDirs
+// (passwd home + $HOME; see tools/gf_patterns.go).
+func laneMGFPatternDirs() []string { return tools.GFPatternDirs() }
 
 func laneMGFPatternInstalled(class string) bool {
-	for _, dir := range laneMGFPatternDirs() {
-		if st, err := os.Stat(filepath.Join(dir, class+".json")); err == nil &&
-			!st.IsDir() && st.Size() > 0 {
-			return true
+	return tools.GFPatternInstalled(class)
+}
+
+var laneMGFBundledPatterns = tools.GFBundledPatterns
+
+// laneMGFStdinURLs is the gf stdin corpus: observed
+// endpoint URLs with their observed param names stamped
+// as ?name= when the URL itself carries no query (gf is
+// an offline grep over URL text; the param name is the
+// routing signal and no request is ever made). Without
+// this, gf stdin was the one job URL -- usually paramless
+// -- and a correct pattern still matched nothing.
+func laneMGFStdinURLs(job multiflow.Job, c *laneMCorpus) string {
+	seen := map[string]bool{}
+	var lines []string
+	add := func(u string) {
+		u = strings.TrimSpace(u)
+		if u == "" || seen[u] || len(lines) >= 500 {
+			return
+		}
+		seen[u] = true
+		lines = append(lines, u)
+	}
+	if u := laneMJobURL(job); u != nil {
+		add(u.String())
+	}
+	for _, ep := range c.endpoints {
+		if len(ep.Params) == 0 || strings.Contains(ep.URL, "?") {
+			add(ep.URL)
+			continue
+		}
+		var qs []string
+		for _, p := range ep.Params {
+			if p = strings.TrimSpace(p); p != "" {
+				qs = append(qs, p+"=")
+			}
+		}
+		if len(qs) == 0 {
+			add(ep.URL)
+		} else {
+			add(ep.URL + "?" + strings.Join(qs, "&"))
 		}
 	}
-	return false
+	if len(lines) == 0 {
+		return ""
+	}
+	return strings.Join(lines, "\n") + "\n"
+}
+
+func laneMGFEnsurePattern(class string, write bool) {
+	if write {
+		tools.GFEnsureBundledPattern(class)
+	}
 }
 
 // laneMGFDerivedClasses ranks gf classes by observed param
@@ -1069,6 +1145,25 @@ func multiflowBridgeSupplyInputs(runDir string, s *core.Scope, job multiflow.Job
 			a["apps_file"] = p
 		}
 	}
+	// Hunt-next7: oast_server sirf operator OAST config se
+	// (scope oast_url / env, core.ResolveOASTURL). Target
+	// host kabhi OAST server nahi -- pehle interactsh
+	// `-s <target>` register karne gaya aur har run fail.
+	if a["oast_server"] == "" && s != nil {
+		if oastURL, src := core.ResolveOASTURL(s.OASTURL); src != "unset" {
+			if u, err := url.Parse(oastURL); err == nil && u.Host != "" {
+				// A webhook-style oast_url pointing at the
+				// target itself (lab twin) or an IP literal
+				// is not an interactsh server: registration
+				// needs a domain the operator controls.
+				// Stamping it re-created `-s <target>`.
+				host := u.Hostname()
+				if net.ParseIP(host) == nil && !strings.EqualFold(host, s.Target) {
+					a["oast_server"] = u.Host
+				}
+			}
+		}
+	}
 	if a["template"] == "" && strings.HasPrefix(job.FlowID, "nuclei.") {
 		// Same resolution as multiflowProvisionStamp, without
 		// its hard block: a miss stays a named missing-input.
@@ -1150,6 +1245,16 @@ func multiflowBridgeSupplyInputs(runDir string, s *core.Scope, job multiflow.Job
 			a["urls_csv"] = strings.Join(us, ",")
 		}
 	}
+	// Hunt-next7: sourcemapper -jsurl ko asal JS URL chahiye,
+	// base HTML nahi (next6: -jsurl http://127.0.0.1:12796,
+	// "No sourcemap URL found" har flow). Corpus JS URL
+	// proven hai to wahi url attr; JS corpus nahi to purana
+	// base hi rahega aur clean-negative named hoga.
+	if strings.HasPrefix(job.FlowID, "sourcemapper.") {
+		if js := laneMURLList(job, corpus, true); len(js) > 0 {
+			a["url"] = js[0]
+		}
+	}
 	// Successor lane1: puredns/shuffledns resolvers ride
 	// their own attr (the {resolvers_file} placeholder),
 	// from operator data only. Supply is not approval:
@@ -1193,13 +1298,17 @@ func multiflowBridgeSupplyInputs(runDir string, s *core.Scope, job multiflow.Job
 			if a["query"] == "" {
 				// Derived from observed params, and only
 				// a class gf can actually run (pattern
-				// file installed) is supplied.
+				// file installed, or bundled-installable)
+				// is supplied.
 				for _, class := range laneMGFDerivedClasses(job, corpus) {
 					if laneMGFPatternInstalled(class) {
 						a["query"] = class
 						break
 					}
 				}
+			}
+			if a["query"] != "" {
+				laneMGFEnsurePattern(a["query"], write)
 			}
 		case job.FlowID == "gf.f2-custom-pattern-target-specific":
 			a["query"] = strings.TrimSpace(a["pattern"])

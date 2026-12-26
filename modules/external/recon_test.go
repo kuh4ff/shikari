@@ -133,8 +133,11 @@ func TestGfPatternFileMissing(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
-	if _, ok := gfPatternFile("xss"); ok {
-		t.Fatal("want no xss pattern file under an empty HOME")
+	// Hunt-next7: xss bundled pattern hai (passwd-home me
+	// install ho jata hai), isliye missing-path ek aise
+	// class par test hota hai jo kahin exist hi nahi karta.
+	if _, ok := gfPatternFile("shikari-no-such-class-xyz"); ok {
+		t.Fatal("want no pattern file for a nonexistent class")
 	}
 }
 

@@ -4765,6 +4765,7 @@ func (m *LiveModel) dispatchKeymap(key string) (tea.Cmd, bool) {
 		m.cycleVerboseFilter()
 		return nil, true
 	case matches(CmdRefresh):
+		m.lastAction = "refreshed from disk — summary/events re-read, hunt untouched"
 		m.sum = LoadSummary(m.dir)
 		m.refreshExtras()
 		m.readEvents()
@@ -4805,6 +4806,13 @@ func (m *LiveModel) dispatchKeymap(key string) (tea.Cmd, bool) {
 		// is always visible, so the key is a no-op there.
 		if g := m.liveGeom(); g.sidebarDrawer {
 			m.sidebarOpen = !m.sidebarOpen
+			if m.sidebarOpen {
+				m.lastAction = "sidebar drawer open (s to close)"
+			} else {
+				m.lastAction = "sidebar drawer closed (s to open)"
+			}
+		} else {
+			m.lastAction = "sidebar always visible at this width — s toggles it only on narrow terminals"
 		}
 		return nil, true
 	case matches(CmdLogTop):
@@ -5308,9 +5316,9 @@ func (m LiveModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.focus = indexOf(focusSections, "brain")
 			return m, nil
 		case "pgup":
-			// Centre-detail scroll (lane B: finding/hunter/
-			// tool/brain/flow/log-markdown — elsewhere
-			// pgup is unbound).
+			if !m.centreScrollable() {
+				m.lastAction = "pgup: centre is not a scrollable detail here — enter opens a row, g/G scrolls the log"
+			}
 			if m.centreScrollable() {
 				m.detailScroll -= 10
 				if m.detailScroll < 0 {
@@ -5332,6 +5340,9 @@ func (m LiveModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			return m, nil
 		case "end":
+			if !m.centreScrollable() {
+				m.lastAction = "end: centre is not a scrollable detail here — G follows the live log"
+			}
 			if m.centreScrollable() {
 				// Jump to the bottom: the upper clamp lives
 				// in the centre renderer, so a huge offset
@@ -5340,6 +5351,8 @@ func (m LiveModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			return m, nil
 		}
+		// Dead input is never silent on the live screen either.
+		m.lastAction = "key " + key + ": no action here — ? help, ctrl+p palette, : commands, q detach/back"
 		return m, nil
 	case spinner.TickMsg:
 		var cmd tea.Cmd

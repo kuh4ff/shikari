@@ -199,7 +199,10 @@ func printToolsRunPreflight(args []string) {
 	// in the lab hunt and the hunt never named the consent
 	// command. Name it once, download nothing here.
 	if st := provision.GetStatus(); !st.Ready() {
-		fmt.Printf("tools preflight: provision data missing (wordlists missing: %s; nuclei templates ready: %v) -- ffuf/gobuster/feroxbuster/nuclei/arjun flows stay blocked until: shikari provision fetch --yes (one-time consent, pinned SHA-256)\n",
+		// Hunt-next7: wordlist flows fall back to hunt-derived
+		// corpus terms (no download); nuclei templates have
+		// no corpus substitute and stay provision-blocked.
+		fmt.Printf("tools preflight: provision data missing (wordlists missing: %s; nuclei templates ready: %v) -- wordlist flows use hunt-derived corpus terms until: shikari provision fetch --yes (one-time consent, pinned SHA-256); nuclei template flows stay blocked without it\n",
 			strings.Join(st.WordlistsMiss, ","), st.TemplatesReady)
 	}
 }

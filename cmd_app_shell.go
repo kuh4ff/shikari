@@ -9,6 +9,7 @@ package main
 import (
 	"fmt"
 	"os"
+	"path/filepath"
 
 	"shikari/core/keys"
 	"shikari/tui"
@@ -62,14 +63,26 @@ func cmdAppShell(base string) error {
 				fmt.Println("capture:", err)
 			}
 		case "book.open", "book.folder":
+			// Report access means OPEN it (browser / file
+			// manager), not print a path and drop the user
+			// into the session picker (next7 fix).
 			data := tui.BuildLane2Data(base)
-			if data.Book.Present {
-				fmt.Println("session book:", data.Book.Path)
-			} else {
+			switch {
+			case !data.Book.Present || data.Book.Path == "":
 				fmt.Println("session book: DEGRADED none yet - run a hunt, the book is built into its report bundle")
-			}
-			if err := cmdTUISessionLegacy(base); err != nil {
-				fmt.Println("book:", err)
+			case action == "book.folder":
+				dir := filepath.Dir(data.Book.Path)
+				if err := tui.OpenReportFolder(dir); err != nil {
+					fmt.Println("book folder:", err, "- path:", dir)
+				} else {
+					fmt.Println("session book folder opened:", dir)
+				}
+			default:
+				if err := tui.OpenReportFile(data.Book.Path); err != nil {
+					fmt.Println("book:", err)
+				} else {
+					fmt.Println("session book opened:", data.Book.Path)
+				}
 			}
 		case "lanea.refresh":
 			// Loop re-enters and BuildLane2Data reloads feeds.

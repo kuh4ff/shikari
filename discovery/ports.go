@@ -392,7 +392,7 @@ func RunPorts(s *core.Scope, bus *core.Bus, outDir string, strats PortStrats) ([
 	// host discovery reported "0 hosts up" on a live lab target
 	// and exited success with zero ports - "ran OK", no data.
 	// naabu already passes -Pn; nmap now matches.
-	if out, st := runToolStrat(outDir, "nmap", 300, strats.Nmap, "-Pn", "-sV", "-oX", "-", "--top-ports", "20", "--max-rate", fmt.Sprint(SubprocessRate(s)), s.Target); st.Found {
+	if out, st := runToolStrat(outDir, "nmap", 300, strats.Nmap, "--unprivileged", "-Pn", "-sV", "--version-light", "-oX", "-", "--top-ports", "20", "--max-rate", fmt.Sprint(SubprocessRate(s)), s.Target); st.Found {
 		st.Ran = true
 		parsed, err := ParseNmapXML(out)
 		if err != nil || len(parsed) == 0 {
@@ -756,6 +756,47 @@ func runToolCmdDir(outDir, name, dir string, timeoutSec int, stdin string, args 
 	return runToolCmdDirHard(outDir, name, dir, timeoutSec, 0, stdin, args, checkArgs)
 }
 
+// materializeDevStdin (lease next7): argv ka exact
+// /dev/stdin token stdin payload wali temp file se badlo.
+// SubOver -l /dev/stdin bounded-stdin shape hai --
+// derivation ne stdin payload gina tha, file me wahi
+// payload jaata hai, isliye bound asal hai. Windows par
+// /dev/stdin hota hi nahi; ye substitution wahan bhi
+// wahi argv chalata hai (ek raasta, platform fork nahi).
+// Token na ho ya stdin khaali ho to argv/stdin waisa hi.
+func materializeDevStdin(args []string, stdin string) ([]string, string, func(), error) {
+	found := false
+	for _, a := range args {
+		if a == "/dev/stdin" {
+			found = true
+			break
+		}
+	}
+	if !found || stdin == "" {
+		return args, stdin, func() {}, nil
+	}
+	f, err := os.CreateTemp("", "shikari-stdin-*.txt")
+	if err != nil {
+		return args, stdin, func() {}, err
+	}
+	if _, err := f.WriteString(stdin); err != nil {
+		_ = f.Close()
+		_ = os.Remove(f.Name())
+		return args, stdin, func() {}, err
+	}
+	if err := f.Close(); err != nil {
+		_ = os.Remove(f.Name())
+		return args, stdin, func() {}, err
+	}
+	out := append([]string{}, args...)
+	for i, a := range out {
+		if a == "/dev/stdin" {
+			out[i] = f.Name()
+		}
+	}
+	return out, "", func() { _ = os.Remove(f.Name()) }, nil
+}
+
 func runToolCmdDirHard(outDir, name, dir string, timeoutSec, hardCapSec int, stdin string, args []string, checkArgs []string) ([]byte, ToolStatus) {
 	path, ok := ResolveToolPath(name)
 	if !ok {
@@ -793,6 +834,20 @@ func runToolCmdDirHard(outDir, name, dir string, timeoutSec, hardCapSec int, std
 	args = fairArgv[1:]
 	if lease != nil {
 		defer lease.Release()
+	}
+	// Lease next7: /dev/stdin token ko stdin payload temp
+	// file se badlo (lease derivation upar asal argv+stdin
+	// par hui thi; exec file wala argv chalata hai).
+	{
+		matArgs, matStdin, cleanup, matErr := materializeDevStdin(args, stdin)
+		if matErr != nil {
+			note := name + " skipped: stdin materialize: " + matErr.Error()
+			core.RecordToolSkipClassified(name, note)
+			st := ToolStatus{Tool: name, Found: true, Ran: false, Note: note, Status: "skipped", ExitCode: -1}
+			return nil, EnsureSkipRecord(outDir, st)
+		}
+		defer cleanup()
+		args, stdin = matArgs, matStdin
 	}
 	// Plan/83: a tool that actually runs gets a tool_start /
 	// tool_done pair (argv + exit code + ms) in the event stream.
@@ -912,9 +967,17 @@ func runToolCmdDirHard(outDir, name, dir string, timeoutSec, hardCapSec int, std
 	// point; RefineParsed re-judges with file/summary/parsed).
 	// A stderr/file-channel tool (nextr4y: 46,053B, 0 stdout)
 	// is never degraded on stdout alone.
-	if status == "ok" && core.DegradedEmpty(exit, buf.Len(), errW.total, 0, 0, 0, false) {
+	// Hunt-next7: file channel yahin asal ginno. Pehle
+	// fileBytes=0 hardcode tha aur journal ko errStr pehle
+	// se bhara milta tha, isliye whatweb --log-json 404B /
+	// ferox -o json ke bawjud degraded-empty pakka tha --
+	// journal-side argvOutputFileBytes kabhi faisla badal
+	// hi nahi sakta tha. Relative output cmd dir, phir
+	// outDir, phir cwd/capture se resolve hota hai.
+	fileBytes := core.ArgvOutputFileBytes(argv, dir, outDir)
+	if status == "ok" && core.DegradedEmpty(exit, buf.Len(), errW.total, fileBytes, 0, 0, false) {
 		status = "degraded-empty"
-		note = core.DegradedDetail(buf.Len(), errW.total, 0, 0, 0) + "; raw streamed to raw/" + name + ".out" + drift
+		note = core.DegradedDetail(buf.Len(), errW.total, fileBytes, 0, 0) + "; raw streamed to raw/" + name + ".out" + drift
 	}
 	// Fix 2: on a non-zero exit the tool_done event carries the
 	// stderr tail (last MaxStderrTailBytes), so the next katana

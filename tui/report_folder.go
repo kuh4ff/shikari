@@ -57,6 +57,23 @@ func LatestReportBundleDir() string {
 
 var openFolderFunc = defaultOpenFolder
 
+// openFileFunc is stubbed in tests; production uses the OS
+// default handler (browser for index.html).
+var openFileFunc = defaultOpenFolder
+
+// OpenReportFile opens one bundle file (index.html) with the
+// OS default handler. It validates existence first so the
+// TUI never claims "opened" for a stale path.
+func OpenReportFile(path string) error {
+	if path == "" {
+		return fmt.Errorf("no report bundle found yet - run a hunt or `shikari report --dir <run>` first")
+	}
+	if info, err := os.Stat(path); err != nil || info.IsDir() {
+		return fmt.Errorf("report file %q does not exist - refresh (r) or finish a hunt first", path)
+	}
+	return openFileFunc(path)
+}
+
 // OpenReportFolder opens dir in the OS file manager.
 func OpenReportFolder(dir string) error {
 	if dir == "" {

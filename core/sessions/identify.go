@@ -17,6 +17,7 @@ package sessions
 import (
 	"fmt"
 	"math"
+	"net"
 	"net/url"
 	"sort"
 	"strings"
@@ -496,6 +497,9 @@ func headerForSession(sess Session, rawURL string) string {
 		if !cookiePathMatches(path, c.Path) {
 			continue
 		}
+		if !cookieSendable(c, u.Scheme, host) {
+			continue
+		}
 		parts = append(parts, cookiePair(c))
 	}
 	return strings.Join(parts, "; ")
@@ -553,4 +557,29 @@ func cookiePathMatches(reqPath, cookiePath string) bool {
 		}
 	}
 	return false
+}
+
+// cookieSendable is the browser sending rule the domain/path
+// filter missed (backend next7): an expired cookie never
+// rides, and a Secure cookie never rides plain http --
+// except loopback, which browsers treat as trustworthy and
+// the lab twin depends on. Scheme "" (host-only render)
+// cannot judge Secure, so only expiry applies there.
+func cookieSendable(c Cookie, scheme, host string) bool {
+	if c.Expires != nil && !time.Now().Before(*c.Expires) {
+		return false
+	}
+	if c.Secure && scheme != "" && !strings.EqualFold(scheme, "https") && !isLoopbackHost(host) {
+		return false
+	}
+	return true
+}
+
+func isLoopbackHost(host string) bool {
+	h := strings.ToLower(strings.TrimSpace(host))
+	if h == "localhost" {
+		return true
+	}
+	ip := net.ParseIP(h)
+	return ip != nil && ip.IsLoopback()
 }

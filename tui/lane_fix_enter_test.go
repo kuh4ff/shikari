@@ -112,8 +112,10 @@ func TestLaneFixPaletteTypingFilters(t *testing.T) {
 		t.Fatalf("after backspace PalQuery=%q", m.PalQuery)
 	}
 	m = laneFixKey(m, "esc")
-	if m.Screen != "start" || m.PalQuery != "" {
-		t.Fatalf("esc from palette: screen=%q query=%q", m.Screen, m.PalQuery)
+	// next7: palette is an overlay - esc returns to its
+	// origin (keys, where gotoScreen("palette") was called).
+	if m.Screen != "keys" || m.PalQuery != "" {
+		t.Fatalf("esc from palette: screen=%q query=%q, want origin keys", m.Screen, m.PalQuery)
 	}
 }
 

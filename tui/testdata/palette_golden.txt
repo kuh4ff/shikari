@@ -8,23 +8,23 @@
 │  [ refresh — re-read the summary + events now r ]                                    │
 │  [ validate — run shikari validate for this scan (needs a finished hunt) ]           │
 │  [ ai — AI setup — provider, model, API key (env-only, never stored) ]               │
+│  [ auth — auth sessions test-a/b/c — capture/test own test accounts, cookie masked   │
+│  (:auth) ]                                                                           │
 │  [ copy — copy the selected finding's proof (OSC 52) ]                               │
+│  [ doctor — doctor — PATH/DNS/disk health runs as `shikari doctor` outside the hunt ]│
 │  [ endpoints — show the endpoints list (first page) ]                                │
 │  [ export — write export.json for this scan ]                                        │
 │  [ finding — open a finding detail — :finding EV-H13-001 ]                           │
 │  [ flow — show run flow + tool plan — :flow ]                                        │
 │  [ hunter — open a hunter inspector — :hunter H13 ]                                  │
+│  [ install — install consent — missing tools are asked once at hunt start, default   │
+│  No; :tools installs selected ]                                                      │
 │  [ manual — manual tools — per-tool task-card windows, run/import evidence while hunt│
 │  runs (:manual) ]                                                                    │
 │  [ mouse — toggle the mouse (off restores native copy-paste) m ]                     │
 │  [ oast — OAST — show / set the blind-detection callback URL (:oast) ]               │
 │  [ pause — pause the live display (the scan keeps running) ]                         │
-│  [ payloads — show payload stats detail ]                                            │
-│  [ phases — show the 7 phases (↑↓ + enter for phase detail) ]                        │
-│  [ proxy — show proxy detail ]                                                       │
-│  [ quit — detach — the scan keeps running ]                                          │
-│  [ reject — reject the selected candidate (needs a finished hunt) ]                  │
-│  … 18 more line(s) — ↑↓/pgup/pgdn to scroll, line 1–23 of 41                         │
+│  … 23 more line(s) — ↑↓/pgup/pgdn to scroll, line 1–23 of 46                         │
 │──────────────────────────────────────────────────────────────────────────────────────│
 │ [ Close esc ]                                                                        │
 ╰──────────────────────────────────────────────────────────────────────────────────────╯

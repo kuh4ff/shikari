@@ -416,15 +416,13 @@ func (s GFSummary) Total() int {
 // or false when neither exists. A pattern with no file cannot
 // run: gf would fail, so the caller skips the pattern instead.
 func gfPatternFile(pattern string) (string, bool) {
-	home, err := os.UserHomeDir()
-	if err != nil || home == "" {
-		return "", false
-	}
-	for _, p := range []string{
-		filepath.Join(home, ".config", "gf", pattern+".json"),
-		filepath.Join(home, ".gf", pattern+".json"),
-	} {
-		if st, err := os.Stat(p); err == nil && !st.IsDir() {
+	// Hunt-next7: gf reads the passwd home, not $HOME
+	// (tools.GFPatternDirs); bundled SHIKARI patterns
+	// install when absent, operator files win.
+	tools.GFEnsureBundledPattern(pattern)
+	for _, dir := range tools.GFPatternDirs() {
+		p := filepath.Join(dir, pattern+".json")
+		if st, err := os.Stat(p); err == nil && !st.IsDir() && st.Size() > 0 {
 			return p, true
 		}
 	}
@@ -504,8 +502,9 @@ func runGFPattern(pattern string, urls []string) ([]string, string, error) {
 }
 
 // gfNativeMatch matches urls against the installed gf pattern
-// file natively (batch09). Pattern JSON: {"flags":"-iE",
-// "patterns":[...]}; gf runs grep -iE "(p1|p2|...)".
+// file natively (batch09). Pattern JSON dono shape:
+// {"flags":"-iE","patterns":[...]} ya gf upstream/bundled
+// {"flags":"-iE","pattern":"..."}; gf grep -iE chalata hai.
 func gfNativeMatch(pattern string, urls []string) ([]string, error) {
 	file, ok := gfPatternFile(pattern)
 	if !ok {
@@ -517,10 +516,15 @@ func gfNativeMatch(pattern string, urls []string) ([]string, error) {
 	}
 	var pf struct {
 		Flags    string   `json:"flags"`
+		Pattern  string   `json:"pattern"`
 		Patterns []string `json:"patterns"`
 	}
-	if err := json.Unmarshal(data, &pf); err != nil || len(pf.Patterns) == 0 {
+	if err := json.Unmarshal(data, &pf); err != nil ||
+		(len(pf.Patterns) == 0 && pf.Pattern == "") {
 		return nil, fmt.Errorf("gf pattern %s: unparseable pattern file", pattern)
+	}
+	if pf.Pattern != "" {
+		pf.Patterns = append([]string{pf.Pattern}, pf.Patterns...)
 	}
 	expr := "(" + strings.Join(pf.Patterns, "|") + ")"
 	if strings.Contains(pf.Flags, "i") {

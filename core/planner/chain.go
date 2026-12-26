@@ -94,7 +94,16 @@ func linked(a, b Finding) bool {
 // was a singleton.
 func BuildChains(cfg detect.ConfirmConfig, findings []Finding) ([]Chain, []string) {
 	confirmed := make([]Finding, 0, len(findings))
+	seenID := map[string]bool{}
 	for _, f := range findings {
+		// Distinct findings only (backend next7): the same
+		// finding offered twice chained with itself (f-1+f-1).
+		if f.ID != "" {
+			if seenID[f.ID] {
+				continue
+			}
+			seenID[f.ID] = true
+		}
 		if isConfirmed(cfg, f) {
 			confirmed = append(confirmed, f)
 		}
@@ -151,8 +160,12 @@ func BuildChains(cfg detect.ConfirmConfig, findings []Finding) ([]Chain, []strin
 			// Singleton: no chain, no note — a lone
 			// finding is not a chain candidate.
 		case len(members) <= MaxChainSteps:
-			steps := make([]Finding, len(members))
-			copy(steps, members)
+			// Order so every consecutive pair actually shares
+			// a link (backend next7): ID order emitted empty
+			// link justifications for A-B/B-C components
+			// sorted A,C,B. A connected component of <=3
+			// always has such a Hamiltonian path.
+			steps := orderChainMembers(members)
 			links := make([]string, 0, len(steps)-1)
 			for i := 1; i < len(steps); i++ {
 				links = append(links, linkReason(steps[i-1], steps[i]))
@@ -174,4 +187,42 @@ func BuildChains(cfg detect.ConfirmConfig, findings []Finding) ([]Chain, []strin
 		}
 	}
 	return chains, notes
+}
+
+// orderChainMembers returns members in an order where every
+// consecutive pair is linked, searching permutations in
+// deterministic (input) order. Input is ID-sorted and at most
+// MaxChainSteps long, so the search is trivially bounded.
+// Falls back to input order if no such path exists (cannot
+// happen for a connected component of <=3, but never invent
+// a link: linkReason then honestly returns "").
+func orderChainMembers(members []Finding) []Finding {
+	used := make([]bool, len(members))
+	var path []Finding
+	var walk func() bool
+	walk = func() bool {
+		if len(path) == len(members) {
+			return true
+		}
+		for i, m := range members {
+			if used[i] {
+				continue
+			}
+			if len(path) > 0 && !linked(path[len(path)-1], m) {
+				continue
+			}
+			used[i] = true
+			path = append(path, m)
+			if walk() {
+				return true
+			}
+			path = path[:len(path)-1]
+			used[i] = false
+		}
+		return false
+	}
+	if walk() {
+		return append([]Finding(nil), path...)
+	}
+	return append([]Finding(nil), members...)
 }

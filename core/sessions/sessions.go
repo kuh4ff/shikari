@@ -137,6 +137,9 @@ func (s Session) HeaderFor(host string) string {
 		if c.Domain != "" && !cookieMatchesHost(c, host) {
 			continue
 		}
+		if !cookieSendable(c, "", host) {
+			continue // expired never rides; scheme unknown here
+		}
 		parts = append(parts, cookiePair(c))
 	}
 	return strings.Join(parts, "; ")

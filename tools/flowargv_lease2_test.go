@@ -35,15 +35,15 @@ func TestLeaseNext2ArgvRedesigns(t *testing.T) {
 		"testssl.f3-header-flow":                               "testssl --jsonfile staged/out.json --quiet --warnings batch -h https://lab.example.test",
 		"testssl.f1-deep-flow":                                 "testssl --jsonfile staged/out.json --quiet --warnings batch https://lab.example.test",
 		"subjack.f2-fingerprint-targeted":                      "subjack -d lab.example.test -ssl -t 1 -timeout 10 -o staged/out.json",
-		"subjack.f1-dangling-cname-check-on":                   "subjack -w staged/input.txt -ssl -t 2 -timeout 10 -o staged/out.json",
+		"subjack.f1-dangling-cname-check-on":                   "subjack -ssl -t 1 -timeout 10 -o staged/out.json",
 		// Named-still title splits: argv title se sahi,
 		// lease phir bhi named (concurrency rate nahi).
-		"shuffledns.f1-resolve-mode":                 "shuffledns -d lab.example.test -list staged/input.txt -r staged/resolvers.txt -mode resolve -silent -json -duc -t 20 -retries 1 -wt 10 -sw",
-		"shuffledns.f2-brute-mode-approve-gated":     "shuffledns -d lab.example.test -w staged/words.txt -r staged/resolvers.txt -mode bruteforce -silent -json -duc -t 20 -retries 1 -wt 10 -sw",
-		"crlfuzz.f2-approve-post":                    "crlfuzz -l staged/input.txt -o staged/out.json -c 2 -X POST",
-		"hakrawler.f2-js-endpoint-extraction-mode":   "hakrawler -u -s -t 1 -d 1 -timeout 30 -size 1024",
-		"hakrawler.f3-subs-mode-only-wildcard":       "hakrawler -u -subs -t 1 -d 1 -timeout 30 -size 1024",
-		"clairvoyance.f1-schema-reconstruct":         "clairvoyance https://lab.example.test/api/items?id=1 -o staged/out.json --concurrent-requests 1",
+		"shuffledns.f1-resolve-mode":               "shuffledns -d lab.example.test -r staged/resolvers.txt -mode resolve -silent -json -duc -t 1 -retries 1 -wt 1 -sw",
+		"shuffledns.f2-brute-mode-approve-gated":   "shuffledns -d lab.example.test -w staged/words.txt -r staged/resolvers.txt -mode bruteforce -silent -json -duc -t 20 -retries 1 -wt 10 -sw",
+		"crlfuzz.f2-approve-post":                  "crlfuzz -l staged/input.txt -o staged/out.json -c 2 -X POST",
+		"hakrawler.f2-js-endpoint-extraction-mode": "hakrawler -u -s -t 1 -d 1 -timeout 30 -size 1024",
+		"hakrawler.f3-subs-mode-only-wildcard":     "hakrawler -u -subs -t 1 -d 1 -timeout 30 -size 1024",
+		"clairvoyance.f1-schema-reconstruct":       "clairvoyance https://lab.example.test/api/items?id=1 -o staged/out.json --concurrent-requests 1",
 		// Lease next3: f1 js variant single-url argv par
 		// gaya (flowargv_lease3_test.go), f2 list named.
 		"jsubfinder.f1-js-file-subdomain-extraction": "jsubfinder search -u https://lab.example.test -t 1 -o staged/out.json",

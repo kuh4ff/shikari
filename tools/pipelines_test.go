@@ -170,7 +170,10 @@ func TestPipelinesNonWebExcluded(t *testing.T) {
 
 // TestPipelinesFlagsVerifiedOrMarked: every invocation carries a
 // verification string; flags_verified=false invocations say
-// "unverified" in it, and verified ones name the --help capture.
+// "unverified" in it, and verified ones name their proof source:
+// a --help capture, or an upstream shape proof naming the exact
+// upstream reference (Lane L, binary absent — claiming a --help
+// capture there would be false).
 func TestPipelinesFlagsVerifiedOrMarked(t *testing.T) {
 	p, err := LoadPipelines()
 	if err != nil {
@@ -184,8 +187,9 @@ func TestPipelinesFlagsVerifiedOrMarked(t *testing.T) {
 			}
 			if inv.FlagsVerified {
 				verified++
-				if !strings.Contains(inv.Verification, "--help") {
-					t.Errorf("pipeline %q %s/%s: verified but verification does not name --help: %q",
+				if !strings.Contains(inv.Verification, "--help") &&
+					!strings.Contains(inv.Verification, "upstream shape proof") {
+					t.Errorf("pipeline %q %s/%s: verified but verification names no proof source (--help capture or upstream shape proof): %q",
 						pipe.Name, inv.Phase, inv.Variant, inv.Verification)
 				}
 			} else {
@@ -285,7 +289,7 @@ func TestPipelinesWiredInvocations(t *testing.T) {
 		"assetfinder": {{"--subs-only", "example.test"}},
 		"httpx":       {{"-silent", "-json", "-td", "-title", "-rl", "5", "-t", "10", "-duc", "-timeout", "10", "-retries", "1"}, {"-silent", "-json", "-td", "-rl", "5", "-t", "10", "-duc", "-timeout", "10", "-retries", "1"}},
 		"naabu":       {{"-host", "example.test", "-top-ports", "100", "-rate", "5", "-c", "5", "-silent", "-json", "-duc", "-Pn", "-verify", "-retries", "1", "-timeout", "2s"}},
-		"nmap":        {{"-Pn", "-sV", "-oX", "-", "--top-ports", "20", "--max-rate", "5", "example.test"}}, // -Pn: production runners (discovery/ports.go, core/orchestrate/runners.go) + pipelines.json registry
+		"nmap":        {{"--unprivileged", "-Pn", "-sV", "--version-light", "-oX", "-", "--top-ports", "20", "--max-rate", "5", "example.test"}}, // hunt-next7: --unprivileged --version-light production runners (discovery/ports.go, core/orchestrate/runners.go) + pipelines.json registry
 		"katana":      {{"-u", "https://example.test", "-jsonl", "-silent", "-d", "3", "-jc", "-rl", "5", "-c", "2", "-p", "1", "-duc", "-timeout", "5", "-retry", "0", "-fs", "fqdn", "-or", "-ob", "-mdp", "500"}},
 		"gau":         {{"--subs", "--threads", "1", "--timeout", "15", "--retries", "1"}}, // batch09 pins
 		"waybackurls": {{}},

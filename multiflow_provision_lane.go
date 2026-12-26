@@ -65,6 +65,12 @@ func multiflowEnvFile(env string) string {
 // needs provisioned data that is not there, "" otherwise
 // (including flows that need nothing).
 func multiflowProvisionStamp(job *multiflow.Job) string {
+	return multiflowProvisionStampIn("", nil, job)
+}
+
+// multiflowProvisionStampIn is multiflowProvisionStamp with
+// the hunt runDir/scope for the corpus fallback below.
+func multiflowProvisionStampIn(runDir string, s *core.Scope, job *multiflow.Job) string {
 	if job.Attrs == nil {
 		job.Attrs = map[string]string{}
 	}
@@ -73,6 +79,19 @@ func multiflowProvisionStamp(job *multiflow.Job) string {
 			job.Attrs["wordlist"] = p
 		} else if p, ok := provision.ResolveWordlist(key); ok {
 			job.Attrs["wordlist"] = p
+		} else if p := laneMResolveWordlist(key, runDir,
+			laneMLoadCorpus(runDir, s), "", runDir != ""); p != "" {
+			// Hunt-next7: hunt-derived corpus terms are not
+			// provisioned data and need no download consent
+			// -- bridge flows (feroxbuster/gobuster) already
+			// ran on exactly this staged list via Lane M,
+			// while tuned ffuf/arjun/dnsx hard-blocked
+			// provision-missing on the same hunt surface.
+			// Env/pinned cache still win; corpus terms are
+			// only what this hunt observed, labelled in
+			// attrs so the ledger never claims SecLists.
+			job.Attrs["wordlist"] = p
+			job.Attrs["wordlist_source"] = "corpus-derived"
 		} else {
 			return "argv-gap:provision-missing:" + job.FlowID + " needs wordlist (" + key +
 				") -- run `shikari provision fetch --yes` (consent, pinned SHA-256) or set " +

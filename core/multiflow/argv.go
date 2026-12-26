@@ -116,15 +116,15 @@ func BuildNmapArgv(flowID, host, ports, service string, rate int) ([]string, err
 	}
 	switch flowID {
 	case "nmap.fast-top20":
-		return []string{"nmap", "-Pn", "-sV", "-oX", "-", "--top-ports", "20", "--max-rate", r, host}, nil
+		return []string{"nmap", "--unprivileged", "-Pn", "-sV", "--version-light", "-oX", "-", "--top-ports", "20", "--max-rate", r, host}, nil
 	case "nmap.top1000-sweep":
-		return []string{"nmap", "-Pn", "-sV", "-oX", "-", "--top-ports", "1000", "--max-rate", r, host}, nil
+		return []string{"nmap", "--unprivileged", "-Pn", "-sV", "--version-light", "-oX", "-", "--top-ports", "1000", "--max-rate", r, host}, nil
 	case "nmap.exact-port-version", "nmap.verify-recheck":
 		csv, err := needPorts()
 		if err != nil {
 			return nil, err
 		}
-		return []string{"nmap", "-Pn", "-sV", "-oX", "-", "--max-rate", r, "-p", csv, host}, nil
+		return []string{"nmap", "--unprivileged", "-Pn", "-sV", "--version-light", "-oX", "-", "--max-rate", r, "-p", csv, host}, nil
 	case "nmap.udp-top20":
 		return []string{"nmap", "-Pn", "-sU", "-sV", "-oX", "-", "--top-ports", "20", "--max-rate", r, host}, nil
 	case "nmap.scripted-service":
@@ -136,7 +136,7 @@ func BuildNmapArgv(flowID, host, ports, service string, rate int) ([]string, err
 		if scripts == "" {
 			return nil, fmt.Errorf("no allowlisted script set for service %q", service)
 		}
-		return []string{"nmap", "-Pn", "-sV", "-oX", "-", "--max-rate", r, "-p", csv, "--script", scripts, host}, nil
+		return []string{"nmap", "--unprivileged", "-Pn", "-sV", "--version-light", "-oX", "-", "--max-rate", r, "-p", csv, "--script", scripts, host}, nil
 	case "nmap.f5-os-guess":
 		csv, err := needPorts()
 		if err != nil {
@@ -146,7 +146,7 @@ func BuildNmapArgv(flowID, host, ports, service string, rate int) ([]string, err
 	case "nmap.full-tcp":
 		// Two-step by design: -p- discovery without -sV; the
 		// found ports feed exact-port-version as a new job.
-		return []string{"nmap", "-Pn", "-oX", "-", "--max-rate", r, "-p-", host}, nil
+		return []string{"nmap", "--unprivileged", "-Pn", "-oX", "-", "--max-rate", r, "-p-", host}, nil
 	default:
 		return nil, fmt.Errorf("unknown nmap variant %q", flowID)
 	}

@@ -234,6 +234,8 @@ func StartMenuState(in StartInput) ShellState {
 		fmt.Sprintf("[%s] Luna AI (advisory only) - %s", aiLabel, aiNote),
 		"command palette - ctrl+k, every command with its precondition",
 		"help / commands reference",
+		"report / session book - open the latest bundle (enter/o), never a stale path claim",
+		"sessions test-a/b/c - own test accounts only, cookie values masked, capture after target choice",
 	}
 	if !resumeOK {
 		st.Rows[1] += " - BLOCKED: nothing to resume, start a new hunt"
@@ -473,6 +475,8 @@ func SetupGatesState(gates []SetupGate, sel int) ShellState {
 		"",
 		"each gate is live-tested, not file-checked: Chrome CDP, CA MITM leaf, OAST callback, WSL boot, tool resolve",
 		"a FAIL blocks only its own capability - the rest of the hunt still runs, labelled",
+		"tool install consent: asked ONCE at hunt start (missing count + size, default No); No = named skips, download 0; consent never grants approve gates",
+		"auth capture is NOT setup: test-a/test-b are asked after a target is chosen, values masked (screen 5)",
 	)
 	st.Pills = []string{fmt.Sprintf("setup %d/%d OK", pass, len(CanonicalSetupGates))}
 	if sel < 0 || sel >= len(st.Rows) {
@@ -547,6 +551,7 @@ func SessionsABCState(rows []sessionRow, target string, sameAccount bool) ShellS
 		"",
 		"swap engine: every role combination x method, deterministic, no AI dependence",
 		"guest-vs-guest proves nothing: roles must be different own test accounts",
+		"capture UX: browser login or masked paste; names+hashes only on screen, identical cookies hard-fail, skip names the IDOR cost",
 	)
 	pill := "idor pair ready"
 	if blocked {
@@ -554,6 +559,7 @@ func SessionsABCState(rows []sessionRow, target string, sameAccount bool) ShellS
 	}
 	st.Pills = []string{pill, "next: " + NextSessionRole(roles)}
 	st.Buttons = []FooterAction{
+		{Key: "enter", Label: "capture " + NextSessionRole(roles), Action: "sessions.capture", Enabled: true},
 		{Key: "a", Label: "capture " + NextSessionRole(roles), Action: "sessions.capture", Enabled: true},
 		{Key: "t", Label: "test role", Action: "sessions.test", Enabled: len(rows) > 0},
 		{Key: "x", Label: "remove", Action: "sessions.remove", Enabled: len(rows) > 0},
@@ -821,10 +827,14 @@ func SessionBookState(in BookInput) ShellState {
 	st := lane2Base("book", "session book", nil)
 	st.Tabs = []string{"book", "chapters", "next steps"}
 	switch {
-	case in.Present && in.CaptureOn:
+	case in.Present && in.CaptureOn && in.Chapters > 0:
 		st.Rows = append(st.Rows, fmt.Sprintf(
 			"[%s] session book v%d: %d chapters, %d URLs, %d exchanges (%d retained evidence)",
 			LabelOK, in.BookVer, in.Chapters, in.URLs, in.Exchanges, in.Retained))
+	case in.Present && in.CaptureOn:
+		st.Rows = append(st.Rows, fmt.Sprintf(
+			"[%s] report bundle present (book v%d) - chapter/exchange counts not read here, enter opens it, o opens its folder",
+			LabelDegraded, in.BookVer))
 	case in.Present && !in.CaptureOn:
 		st.Rows = append(st.Rows, fmt.Sprintf(
 			"[%s] book built from inventory/scorecard only - capture was off, exchanges are NOT invented",
@@ -894,21 +904,22 @@ type Lane2Data struct {
 }
 
 type Lane2Model struct {
-	Data       Lane2Data
-	Screen     string
-	Sel        int
-	GraphTab   int
-	TargetTab  int // active multi-target tab index
-	Verbose    VerboseLevel
-	LastAction string
-	Note       string
-	Quit       bool
-	LaneAFrame int    // 0 = hub, else final kept-60 frame number
-	LaneATab   int    // hub group / screen tab
-	Query      string // search screen (frame 56) filter
-	PalQuery   string // palette screen type-to-filter query
-	CmdMode    bool   // ":" command line open (footer line visible)
-	CmdInput   string // ":" command line text, without the colon
+	Data        Lane2Data
+	Screen      string
+	Sel         int
+	GraphTab    int
+	TargetTab   int // active multi-target tab index
+	Verbose     VerboseLevel
+	LastAction  string
+	Note        string
+	Quit        bool
+	LaneAFrame  int        // 0 = hub, else final kept-60 frame number
+	LaneATab    int        // hub group / screen tab
+	Query       string     // search screen (frame 56) filter
+	PalQuery    string     // palette screen type-to-filter query
+	CmdMode     bool       // ":" command line open (footer line visible)
+	CmdInput    string     // ":" command line text, without the colon
+	returnStack []navEntry // overlay esc/q return points (advanced_next7.go)
 
 	width, height int
 	hits          *HitRegistry
@@ -1005,9 +1016,16 @@ func (m Lane2Model) State() ShellState {
 	// typed, with the cursor - never a blind mode.
 	switch {
 	case m.CmdMode:
-		st.CommandLine = ":" + m.CmdInput + "▌  enter run · esc cancel · try :new :keys :setup :help"
+		st.CommandLine = ":" + m.CmdInput + "▌  enter run · esc cancel · ctrl+u clear · try :new :keys :setup :auth :report :help"
 	case m.Screen == "palette":
 		st.CommandLine = "> " + m.PalQuery + "▌  type to filter · up/down select · enter run · esc close"
+	}
+	if lbl := m.returnLabel(); lbl != "" {
+		st.Pills = append(st.Pills, "esc back: "+lbl)
+		if len(st.Breadcrumb) == 0 {
+			st.Breadcrumb = []string{lbl, st.ScreenTitle}
+			st.BreadcrumbAction = "back"
+		}
 	}
 	st.Verbose = m.Verbose
 	st.Frame = m.frame
@@ -1038,6 +1056,11 @@ func (m Lane2Model) View() tea.View {
 }
 
 func (m Lane2Model) gotoScreen(id string) Lane2Model {
+	if id == "palette" && m.Screen != "palette" {
+		m.pushReturn() // esc returns to the origin screen
+	} else if id != "palette" {
+		m.returnStack = nil // top-level jump: q means start/quit again
+	}
 	m.Screen, m.Sel, m.Note = id, 0, ""
 	m.PalQuery, m.CmdMode, m.CmdInput = "", false, ""
 	if id == "lanea" {
@@ -1075,6 +1098,10 @@ func (m Lane2Model) rowClickAction(idx int) (action, note string) {
 			return "palette", ""
 		case 6:
 			return "help", ""
+		case 7:
+			return "nav.book", ""
+		case 8:
+			return "nav.sessions", ""
 		}
 	case "keys":
 		rows := m.Data.Keys
@@ -1124,8 +1151,16 @@ func (m Lane2Model) runShellCommand(raw string) Lane2Model {
 		return m.gotoScreen("keys")
 	case "ai", "luna":
 		return m.gotoScreen("luna")
-	case "sessions":
+	case "sessions", "auth", "capture":
 		return m.gotoScreen("sessions")
+	case "install", "tools-install":
+		m = m.gotoScreen("setup")
+		m.Note = "install consent is asked at hunt start (count+size, default No) - setup gates below; no download runs from this screen"
+		return m
+	case "doctor":
+		m.pushReturn()
+		m.Screen, m.LaneAFrame, m.LaneATab, m.Sel, m.Note = "lanea", 12, 0, 0, ""
+		return m
 	case "windows":
 		return m.gotoScreen("windows")
 	case "palette":
@@ -1184,10 +1219,14 @@ func (m Lane2Model) Dispatch(action string) Lane2Model {
 		return m.gotoScreen("palette")
 	case action == "help":
 		// ? help is the keyboard-map screen, not a dead hint.
+		// Overlay: esc/q returns to the origin screen.
+		m.pushReturn()
 		m.Screen, m.LaneAFrame, m.LaneATab, m.Sel, m.Note = "lanea", 58, 0, 0, ""
 	case action == "search":
-		// / search is the search screen (type to filter).
-		m.Screen, m.LaneAFrame, m.LaneATab, m.Sel, m.Query, m.Note = "lanea", 56, 0, 0, "", ""
+		// / search is the search screen (type to filter,
+		// down/up select, enter opens the result).
+		m.pushReturn()
+		m.Screen, m.LaneAFrame, m.LaneATab, m.Sel, m.Query, m.Note = "lanea", 56, 0, 2, "", ""
 	case action == "palette.close" || action == "windows.close":
 		m.Note = ""
 		if action == "palette.close" {
@@ -1231,6 +1270,7 @@ func (m Lane2Model) Dispatch(action string) Lane2Model {
 	case action == "luna.clear":
 		m.Note = "luna.clear BLOCKED here - Luna key is env-only; unset it in your shell, nothing was written to disk"
 	case action == "book.next":
+		m.pushReturn()
 		m.Screen, m.LaneAFrame, m.LaneATab, m.Sel, m.Note = "lanea", 52, 0, 0, ""
 	case action == "inspector.copy" || action == "inspector.open":
 		m.Note = action + " BLOCKED in shell - copy/open runs from the report bundle, inspector text is redacted display only"
@@ -1261,6 +1301,8 @@ func (m Lane2Model) Dispatch(action string) Lane2Model {
 		// stay put; the pill time moves.
 		m.Data = BuildLane2Data(m.Data.Base)
 		m.Note = "feeds refreshed - " + laneASnapshotPill(m.Data)
+	case action == "shell.refresh":
+		return m.refreshShell()
 	case action == "graphs.tab":
 		m.GraphTab = (m.GraphTab + 1) % 6
 	case action == "targets.tab":
@@ -1280,6 +1322,7 @@ func (m Lane2Model) Dispatch(action string) Lane2Model {
 		var num int
 		fmt.Sscanf(strings.TrimPrefix(action, "lanea:"), "%d", &num)
 		if _, ok := LaneADef(num); ok {
+			m.pushReturn()
 			m.Screen, m.LaneAFrame, m.LaneATab, m.Sel, m.Note = "lanea", num, 0, 0, ""
 		} else {
 			m.Note = fmt.Sprintf("frame %d BLOCKED - no dedicated screen (26 stays missing)", num)
@@ -1288,13 +1331,16 @@ func (m Lane2Model) Dispatch(action string) Lane2Model {
 		if m.LaneAFrame == 0 {
 			frames := LaneAHubFrames(m.LaneATab)
 			if m.Sel >= 0 && m.Sel < len(frames) {
+				m.pushReturn()
 				m.LaneAFrame, m.LaneATab, m.Sel, m.Note = frames[m.Sel], 0, 0, ""
 			}
 		} else {
 			m.LaneATab = 1 // footer open shows next steps
 		}
 	case action == "back":
-		if m.Screen == "lanea" && m.LaneAFrame != 0 {
+		if m.popReturn() {
+			// overlay closed: back on the origin screen
+		} else if m.Screen == "lanea" && m.LaneAFrame != 0 {
 			m.LaneAFrame, m.LaneATab, m.Sel, m.Note = 0, 0, 0, ""
 		} else if m.Screen == "start" {
 			m.Quit = true
@@ -1411,6 +1457,8 @@ func (m Lane2Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			m.pressed = r.Action
 			m = m.Dispatch(r.Action)
+		} else {
+			m.Note = "click: nothing actionable there on " + m.screenTitleOf() + " - sidebar, rows, buttons and footer are clickable"
 		}
 	case tea.MouseReleaseMsg:
 		m.pressed = ""
@@ -1420,6 +1468,25 @@ func (m Lane2Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if r, ok := m.hits.Hit(msg.X, msg.Y); ok {
 			m.hover = r.Action
 		}
+	case tea.PasteMsg:
+		// Paste into a typing surface (was lost entirely).
+		// Credential-shaped paste is refused, never echoed.
+		clean, refused := sanitizePaste(msg.Content)
+		switch {
+		case refused:
+			m.Note = "paste refused: credential-shaped text is never echoed here - use the masked keys/auth screens"
+		case m.CmdMode:
+			m.CmdInput += clean
+		case m.Screen == "palette":
+			m.PalQuery += clean
+			m.Sel = 0
+		case m.Screen == "lanea" && m.LaneAFrame == 56:
+			m.Query += clean
+			m.Sel = 2
+		default:
+			m.Note = "paste ignored on " + m.screenTitleOf() + " - open : command, ctrl+k palette or / search to paste text"
+		}
+		return m, nil
 	case tea.KeyPressMsg:
 		key := msg.String()
 		if key == "ctrl+c" {
@@ -1439,12 +1506,14 @@ func (m Lane2Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				if m.Quit {
 					return m, tea.Quit
 				}
-			case key == "backspace":
-				if len(m.CmdInput) > 0 {
-					m.CmdInput = m.CmdInput[:len(m.CmdInput)-1]
-				}
+			case key == "backspace" || key == "ctrl+u" || key == "ctrl+w":
+				m.CmdInput, _ = editText(m.CmdInput, key)
+			case key == "space":
+				m.CmdInput += " "
 			case len(key) == 1 && key[0] >= 32 && key[0] < 127:
 				m.CmdInput += key
+			default:
+				m.Note = "key " + key + ": editing is backspace / ctrl+w word / ctrl+u clear, enter runs, esc cancels"
 			}
 			return m, nil
 		}
@@ -1463,10 +1532,8 @@ func (m Lane2Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				if m.Quit {
 					return m, tea.Quit
 				}
-			case key == "backspace":
-				if len(m.PalQuery) > 0 {
-					m.PalQuery = m.PalQuery[:len(m.PalQuery)-1]
-				}
+			case key == "backspace" || key == "ctrl+u" || key == "ctrl+w":
+				m.PalQuery, _ = editText(m.PalQuery, key)
 				m.Sel = 0
 			case key == "down" || key == "ctrl+n":
 				if m.Sel < len(filtered)-1 {
@@ -1485,6 +1552,9 @@ func (m Lane2Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				} else {
 					m = m.gotoScreen(Lane2Screens()[key[0]-'1'].ID)
 				}
+			case key == "space":
+				m.PalQuery += " "
+				m.Sel = 0
 			case len(key) == 1 && key[0] >= 32 && key[0] < 127:
 				m.PalQuery += key
 				m.Sel = 0
@@ -1497,14 +1567,32 @@ func (m Lane2Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			switch {
 			case key == "esc":
 				m = m.Dispatch("back")
-			case key == "backspace":
-				if len(m.Query) > 0 {
-					m.Query = m.Query[:len(m.Query)-1]
+			case key == "enter":
+				m = m.openSearchSelection()
+			case key == "down" || key == "ctrl+n":
+				if m.Sel < len(m.State().Rows)-1 {
+					m.Sel++
+				} else {
+					m.Note = "search: already at the last result - enter opens it, esc returns"
 				}
-				m.Sel = 0
+			case key == "up" || key == "ctrl+p":
+				if m.Sel > 2 {
+					m.Sel--
+				} else {
+					m.Sel = 2
+					m.Note = "search: first result selected - enter opens it, type to filter"
+				}
+			case key == "backspace" || key == "ctrl+u" || key == "ctrl+w":
+				m.Query, _ = editText(m.Query, key)
+				m.Sel = 2
+			case key == "space":
+				m.Query += " "
+				m.Sel = 2
 			case len(key) == 1 && key[0] >= 32 && key[0] < 127:
 				m.Query += key
-				m.Sel = 0
+				m.Sel = 2
+			default:
+				m.Note = "key " + key + ": search is type / down / up / enter open / esc back"
 			}
 			return m, nil
 		}
@@ -1563,16 +1651,60 @@ func (m Lane2Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m = m.Dispatch("new")
 		case key == "c" && m.Screen == "lanea" && m.LaneAFrame == 3:
 			m = m.Dispatch("nav.start")
-		case key == "down" || key == "j":
+		case key == "down" || key == "j" || key == "ctrl+n":
 			if m.Sel < len(m.State().Rows)-1 {
 				m.Sel++
+				m.Note = ""
+			} else {
+				m.Note = "already at the bottom row - g top, q back, ? help"
 			}
-		case key == "up" || key == "k":
+		case key == "up" || key == "k" || key == "ctrl+p":
 			if m.Sel > 0 {
 				m.Sel--
+				m.Note = ""
+			} else {
+				m.Note = "already at the top row - G bottom, q back, ? help"
 			}
+		case key == "g":
+			m.Sel, m.Note = 0, "top row"
+		case key == "G":
+			if n := len(m.State().Rows); n > 0 {
+				m.Sel = n - 1
+			}
+			m.Note = "bottom row"
+		case key == "tab":
+			m = m.cycleScreen(1)
+		case key == "shift+tab":
+			m = m.cycleScreen(-1)
+		case key == "left" || key == "right":
+			dir := 1
+			if key == "left" {
+				dir = -1
+			}
+			switch m.Screen {
+			case "graphs":
+				m.GraphTab = (m.GraphTab + dir + 6) % 6
+				m.Note = "graphs tab " + m.State().Tabs[m.GraphTab] + " (left/right or tab)"
+			case "targets":
+				if n := len(m.Data.Targets.Rows); n > 0 {
+					m.TargetTab = (m.TargetTab + dir + n) % n
+					m.Note = "target tab changed (left/right)"
+				} else {
+					m.Note = "no target tabs loaded - start or resume a hunt first"
+				}
+			case "lanea":
+				m = m.Dispatch("lanea.tab")
+			default:
+				m.Note = "key " + key + ": no local tab on " + m.screenTitleOf() + " - tab/shift+tab cycles screens"
+			}
+		case key == "ctrl+r" || key == "r":
+			m = m.Dispatch("shell.refresh")
 		case len(key) == 1 && key[0] >= '1' && key[0] <= '9':
 			m = m.gotoScreen(Lane2Screens()[key[0]-'1'].ID)
+		default:
+			// Dead input is never silent: name the key, the
+			// screen, and the three exits that always work.
+			m.Note = "key " + key + ": no action on " + m.screenTitleOf() + " - ? help, ctrl+k palette, q back"
 		}
 	}
 	return m, nil

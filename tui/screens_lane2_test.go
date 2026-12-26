@@ -305,7 +305,8 @@ func TestLane2ModelNavigationAndClicks(t *testing.T) {
 			t.Fatalf("key %d: screen %q, want %q", i+1, m.Screen, d.ID)
 		}
 	}
-	// ctrl+k opens palette from anywhere; esc returns to start.
+	// ctrl+k opens palette from anywhere; esc returns to
+	// the origin screen (next7 overlay return, here targets).
 	nm, _ := m.Update(tea.KeyPressMsg{Text: "ctrl+k"})
 	m = nm.(Lane2Model)
 	if m.Screen != "palette" {
@@ -313,9 +314,10 @@ func TestLane2ModelNavigationAndClicks(t *testing.T) {
 	}
 	nm, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyEscape})
 	m = nm.(Lane2Model)
-	if m.Screen != "start" || m.Quit {
-		t.Fatalf("esc: screen %q quit %v, want start/false", m.Screen, m.Quit)
+	if m.Screen != "targets" || m.Quit {
+		t.Fatalf("esc: screen %q quit %v, want origin targets/false", m.Screen, m.Quit)
 	}
+	m = m.gotoScreen("start")
 	// Mouse: click every sidebar region centre, land on its screen.
 	_ = m.View()
 	for _, d := range Lane2Screens() {

@@ -1011,7 +1011,11 @@ func buildRegistryAccounting(m *bundleModel, j *journalData) []registryRow {
 			// with output in the lab hunt but a degraded-empty
 			// outcome overrode ran because only parsed/assets/
 			// findings counted here.
-			if (r.ParsedCount != nil && *r.ParsedCount > 0) || r.Assets > 0 || r.Findings > 0 || (st == "ran" && r.StdoutBytes > 0) {
+			// Hunt-next7: secret-suppressed done (gitleaks
+			// --report-path file, stdout suppressed/0) bhi
+			// answered evidence hai -- pehle empty-unproven
+			// outcome us done ko degraded dabaa deta tha.
+			if (r.ParsedCount != nil && *r.ParsedCount > 0) || r.Assets > 0 || r.Findings > 0 || (st == "ran" && r.StdoutBytes > 0) || (st == "ran" && r.Suppressed) {
 				for _, k := range []string{r.Name, canonicalToolName(r.Name), r.Module, "tools_" + r.Name} {
 					parsedEvidence[strings.ToLower(k)] = true
 				}

@@ -28,6 +28,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -266,6 +267,13 @@ func BudgetFromArgv(argv []string, stdin string) (hosts []string, rate int, ok b
 			// comma lists (subzy --target hosts,
 			// jsubfinder -u URLs), bound <=20 inside
 			// the derivation (tool_budget_lease6.go).
+			rate = 1
+		} else if leaseNext7Rate(tool, argv, stdin) {
+			// Lease next7 lane: bounded-stdin list
+			// shapes (shuffledns resolve, subjack,
+			// SubOver /dev/stdin), nominal bound <=20
+			// inside the derivation
+			// (tool_budget_lease7.go).
 			rate = 1
 		} else {
 			return nil, 0, false
@@ -856,52 +864,88 @@ func capReasonText(r string) string {
 	return strings.TrimSpace(r)
 }
 
-// argvOutputFileBytes stats output files named in argv
-// (-o/-oJ/--output/--outputpath/--log-json=/--report-path=...)
-// at journal time, jab file abhi disk par hai. WSL /mnt/<drive>/
-// path Windows drive me translate hota hai. Input files (-i/-w/-l)
-// kabhi nahi ginne - sirf declared output channel.
-func argvOutputFileBytes(argv []string) int {
-	total := 0
+// ArgvOutputFiles lists output files named in argv
+// (-o/-oJ/-oX/--output/--outputpath/--log-json=/--xml=/
+// --jsonfile/--report-path=...). Input files (-i/-w/-l)
+// kabhi nahi -- sirf declared output channel. "-" (stdout)
+// aur directory outputs (sourcemapper -output <dir>) file
+// nahi hain; caller stat karke decide karta hai.
+// Hunt-next7: ek hi list journal, choke point aur bridge
+// executor teeno ke liye -- pehle choke fileBytes=0
+// hardcode karta tha aur executor Output sirf stdout tha,
+// isliye whatweb 404B log-json / nmap -oX file / ferox -o
+// json ke bawjud degraded-empty/no-records gine gaye.
+func ArgvOutputFiles(argv []string) []string {
+	var out []string
 	seen := map[string]bool{}
 	add := func(path string) {
 		path = strings.TrimSpace(strings.Trim(path, "\"'"))
-		if path == "" || seen[path] {
+		if path == "" || path == "-" || seen[path] {
+			return
+		}
+		// -j/-t style numeric values are counts, not files.
+		if _, err := strconv.Atoi(path); err == nil {
 			return
 		}
 		seen[path] = true
-		if len(path) > 7 && strings.HasPrefix(path, "/mnt/") && path[6] == '/' {
-			path = strings.ToUpper(path[5:6]) + ":\\" + strings.ReplaceAll(path[7:], "/", "\\")
-		}
-		if fi, err := os.Stat(path); err == nil && !fi.IsDir() {
-			total += int(fi.Size())
-			return
-		}
-		// Hunt-next4: multiflow output_file relative hota
-		// hai (runDir ke andar), journal cwd alag -- stat
-		// fail par whatweb 404B log-json ke bawjud
-		// degraded-empty gina gaya. Capture dir se try karo.
-		if !filepath.IsAbs(path) {
-			if d := CaptureDir(); d != "" {
-				if fi, err := os.Stat(filepath.Join(d, path)); err == nil && !fi.IsDir() {
-					total += int(fi.Size())
-				}
-			}
-		}
+		out = append(out, path)
 	}
 	for i, a := range argv {
 		switch a {
-		case "-o", "-oJ", "--output", "--outputpath", "--output-file", "--report-path", "--log-json", "-output":
+		case "-o", "-oJ", "-oX", "--output", "--outputpath", "--output-file", "--report-path", "--log-json", "-output", "--jsonfile", "--xml", "-j", "--json-output":
 			if i+1 < len(argv) {
 				add(argv[i+1])
 			}
 		default:
-			for _, pre := range []string{"--log-json=", "--output=", "--outputpath=", "--report-path=", "-o="} {
+			for _, pre := range []string{"--log-json=", "--output=", "--outputpath=", "--output-file=", "--report-path=", "--xml=", "--jsonfile=", "-o=", "-j="} {
 				if strings.HasPrefix(a, pre) {
 					add(strings.TrimPrefix(a, pre))
 				}
 			}
 		}
 	}
+	return out
+}
+
+// ResolveArgvOutputFile stats one argv output path as-is,
+// then relative to each dir (runDir / capture dir / cwd
+// order caller deta hai). WSL /mnt/<drive>/ path Windows
+// drive me translate hota hai. Returns the resolved path
+// and size, or "" when no regular file exists there.
+func ResolveArgvOutputFile(path string, dirs ...string) (string, int64) {
+	if len(path) > 7 && strings.HasPrefix(path, "/mnt/") && path[6] == '/' {
+		path = strings.ToUpper(path[5:6]) + ":\\" + strings.ReplaceAll(path[7:], "/", "\\")
+	}
+	if fi, err := os.Stat(path); err == nil && !fi.IsDir() {
+		return path, fi.Size()
+	}
+	if !filepath.IsAbs(path) {
+		for _, d := range dirs {
+			if d == "" {
+				continue
+			}
+			p := filepath.Join(d, path)
+			if fi, err := os.Stat(p); err == nil && !fi.IsDir() {
+				return p, fi.Size()
+			}
+		}
+	}
+	return "", 0
+}
+
+// ArgvOutputFileBytes totals argv output-file bytes,
+// resolving relative paths against dirs (capture dir
+// hamesha aakhir me try hota hai).
+func ArgvOutputFileBytes(argv []string, dirs ...string) int {
+	total := 0
+	for _, p := range ArgvOutputFiles(argv) {
+		if _, n := ResolveArgvOutputFile(p, append(dirs, CaptureDir())...); n > 0 {
+			total += int(n)
+		}
+	}
 	return total
+}
+
+func argvOutputFileBytes(argv []string) int {
+	return ArgvOutputFileBytes(argv)
 }

@@ -957,20 +957,20 @@ func runOrchestratedDiscover(e targets.Entry, mods []string, payloadMode bool, a
 				return nil, err
 			}
 			n := countJSONArray("candidates.json")
-			return &orchestrate.StepOutput{Count: n, Candidates: n}, nil
+			return &orchestrate.StepOutput{Count: n, Candidates: n, EmptyOK: true, Note: "hunters ran"}, nil // 0 candidates is a clean result: validate+report still run
 		}
 		cfg.ValidateRunner = func(ctx context.Context, st *orchestrate.State) (*orchestrate.StepOutput, error) {
 			if err := cmdValidate(autoApproveArgsBool(autoApprove, "--run", ".")); err != nil {
 				return nil, err
 			}
 			n := countJSONArray("findings.json")
-			return &orchestrate.StepOutput{Count: n, Confirmed: n}, nil
+			return &orchestrate.StepOutput{Count: n, Confirmed: n, EmptyOK: true, Note: "validate ran"}, nil // 0 confirmed still owes the report
 		}
 		cfg.ReportRunner = func(ctx context.Context, st *orchestrate.State) (*orchestrate.StepOutput, error) {
 			if err := cmdReport([]string{"--run", ".", "--format", "md,html,sarif"}); err != nil {
 				return nil, err
 			}
-			return &orchestrate.StepOutput{Count: 1}, nil
+			return &orchestrate.StepOutput{Count: 1, EmptyOK: true, Note: "report written"}, nil
 		}
 	}
 	d, err := orchestrate.DefaultDAG(cfg)

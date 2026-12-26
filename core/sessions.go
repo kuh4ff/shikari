@@ -3,10 +3,12 @@ package core
 import (
 	"encoding/json"
 	"fmt"
+	"net"
 	"net/url"
 	"os"
 	"runtime"
 	"strings"
+	"time"
 
 	"shikari/core/fileacl"
 )
@@ -29,6 +31,48 @@ type SessionCookie struct {
 	Value  string `json:"value"`
 	Domain string `json:"domain,omitempty"`
 	Path   string `json:"path,omitempty"`
+	// Browser sending rules (backend next7): these were
+	// dropped by LoadSessions/toCoreSessions, so the hunters'
+	// send path replayed Secure cookies over http, host-only
+	// cookies to subdomains and expired cookies anywhere --
+	// exactly what core/sessions already refused.
+	Secure     bool       `json:"secure,omitempty"`
+	HostOnly   bool       `json:"hostOnly,omitempty"`
+	Expires    *time.Time `json:"expires,omitempty"`
+	FlagsKnown bool       `json:"flagsKnown,omitempty"`
+}
+
+// sessionCookieSendable mirrors sessions.cookieSendable:
+// expired never rides; Secure never rides plain http except
+// loopback (trustworthy; lab twin). Scheme "" = host-only
+// render, expiry only.
+func sessionCookieSendable(c SessionCookie, scheme, host string) bool {
+	if c.Expires != nil && !time.Now().Before(*c.Expires) {
+		return false
+	}
+	if c.Secure && scheme != "" && !strings.EqualFold(scheme, "https") && !isLoopbackHostCore(host) {
+		return false
+	}
+	return true
+}
+
+func isLoopbackHostCore(host string) bool {
+	h := strings.ToLower(strings.TrimSpace(host))
+	if h == "localhost" {
+		return true
+	}
+	ip := net.ParseIP(h)
+	return ip != nil && ip.IsLoopback()
+}
+
+// sessionCookieMatchesHost is domain match plus hostOnly.
+func sessionCookieMatchesHost(c SessionCookie, host string) bool {
+	if c.HostOnly {
+		h := strings.ToLower(strings.TrimSpace(host))
+		d := strings.ToLower(strings.TrimSpace(strings.TrimPrefix(c.Domain, ".")))
+		return h != "" && h == d
+	}
+	return sessionCookieDomainMatches(host, c.Domain)
 }
 
 type Session struct {
@@ -114,10 +158,13 @@ func (s Session) HeaderForURL(rawURL string) string {
 		if c.Domain == "" && s.Target == "" {
 			continue // domainless + unbound: no provable owner host
 		}
-		if c.Domain != "" && !sessionCookieDomainMatches(host, c.Domain) {
+		if c.Domain != "" && !sessionCookieMatchesHost(c, host) {
 			continue
 		}
 		if !sessionCookiePathMatches(path, c.Path) {
+			continue
+		}
+		if !sessionCookieSendable(c, u.Scheme, host) {
 			continue
 		}
 		parts = append(parts, c.Name+"="+c.Value)
@@ -158,7 +205,10 @@ func (s Session) HeaderFor(host string) string {
 		if c.Domain == "" && s.Target == "" {
 			continue
 		}
-		if c.Domain != "" && !sessionCookieDomainMatches(host, c.Domain) {
+		if c.Domain != "" && !sessionCookieMatchesHost(c, host) {
+			continue
+		}
+		if !sessionCookieSendable(c, "", host) {
 			continue
 		}
 		parts = append(parts, c.Name+"="+c.Value)
@@ -254,10 +304,14 @@ func LoadSessions(path string) ([]Session, error) {
 			Role    string `json:"role"`
 			Target  string `json:"target"`
 			Cookies []struct {
-				Name   string `json:"name"`
-				Value  string `json:"value"`
-				Domain string `json:"domain"`
-				Path   string `json:"path"`
+				Name       string     `json:"name"`
+				Value      string     `json:"value"`
+				Domain     string     `json:"domain"`
+				Path       string     `json:"path"`
+				Secure     bool       `json:"secure"`
+				HostOnly   bool       `json:"hostOnly"`
+				Expires    *time.Time `json:"expires"`
+				FlagsKnown bool       `json:"flagsKnown"`
 			} `json:"cookies"`
 			Cookie       string            `json:"cookie"`
 			Headers      map[string]string `json:"headers"`
@@ -279,7 +333,7 @@ func LoadSessions(path string) ([]Session, error) {
 			parts := make([]string, 0, len(s.Cookies))
 			for _, c := range s.Cookies {
 				parts = append(parts, c.Name+"="+c.Value)
-				structured = append(structured, SessionCookie{Name: c.Name, Value: c.Value, Domain: c.Domain, Path: c.Path})
+				structured = append(structured, SessionCookie{Name: c.Name, Value: c.Value, Domain: c.Domain, Path: c.Path, Secure: c.Secure, HostOnly: c.HostOnly, Expires: c.Expires, FlagsKnown: c.FlagsKnown})
 			}
 			header = joinCookieParts(parts)
 		}

@@ -164,6 +164,15 @@ type StepOutput struct {
 	// "error" | "degraded" | "skipped" (+ Note as reason).
 	// Empty = derive from Count/Note as before.
 	OutcomeHint string
+	// EmptyOK (backend next7): the runner RAN and 0 is a
+	// real result (hunters found 0 candidates, validate
+	// confirmed 0, report written). The step succeeds and
+	// its Outputs are produced, so downstream steps run --
+	// a clean hunt still owes validate + report. Without
+	// it, Count 0 keeps the never-silent rule: fallback
+	// chain, then empty/failed, key never produced.
+	// EmptyOK never rescues an errored runner.
+	EmptyOK bool
 }
 
 // Runner executes one attempt of one step. It must be safe
@@ -247,10 +256,20 @@ func (s *State) set(key string) {
 // keys. Only non-empty results mark a key — except ports, which
 // marks KeyPorts even when empty so the caveat (not the data) is
 // what downstream steps see. A nil output merges nothing.
-func (s *State) merge(out *StepOutput) {
+// merge folds output in and returns the DISTINCT new-result
+// count it contributed (backend next7): union sources overlap,
+// and summing per-source Count inflated the headline (5
+// claimed, 4 distinct in State). Slice/map/candidate deltas
+// are distinct by construction; a headline-only output
+// (targettype plan, report, fingerprint verdict) contributes
+// its Count.
+func (s *State) merge(out *StepOutput) int {
 	if out == nil {
-		return
+		return 0
 	}
+	before := len(s.Subdomains) + len(s.LiveHosts) + len(s.Ports) +
+		len(s.URLs) + len(s.Endpoints) + len(s.JSChunks) +
+		s.Candidates + s.Confirmed
 	if len(out.Subdomains) > 0 {
 		s.Subdomains = dedupeAppend(s.Subdomains, out.Subdomains...)
 		s.set(KeySubdomains)
@@ -260,7 +279,17 @@ func (s *State) merge(out *StepOutput) {
 		s.set(KeyLiveHosts)
 	}
 	if len(out.Ports) > 0 {
-		s.Ports = append(s.Ports, out.Ports...)
+		seen := map[string]bool{}
+		for _, r := range s.Ports {
+			seen[r.Host+"|"+fmt.Sprint(r.Port)+"|"+r.Source] = true
+		}
+		for _, r := range out.Ports {
+			k := r.Host + "|" + fmt.Sprint(r.Port) + "|" + r.Source
+			if !seen[k] {
+				seen[k] = true
+				s.Ports = append(s.Ports, r)
+			}
+		}
 		s.set(KeyPorts)
 	}
 	if len(out.URLs) > 0 {
@@ -308,6 +337,24 @@ func (s *State) merge(out *StepOutput) {
 	if len(out.StrategySelections) > 0 {
 		s.StrategySelections = append(s.StrategySelections, out.StrategySelections...)
 	}
+	after := len(s.Subdomains) + len(s.LiveHosts) + len(s.Ports) +
+		len(s.URLs) + len(s.Endpoints) + len(s.JSChunks) +
+		s.Candidates + s.Confirmed
+	if d := after - before; d > 0 {
+		return d
+	}
+	// No distinct slice/candidate delta: headline-only output
+	// (plan/report/fingerprint) counts by Count; an output
+	// whose rows were all duplicates contributes 0 distinct.
+	if len(out.Subdomains)+len(out.LiveHosts)+len(out.Ports)+
+		len(out.URLs)+len(out.Endpoints)+len(out.JSChunks) > 0 ||
+		out.Candidates > 0 || out.Confirmed > 0 {
+		return 0
+	}
+	if out.Count > 0 {
+		return out.Count
+	}
+	return 0
 }
 
 // StepResult is the audit record for one step.
@@ -651,12 +698,24 @@ func (d *DAG) runStep(ctx context.Context, st *State, step *Step, sleep func(tim
 		sleep(wait)
 	}
 	// Wave9 union: run every union source regardless of
-	// primary outcome; merge all outputs (State.merge dedups).
+	// primary outcome; merge all outputs (State.merge dedups
+	// and returns the distinct contribution, backend next7).
 	total := 0
+	emptyOK := false
 	var notes []string
-	if err == nil && out != nil && out.Count > 0 {
-		st.merge(out)
-		total += out.Count
+	if err != nil {
+		// Named even when union rescues the step: a hidden
+		// primary failure is a false clean bill.
+		notes = append(notes, "primary failed: "+trimErr(err))
+	}
+	if err == nil && out != nil && (out.Count > 0 || out.EmptyOK) {
+		total += st.merge(out)
+		if out.EmptyOK {
+			emptyOK = true
+			for _, k := range step.Outputs {
+				st.set(k)
+			}
+		}
 		notes = append(notes, out.Note)
 	}
 	for _, u := range step.Union {
@@ -666,20 +725,25 @@ func (d *DAG) runStep(ctx context.Context, st *State, step *Step, sleep func(tim
 			notes = append(notes, u.Name+" failed")
 			continue
 		}
-		if uOut != nil && uOut.Count > 0 {
-			st.merge(uOut)
-			total += uOut.Count
+		if uOut != nil && (uOut.Count > 0 || uOut.EmptyOK) {
+			total += st.merge(uOut)
+			if uOut.EmptyOK {
+				emptyOK = true
+				for _, k := range step.Outputs {
+					st.set(k)
+				}
+			}
 			notes = append(notes, uOut.Note)
 		} else {
 			notes = append(notes, u.Name+": 0")
 		}
 	}
-	if total > 0 {
+	if total > 0 || emptyOK {
 		sr.Status = StatusOK
 		sr.Count = total
-		sr.Note = notes[0]
-		if len(notes) > 1 {
-			sr.Note = "union: " + joinNotes(notes)
+		sr.Note = joinNotes(notes)
+		if len(step.Union) > 0 && len(notes) > 1 {
+			sr.Note = "union: " + sr.Note
 		}
 		sr.DurationMS = time.Since(start).Milliseconds()
 		logf("dag [%s]: ok — %d result(s) union (%s)", step.ID, total, trimNote(sr.Note))
@@ -713,20 +777,23 @@ func (d *DAG) runStep(ctx context.Context, st *State, step *Step, sleep func(tim
 			logf("dag [%s]: fallback %q failed: %s", step.ID, fb.Name, trimErr(fbErr))
 			continue
 		}
-		if fbOut == nil || fbOut.Count == 0 {
+		if fbOut == nil || (fbOut.Count == 0 && !fbOut.EmptyOK) {
 			logf("dag [%s]: fallback %q yielded 0 results", step.ID, fb.Name)
 			continue
 		}
-		st.merge(fbOut)
-		// Merge the primary's attempt count: total attempts is
-		// primary attempts + 1 successful fallback attempt.
+		distinct := st.merge(fbOut)
+		if fbOut.EmptyOK {
+			for _, k := range step.Outputs {
+				st.set(k)
+			}
+		}
 		sr.Status = StatusOK
-		sr.Count = fbOut.Count
+		sr.Count = distinct
 		sr.FallbackUsed = true
 		sr.FallbackName = fb.Name
 		sr.Note = fbOut.Note
 		sr.DurationMS = time.Since(start).Milliseconds()
-		logf("dag [%s]: ok via fallback %q — %d result(s) (%s)", step.ID, fb.Name, fbOut.Count, trimNote(fbOut.Note))
+		logf("dag [%s]: ok via fallback %q — %d distinct result(s) (%s)", step.ID, fb.Name, distinct, trimNote(fbOut.Note))
 		return sr
 	}
 	// Every runner yielded 0 or errored.

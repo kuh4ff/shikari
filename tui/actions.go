@@ -562,6 +562,19 @@ func paletteCommands() []paletteCmd {
 			m.openManualPanel()
 			return nil
 		}},
+		{name: "auth", desc: "auth sessions test-a/b/c — capture/test own test accounts, cookie masked (:auth)", run: func(m *LiveModel, args []string) tea.Cmd {
+			m.openSessionsScreen()
+			m.lastAction = "auth — t tests a role, x removes it; capture is offered after target choice"
+			return nil
+		}},
+		{name: "install", desc: "install consent — missing tools are asked once at hunt start, default No; :tools installs selected", run: func(m *LiveModel, args []string) tea.Cmd {
+			m.lastAction = "install consent: asked at hunt start (count+size, default No, named skips) — :tools to install selected now, gates never granted by consent"
+			return nil
+		}},
+		{name: "doctor", desc: "doctor — PATH/DNS/disk health runs as `shikari doctor` outside the hunt", run: func(m *LiveModel, args []string) tea.Cmd {
+			m.lastAction = "doctor: run `shikari doctor` in another terminal — shell summary is not a doctor PASS"
+			return nil
+		}},
 		{name: "sessions", desc: "sessions manager — list / test / remove login sessions (:sessions)", run: func(m *LiveModel, args []string) tea.Cmd {
 			m.openSessionsScreen()
 			m.lastAction = "sessions — t tests a role, x removes it"

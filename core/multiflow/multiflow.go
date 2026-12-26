@@ -353,6 +353,7 @@ func (w *Worklist) QueuedFlowIDs() []string {
 func (w *Worklist) DeferRemaining(reason string) []Record {
 	start := len(w.records)
 	w.drainDeferred(reason)
+	w.runIter = 0 // batch boundary, same rule as iteration-cap
 	return w.records[start:]
 }
 
@@ -366,6 +367,12 @@ func (w *Worklist) AddBudget(n int) {
 		w.budget += n
 	}
 }
+
+// SetDeadline sets the wall-clock bound for the next Run
+// (hunt-next7 checkpoint time budget). Jobs still queued
+// at the deadline drain deferred by name; a job already
+// running finishes under its own toolwatch timeout.
+func (w *Worklist) SetDeadline(t time.Time) { w.deadline = t }
 
 // Spent returns cost units spent on ran/observed jobs.
 func (w *Worklist) Spent() int { return w.spentTotal }
@@ -475,6 +482,12 @@ func (w *Worklist) stepOne(run Runner) {
 	w.iterClock++
 	if w.runIter >= w.maxIter {
 		w.drainDeferred("iteration-cap")
+		// Batch boundary (backend next7): Run resets its
+		// counter per call; Step had no reset, so one cap
+		// hit killed the worklist for every later Seed.
+		// Resetting here keeps the cap per batch, exactly
+		// like Run, and the caller still controls batches.
+		w.runIter = 0
 		return
 	}
 	w.runIter++
@@ -713,6 +726,13 @@ func (w *Worklist) supersedeQueued(ran Job, v Variant) {
 	keep := w.queue[:0]
 	for _, q := range w.queue {
 		if q.job.Target == ran.Target && w.supersedeClosure[ran.FlowID][q.job.FlowID] {
+			// Never ran: release the MaxJobs slot (backend
+			// next7). Keeping it let one superseded job
+			// permanently cap the flow for later distinct
+			// inputs, unlike every other never-ran state.
+			if w.flowJobs[q.job.FlowID] > 0 {
+				w.flowJobs[q.job.FlowID]--
+			}
 			w.records = append(w.records, Record{Job: q.job, State: StateSuperseded,
 				Reason: "superseded-by:" + ran.FlowID})
 			continue

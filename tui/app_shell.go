@@ -411,15 +411,24 @@ func BuildLane2Data(base string) Lane2Data {
 	// session, counts from that session dir only, never merged.
 	targets := TargetRowsFromSessions(entries)
 	book := BookInput{CaptureOn: true}
+	bookCands := []string{}
 	if len(entries) > 0 {
-		for _, cand := range []string{
+		bookCands = append(bookCands,
 			filepath.Join(entries[0].Dir, "report", "index.html"),
-			filepath.Join(entries[0].Dir, "index.html"),
-		} {
-			if _, err := os.Stat(cand); err == nil {
-				book.Present, book.Path, book.BookVer = true, cand, 1
-				break
+			filepath.Join(entries[0].Dir, "index.html"))
+	}
+	if dl := LatestReportBundleDir(); dl != "" {
+		bookCands = append(bookCands, filepath.Join(dl, "index.html"))
+	}
+	for _, cand := range bookCands {
+		if _, err := os.Stat(cand); err == nil {
+			book.Present, book.Path, book.BookVer = true, cand, 1
+			// Real chapter count: .html files beside the
+			// index (never invented URLs/exchanges).
+			if files, err := filepath.Glob(filepath.Join(filepath.Dir(cand), "*.html")); err == nil {
+				book.Chapters = len(files)
 			}
+			break
 		}
 	}
 	setupPass := 0

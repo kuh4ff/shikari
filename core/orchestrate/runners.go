@@ -251,7 +251,7 @@ func DefaultDAG(cfg Config) (*DAG, error) {
 		"assetfinder": {{"--subs-only", cfg.Target}},
 		"httpx":       {{"-silent", "-json", "-td", "-title", "-rl", "5", "-t", "10", "-duc", "-timeout", "10", "-retries", "1"}, {"-silent", "-json", "-td", "-rl", "5", "-t", "10", "-duc", "-timeout", "10", "-retries", "1"}},
 		"naabu":       {{"-host", cfg.Target, "-top-ports", "100", "-rate", "5", "-c", "5", "-silent", "-json", "-duc", "-Pn", "-verify", "-retries", "1", "-timeout", "2s"}},
-		"nmap":        {{"-Pn", "-sV", "-oX", "-", "--top-ports", "20", "--max-rate", "5", cfg.Target}},
+		"nmap":        {{"--unprivileged", "-Pn", "-sV", "--version-light", "-oX", "-", "--top-ports", "20", "--max-rate", "5", cfg.Target}},
 		"katana":      {discovery.KatanaArgs(base, 5)},
 		"gau":         {{"--subs", "--threads", "1", "--timeout", "15", "--retries", "1"}}, // batch09 pins
 		"waybackurls": {{}},
@@ -635,7 +635,7 @@ func (r *runnerEnv) naabu(ctx context.Context, st *State) (*StepOutput, error) {
 
 // nmap: nmap -Pn -sV -oX - --top-ports 20 --max-rate 5 <target> (XML contract; grepable is fallback parse only)
 func (r *runnerEnv) nmap(ctx context.Context, st *State) (*StepOutput, error) {
-	args, sel := r.strategyArgs(st, "nmap", "-Pn", "-sV", "-oX", "-", "--top-ports", "20", "--max-rate", fmt.Sprint(r.rate()), st.Target)
+	args, sel := r.strategyArgs(st, "nmap", "--unprivileged", "-Pn", "-sV", "--version-light", "-oX", "-", "--top-ports", "20", "--max-rate", fmt.Sprint(r.rate()), st.Target)
 	out, err := r.runTool(ctx, "nmap", "", args...)
 	if err != nil && !watchKillWithOutput(out, err) {
 		return nil, err

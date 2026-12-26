@@ -166,6 +166,15 @@ func multiflowBridgeExecRequest(runDir string, s *core.Scope, job multiflow.Job,
 		planReq.DryRun = true
 		if plan := discovery.PlanFlowExec(planReq); plan.StdinKind != "" {
 			req.Stdin = multiflowStdinPayload(plan.StdinKind, job)
+			// Hunt-next7: gf routes the whole URL corpus
+			// offline; one paramless job URL as stdin made
+			// a correct pattern match nothing. Corpus URLs
+			// with observed param names, capped, offline.
+			if tool == "gf" && plan.StdinKind == "urls" {
+				if payload := laneMGFStdinURLs(job, laneMLoadCorpus(runDir, s)); payload != "" {
+					req.Stdin = payload
+				}
+			}
 		}
 	}
 	return req, flow, tool, true
@@ -250,11 +259,46 @@ func multiflowClassifyJob(runDir string, s *core.Scope, args []string) multiflow
 	}
 }
 
+// Hunt-next7 bridge argv dedup: distinct seeded flows of
+// one tool often build the identical argv+stdin (wfuzz
+// variants: same wordlist/URL, 40 executions in lab).
+// Re-running the identical scan buys nothing and ate the
+// hunt deadline. Cache the terminal Result per
+// tool+input(stdin included, output paths excluded --
+// they are per-job artifacts, not scan identity) for
+// this runDir; a hit returns the same signals/verdict
+// without launching. Gate/scope/lease checks already ran
+// in request construction for every job, hit or miss.
+var multiflowBridgeCache = map[string]multiflow.Result{}
+var multiflowBridgeCacheDir string
+
+func multiflowBridgeCacheKey(runDir, tool string, req discovery.FlowExecRequest) string {
+	in := req.Input
+	in.OutputFile, in.OutputBase = "", ""
+	return runDir + "\x00" + tool + "\x00" + fmt.Sprintf("%+v", in) + "\x00" + req.Stdin
+}
+
 func multiflowRunBridgeJob(runDir string, s *core.Scope, job multiflow.Job, rate int, args []string) multiflow.Result {
 	req, flow, tool, ok := multiflowBridgeExecRequest(runDir, s, job, rate, args, false)
 	if !ok {
 		return multiflow.Result{BlockedReason: "signal-producer-missing:no-variant-runner:" + job.FlowID}
 	}
+	if multiflowBridgeCacheDir != runDir {
+		multiflowBridgeCache = map[string]multiflow.Result{}
+		multiflowBridgeCacheDir = runDir
+	}
+	cacheKey := multiflowBridgeCacheKey(runDir, tool, req)
+	if hit, ok := multiflowBridgeCache[cacheKey]; ok {
+		return hit
+	}
+	res := multiflowRunBridgeJobExec(runDir, s, job, req, flow, tool)
+	if res.BlockedReason == "" {
+		multiflowBridgeCache[cacheKey] = res
+	}
+	return res
+}
+
+func multiflowRunBridgeJobExec(runDir string, s *core.Scope, job multiflow.Job, req discovery.FlowExecRequest, flow tools.ToolFlow, tool string) multiflow.Result {
 	outcome := discovery.ExecuteFlowExec(req)
 	if len(outcome.Argv) > 0 {
 		multiflowArgv[job.ID()] = outcome.Argv // already redacted

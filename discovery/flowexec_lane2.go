@@ -71,7 +71,9 @@ package discovery
 
 import (
 	"fmt"
+	"net"
 	"net/url"
+	"os"
 	"runtime"
 	"sort"
 	"strings"
@@ -360,6 +362,17 @@ func PlanFlowExec(req FlowExecRequest) FlowExecOutcome {
 			return gap("scope", "argv url host "+h+" not in scope (fail-closed)")
 		}
 	}
+	// 8b. Hunt-next7 surface-truth pre-checks: a domain-only
+	// tool fed an IP literal, or a TLS tool fed a proven
+	// plain-http origin, can only fail/degrade -- next6 lab
+	// journalled findomain/gitlab-subdomains/assetfinder/
+	// sigsubs (IP) and sslscan/openssl/testssl/whois
+	// (http/IP) as failed/degraded-empty, jo asal me
+	// not-applicable surface hai. Named gap, launch 0.
+	// Domain target / https origin par kuch nahi badalta.
+	if kind, reason := flowSurfaceNA(set.Tool, in, targetHost); kind != "" {
+		return gap(kind, reason)
+	}
 	// 9. Declared stdin must actually be supplied, and every
 	// list line scope-checked.
 	if res.StdinKind != "" && strings.TrimSpace(req.Stdin) == "" {
@@ -395,6 +408,46 @@ func PlanFlowExec(req FlowExecRequest) FlowExecOutcome {
 	out.argvReal = res.Argv
 	out.targetHost = targetHost
 	return out
+}
+
+// flowSurfaceNA names the not-applicable surface a built
+// argv provably cannot scan, or "" when it can. Only
+// proven facts gate: IP-literal target for domain-only
+// enumeration tools, private/loopback IP for whois, and a
+// plain-http origin (no TLS port proven) for TLS tools.
+// A domain target, an https origin, or an explicit
+// host:port TLS argv never gaps here.
+func flowSurfaceNA(tool string, in tools.FlowArgvInput, targetHost string) (string, string) {
+	host := strings.ToLower(strings.TrimSpace(targetHost))
+	ip := net.ParseIP(host)
+	switch tool {
+	case "findomain", "gitlab-subdomains", "assetfinder", "sigsubs",
+		"subfinder", "amass", "chaos", "github-subdomains",
+		"dnsrecon", "theharvester", "urlcrazy":
+		if ip != nil {
+			return "not-applicable", tool + ": domain-enumeration tool, target " + host + " is an IP literal -- no domain surface to enumerate (not covered, not a failure)"
+		}
+	case "whois":
+		if ip != nil && (ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast()) {
+			return "not-applicable", "whois: " + host + " is a private/loopback IP -- no registry record exists (not covered, not a failure)"
+		}
+	case "sslscan", "testssl", "openssl", "sslyze":
+		// Only an IP/localhost http origin gaps: a domain
+		// served over http may still terminate TLS on 443,
+		// and that probe stays a real run. An IP literal
+		// with a proven plain-http origin has no such
+		// second surface claim in scope.
+		if ip == nil && host != "localhost" {
+			return "", ""
+		}
+		for _, raw := range []string{in.BaseURL, in.URL} {
+			if u, err := url.Parse(strings.TrimSpace(raw)); err == nil &&
+				u.Scheme == "http" && strings.EqualFold(u.Hostname(), host) {
+				return "not-applicable", tool + ": TLS tool, proven origin " + u.Scheme + "://" + u.Host + " is plain http -- no TLS surface at the argv address (not covered, not a failure)"
+			}
+		}
+	}
+	return "", ""
 }
 
 // ExecuteFlowExec plans, then launches a built argv through
@@ -434,6 +487,37 @@ func ExecuteFlowExec(req FlowExecRequest) FlowExecOutcome {
 	}
 	out.Status = st
 	out.Output = raw
+	// Hunt-next7 output-file channel: whatweb --log-json=,
+	// ferox -o, nmap -oX <file>, getJS --output, sslscan
+	// --xml= apna asal output file me likhte hain, stdout
+	// khaali rehta hai. Bridge parser sirf outcome.Output
+	// padhta tha, isliye file me records hote hue bhi job
+	// degraded-empty/no-records fail hota tha (next6:
+	// whatweb 404B file, registry degraded). Declared
+	// output file (argv se, outDir/cwd resolve, 1MiB cap)
+	// Output me jodo taaki parse asal records dekhe.
+	// Secret-bearing tools ka output yahan bhi nahi khulta:
+	// unka journal suppression alag lane hai aur bridge
+	// parse unke liye records mint nahi karta.
+	if st.Ran && !core.SensitiveToolOutputMode(out.Tool, argv) {
+		for _, p := range core.ArgvOutputFiles(argv) {
+			rp, n := core.ResolveArgvOutputFile(p, req.OutDir)
+			if rp == "" || n == 0 {
+				continue
+			}
+			data, err := os.ReadFile(rp)
+			if err != nil || len(data) == 0 {
+				continue
+			}
+			if len(data) > 1<<20 {
+				data = data[:1<<20]
+			}
+			if len(out.Output) > 0 && !strings.HasSuffix(string(out.Output), "\n") {
+				out.Output = append(out.Output, '\n')
+			}
+			out.Output = append(out.Output, data...)
+		}
+	}
 	switch {
 	case !st.Found:
 		out.State = "tool-missing"

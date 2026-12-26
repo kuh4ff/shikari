@@ -101,6 +101,13 @@ type FlowArgvInput struct {
 	// lease by name, never runs unleased.
 	HostsCSV string
 	URLsCSV  string
+	// OASTServer is the operator's own interactsh/OAST
+	// server host. Hunt-next7: interactsh.watch built
+	// `-s <target host>` from in.Host, so the client tried
+	// to register with the TARGET as its OAST server and
+	// failed every run. The target is never the OAST
+	// server; absent OAST config is a named missing-input.
+	OASTServer string
 
 	// ScopeHosts are the in-scope roots. Required for network
 	// flows (fail-closed); ignored for offline flows.
@@ -689,7 +696,7 @@ func buildCoreArgv(tool string, f ToolFlow, in FlowArgvInput, b DerivedFlowBudge
 		// RC-3): exact/top-ports/udp/scripted/os each build a
 		// distinct argv. Scripted takes a service NAME and the
 		// script set comes from the registered allowlist only.
-		argv := []string{"nmap", "-Pn", "-sV", "-oX", out, "--max-rate", rate}
+		argv := []string{"nmap", "--unprivileged", "-Pn", "-sV", "--version-light", "-oX", out, "--max-rate", rate}
 		switch suffix {
 		case "f2-top-ports-fallback":
 			// naabu absent: no open set exists yet.
@@ -826,10 +833,10 @@ func buildCoreArgv(tool string, f ToolFlow, in FlowArgvInput, b DerivedFlowBudge
 		argv = append(argv, in.InputFile)
 		return argv, "", nil
 	case "interactsh.watch":
-		if err := need(f, "host (oast server)", in.Host); err != nil {
+		if err := need(f, "oast_server (own OAST/interactsh server; target host is never the OAST server)", in.OASTServer); err != nil {
 			return nil, "", err
 		}
-		argv := []string{"interactsh-client", "-s", in.Host, "-n", "1", "-json", "-pi", "5", "-duc", "-auth=false"}
+		argv := []string{"interactsh-client", "-s", in.OASTServer, "-n", "1", "-json", "-pi", "5", "-duc", "-auth=false"}
 		if in.OutputFile != "" {
 			argv = append(argv, "-o", in.OutputFile)
 		}
@@ -949,6 +956,7 @@ func placeholderVars(in FlowArgvInput) map[string]string {
 		"{keyword}": in.Keyword, "{apps_file}": in.AppsFile,
 		"{resolvers_file}": in.ResolversFile,
 		"{hosts_csv}":      in.HostsCSV, "{urls_csv}": in.URLsCSV,
+		"{oast_server}": in.OASTServer,
 	}
 }
 

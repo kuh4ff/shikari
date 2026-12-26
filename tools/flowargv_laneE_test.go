@@ -48,13 +48,17 @@ func TestFlowArgvPhaseFallbackLaneE(t *testing.T) {
 	// Next-lease (25 Dec): jwt_tool f1 built-unverified ->
 	// secret-input gap, f2 unverified -> verified (390/6 ->
 	// 391/4, nikto 4 named); built 396 -> 395 pipeline 330.
-	if cov.Total != 443 || cov.Built != 395 || cov.BuiltCore != 65 ||
-		cov.BuiltPipeline != 330 || cov.BuiltVerified != 391 ||
+	// Hunt-next7 merge (26 Dec): interactsh-client 3 flows
+	// bina operator OAST missing-input named (target OAST
+	// stamp band) — built 395->392, core 65->62, verified
+	// 391->388, missing-input 8->11.
+	if cov.Total != 443 || cov.Built != 392 || cov.BuiltCore != 62 ||
+		cov.BuiltPipeline != 330 || cov.BuiltVerified != 388 ||
 		cov.BuiltUnverified != 4 {
 		t.Fatalf("argv coverage drift: %+v gaps=%v", cov, cov.Gaps)
 	}
 	if cov.Gaps["manual"] != 38 || cov.Gaps["no-builder"] != 0 ||
-		cov.Gaps["missing-input"] != 8 || cov.Gaps["approve-required"] != 1 ||
+		cov.Gaps["missing-input"] != 11 || cov.Gaps["approve-required"] != 1 ||
 		cov.Gaps["secret-input"] != 1 {
 		t.Fatalf("argv gaps drift: %v (no-builder flows %v)",
 			cov.Gaps, cov.GapFlows["no-builder"])

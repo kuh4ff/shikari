@@ -19,7 +19,8 @@
   "{apps_file}": "webanalyze technologies.json definitions file, provisioned beside the binary at install (lane FLOW-ARGV)",
   "{resolvers_file}": "operator DNS resolvers file, one resolver IP per line (puredns/shuffledns -r; never the host list, allrun successor lane1)",
   "{hosts_csv}": "comma-separated in-scope host list, bounded <=20 (subzy --target list; lease next6 argv-visible bound)",
-  "{urls_csv}": "comma-separated in-scope URL list, bounded <=20 (jsubfinder -u stringSlice; lease next6 argv-visible bound)"
+  "{urls_csv}": "comma-separated in-scope URL list, bounded <=20 (jsubfinder -u stringSlice; lease next6 argv-visible bound)",
+  "{oast_server}": "own OAST/interactsh server host (scope oast_url / SHIKARI_OAST_URL); never the target host (hunt-next7)"
  },
  "stdin_kinds": {
   "": "no stdin",
@@ -562,8 +563,6 @@
      "argv": [
       "-d",
       "{target}",
-      "-list",
-      "{input_file}",
       "-r",
       "{resolvers_file}",
       "-mode",
@@ -572,16 +571,16 @@
       "-json",
       "-duc",
       "-t",
-      "20",
+      "1",
       "-retries",
       "1",
       "-wt",
-      "10",
+      "1",
       "-sw"
      ],
-     "stdin": "",
+     "stdin": "hosts",
      "flags_verified": true,
-     "verification": "lease next-tranche 25 Dec 2026 upstream shape proof: f1 resolve-mode title now builds -mode resolve -list input (upstream README resolve example), not bruteforce; lease named, concurrency is not rate"
+     "verification": "lease next7 26 Dec 2026 --help capture + lab: stdin resolve (upstream README stdin example + v1.2.1 source runner streaming jab -list absent), -t 1 massdns concurrent lookups, -wt 1 wildcard threads, -retries 1; derivation nominal bound (host + wildcard levels) <=20, sandbox UDP EPERM se query count lab-measured nahi, source bound hai"
     },
     {
      "phase": "discover",
@@ -963,19 +962,17 @@
      "phase": "hunt",
      "variant": "default",
      "argv": [
-      "-w",
-      "{input_file}",
       "-ssl",
       "-t",
-      "2",
+      "1",
       "-timeout",
       "10",
       "-o",
       "{output_file}"
      ],
-     "stdin": "",
+     "stdin": "hosts",
      "flags_verified": true,
-     "verification": "batch11 live --help/lab 16 Dec 2026 (sslyze: Kali docs, not installed); see batch11-report.md"
+     "verification": "lease next7 26 Dec 2026 --help capture + lab: native stdin host list (local bin lab: stdin 1 host -a = 1 HTTP hit, 2 host = 2 hit; argv me -a nahi, CNAME fingerprint par hi HTTP), -t 1; derivation stdin <=5 host nominal 4/host bound"
     },
     {
      "phase": "hunt",
@@ -1106,16 +1103,16 @@
      "variant": "default",
      "argv": [
       "-l",
-      "{input_file}",
+      "/dev/stdin",
       "-https",
       "-t",
-      "2",
+      "1",
       "-timeout",
       "10"
      ],
-     "stdin": "",
+     "stdin": "hosts",
      "flags_verified": true,
-     "verification": "batch11 live --help/lab 16 Dec 2026 (sslyze: Kali docs, not installed); see batch11-report.md"
+     "verification": "lease next7 26 Dec 2026 --help capture + lab: -l /dev/stdin bounded stdin host list (local bin lab: stdin localhost -a = 1 HTTP hit; argv me -a nahi), -t 1; executor /dev/stdin token ko stdin payload temp file se badalta hai (Windows par bhi), derivation stdin <=6 host, zyada se zyada 3 request/host"
     }
    ],
    "parse": {
@@ -3530,7 +3527,7 @@
      "variant": "default",
      "argv": [
       "-s",
-      "{host}",
+      "{oast_server}",
       "-n",
       "1",
       "-json",
@@ -4308,8 +4305,10 @@
      "phase": "discover",
      "variant": "default",
      "argv": [
+      "--unprivileged",
       "-Pn",
       "-sV",
+      "--version-light",
       "-oX",
       "-",
       "--top-ports",
