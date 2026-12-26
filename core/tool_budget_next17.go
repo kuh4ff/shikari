@@ -138,6 +138,14 @@ func argvAbbrevOfKnown(argv []string, known ...string) bool {
 // abbreviation of any rate / pacing / parallelism long
 // flag name. Exact naam derivation pehle se padhti hai.
 func ratePacingAbbrevTrap(argv []string) bool {
+	if ratePacingVariantTrap(argv) {
+		// NEXT18: Perl single-dash abbreviation
+		// (-del), case (--DELAY/--Del), underscore
+		// (--rate_limit) aur baaki parser-variant
+		// roop bhi wahi fake lease dete the
+		// (tool_budget_next18.go evidence).
+		return true
+	}
 	if argvAbbrevOfKnown(argv,
 		"--rate", "--rate-limit",
 		"--delay", "--throttle", "--sleep", "--wait",

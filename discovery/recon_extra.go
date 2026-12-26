@@ -127,7 +127,7 @@ func MergeDigCNAMEs(s *core.Scope, inv *Inventory, targets []string) int {
 		if t == "" || !SubdomainInScope(s, t) {
 			continue
 		}
-		if addURL(inv, s, "GET", "https://"+t+"/", "dig") {
+		if addURL(inv, s, "GET", s.OriginForHost(t)+"/", "dig") {
 			added++
 		}
 	}
@@ -166,7 +166,7 @@ func MergeOSINTSubdomains(s *core.Scope, inv *Inventory, hosts []string, source 
 		if h == "" || net.ParseIP(h) != nil || !SubdomainInScope(s, h) {
 			continue
 		}
-		if addURL(inv, s, "GET", "https://"+h+"/", source) {
+		if addURL(inv, s, "GET", s.OriginForHost(h)+"/", source) {
 			added++
 		}
 	}

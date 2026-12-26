@@ -24,15 +24,18 @@ func AuthCoverageBannerLine(dir string) string {
 		if ev.Type != events.TypeAuthCoverage {
 			continue
 		}
-		if ev.Verdict == "coverage-hole" {
+		switch ev.Verdict {
+		case "coverage-hole":
 			sessions = 0
-		} else {
-			sessions = 1
+		case "degraded-single-session":
+			sessions = 1 // NEXT21: swap hole banners in TUI too
+		default:
+			sessions = 2
 		}
 	}
-	if sessions != 0 {
+	if sessions != 0 && sessions != 1 {
 		return ""
 	}
 	patterns, raw := events.FoldAuthSurface(evs)
-	return events.AuthCoverageBanner(0, raw, len(patterns))
+	return events.AuthCoverageBanner(sessions, raw, len(patterns))
 }

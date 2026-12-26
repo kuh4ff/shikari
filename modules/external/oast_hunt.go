@@ -224,6 +224,14 @@ func RunBXSS(c *core.Client, inv discovery.Inventory, scope *core.Scope, approve
 				continue
 			}
 			stats.Callbacks++
+			// NEXT20: resolve the correlation record like the
+			// webhook arm does -- the interactsh arm left it
+			// pending, so the next run's late-poll re-reported
+			// the same callback as a fresh late hit.
+			_ = oast.MarkHit(scope.OASTHome, oast.Record{Token: p.token, Class: "blind-xss-fetch",
+				Hunter: "tools_bxss", Method: "GET", Endpoint: p.url, Param: p.param},
+				&oast.Interaction{Protocol: hits[0].Protocol, QType: hits[0].QType, FullID: hits[0].FullID,
+					RemoteAddress: hits[0].RemoteAddress, Timestamp: hits[0].Timestamp, RawRequest: hits[0].RawRequest}, false)
 			n++
 			cands = append(cands, core.Candidate{
 				ID:         fmt.Sprintf("EV-BXSS-%03d", n),

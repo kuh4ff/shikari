@@ -116,7 +116,7 @@ func defaultBindings() []Binding {
 		{Command: CmdAppQuit, Keys: []string{"q"}, Description: "detach — the scan keeps running"},
 		{Command: CmdAppStop, Keys: []string{"ctrl+c"}, Description: "stop the hunt"},
 		{Command: CmdHelpShow, Keys: []string{"?"}, Description: "show the help dialog"},
-		{Command: CmdPaletteShow, Keys: []string{"ctrl+p"}, Description: "command palette"},
+		{Command: CmdPaletteShow, Keys: []string{"ctrl+p", "ctrl+k"}, Description: "command palette"},
 		{Command: CmdCommandMode, Keys: []string{":"}, Description: "command mode"},
 		{Command: CmdDialogClose, Keys: []string{"esc", "ctrl+c"}, Description: "close the top dialog"},
 		{Command: CmdDialogConfirm, Keys: []string{"enter"}, Description: "activate the focused button"},

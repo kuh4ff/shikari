@@ -147,7 +147,7 @@ func TestFixwaveStartMenuCountLabels(t *testing.T) {
 	}{
 		{StartInput{SetupSummary: "setup 2/8 PASS", KeysSummary: "keys 3/15 ok"}, "[DEGRADED] guided setup"},
 		{StartInput{SetupSummary: "setup 8/8 PASS", KeysSummary: "keys 15/15 ok"}, "[OK] guided setup"},
-		{StartInput{SetupSummary: "setup 0/8 PASS", KeysSummary: "keys 0/15 ok"}, "[BLOCKED] guided setup"},
+		{StartInput{SetupSummary: "setup 0/8 PASS", KeysSummary: "keys 0/15 ok"}, "[DEGRADED] guided setup"}, // NEXT20: optional rows never BLOCKED
 		{StartInput{SetupPass: 5, SetupTotal: 5, SetupSummary: "setup recorded", KeysOK: 15, KeysTotal: 15, KeysSummary: "keys recorded"}, "[OK] guided setup"},
 		{StartInput{SetupSummary: "setup state complete (recorded x)"}, "[DEGRADED] guided setup"},
 	}

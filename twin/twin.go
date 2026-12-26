@@ -173,6 +173,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/oauth/authorize", s.handleOAuthAuthorize)
 	mux.HandleFunc("/graphql", s.handleGraphQL)
 	mux.HandleFunc("/cart", s.handleCart)
+	mux.HandleFunc(LabLoginPath, s.handleLabLogin) // NEXT20 lab browser-login (not /api/login)
 	return mux
 }
 

@@ -894,7 +894,9 @@ func RunNextr4y(s *core.Scope, bus *core.Bus, outDir string, inv *Inventory, bas
 	// (capped, truncation named), not the apex alone -- a
 	// Next.js app on a subdomain is hunt surface too. Bases
 	// are scope-rechecked before the binary sees them.
-	scanBases := []string{"https://" + strings.TrimSuffix(s.Target, "/")}
+	// NEXT22: apex base is the seed origin when named, not a
+	// fabricated https://target bina-port base.
+	scanBases := []string{s.OriginForHost(strings.TrimSuffix(s.Target, "/"))}
 	seenBase := map[string]bool{scanBases[0]: true}
 	for _, b := range bases {
 		if u, err := url.Parse(b); err == nil && s.HostAllowed(u.Hostname()) && !seenBase[b] {

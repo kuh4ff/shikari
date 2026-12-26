@@ -1,6 +1,6 @@
 ● LIVE SHIKARI — target: www.hostinger.com — elapsed 00:00 — session 20261128-032800-www.hostinger.com — [V3]           
 live                                                                                                             [*live]
-⠋ endpoints NOW ▸ no · katana | latest URL probed: https://www…tinger.com/ | AI ? · OAST OFF · keys 0/14 ok · 14 missing
+⠴ endpoints NOW ▸ hunter: none yet · katana | latest URL probed: https://www.…stinger.com/ | AI ? · OAST OFF · keys 0/14
 ✓>✓>✓>?>?>?>? phase 3/7 · ep 5 · cand 0 · conf 0 · rej 0 · reqs 2 · payloads 0 · live 03:28:51 · scope ?                
 ┌─ ▸ NAV · PHASES/TOOLS ─────┐┌─ MAIN · FINDINGS ────────────────────────────────────────┐┌─ INSPECTOR · SESSION ──────┐
 │✓ discover — 5 endpoint(s)  █│   • ● Crawl live — mapping endpoints                     ││endpoints: 5 (+6 static)    │
@@ -37,4 +37,4 @@ live                                                                            
 │  03:28:50 phase endpoints/inventory done — 11 endpoint(s)                                                            │
 │  03:28:51 tool_start katana katana -u http://www.hostinger.com -jsonl -silent -d 3                                   │
 └──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
-[enter] open tool · [space] Pause · [Export] · [?] Help · [q] Detach · [Stop hunt] · [tab] next panel · [v] verbose V3  
+[enter] open tool · [space] Pause · [?] Help · [q] Detach · [Export] · [Stop hunt] · [tab] next panel · [v] verbose V3  

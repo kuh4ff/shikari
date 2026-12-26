@@ -469,7 +469,7 @@ func RunFrontendViews(dir string) error {
 		fmt.Print(FrontendFramesText(dir, w, h))
 		return nil
 	}
-	_, err := tea.NewProgram(WrapObserver(NewFrontendModel(dir))).Run()
+	_, err := tea.NewProgram(WrapObserver(NewFrontendModel(dir)), ProgramOptions()...).Run()
 	return err
 }
 

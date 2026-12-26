@@ -88,6 +88,11 @@ func RenderFooterActions(actions []FooterAction, width, y int, hover, pressed st
 // starting at absolute column x0 (inside a bordered footer).
 func RenderFooterActionsAt(actions []FooterAction, width, y, x0 int, hover, pressed string, reg *HitRegistry) string {
 	p := activePalette()
+	// NEXT21 80-col journey: right-shed dropped [?] help and
+	// [q] quit/back off the footer - the two keys a stuck
+	// user needs most. Essential keys are reserved; middle
+	// actions shed first.
+	actions = shedFooterActions(actions, width)
 	var parts []string
 	x := x0
 	for _, a := range actions {
@@ -123,6 +128,42 @@ func RenderFooterActionsAt(actions []FooterAction, width, y, x0 int, hover, pres
 		x += w + 3 // " · " separator
 	}
 	return strings.Join(parts, p.style(p.Muted, false).Render(" · "))
+}
+
+// shedFooterActions drops non-essential middle actions until
+// the bar fits width, always keeping the first action plus
+// q / ? / esc. Order of the survivors is unchanged.
+func shedFooterActions(actions []FooterAction, width int) []FooterAction {
+	total := 0
+	for i, a := range actions {
+		if i > 0 {
+			total += 3
+		}
+		total += lipgloss.Width("[" + a.Key + "] " + a.Label)
+	}
+	if total <= width {
+		return actions
+	}
+	essential := func(a FooterAction) bool {
+		return a.Key == "q" || a.Key == "?" || a.Key == "esc"
+	}
+	out := append([]FooterAction{}, actions...)
+	for total > width {
+		// Drop the last non-essential, non-first action.
+		idx := -1
+		for i := len(out) - 1; i > 0; i-- {
+			if !essential(out[i]) {
+				idx = i
+				break
+			}
+		}
+		if idx < 0 {
+			break
+		}
+		total -= lipgloss.Width("["+out[idx].Key+"] "+out[idx].Label) + 3
+		out = append(out[:idx], out[idx+1:]...)
+	}
+	return out
 }
 
 // RenderButtonChip renders one clickable button chip and

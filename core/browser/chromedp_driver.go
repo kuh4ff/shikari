@@ -167,6 +167,7 @@ func (d *ChromedpDriver) Start(ctx context.Context) error {
 		chromedp.UserDataDir(profileDir),
 		chromedp.Flag("disable-gpu", true),
 		chromedp.Flag("no-first-run", true),
+		chromedp.Flag("disable-dev-shm-usage", true),
 		chromedp.CombinedOutput(d.stderrBuf),
 	)
 	// Gap-fix F4: resolve + log the Chrome version once (a bare
@@ -207,7 +208,7 @@ func (d *ChromedpDriver) Start(ctx context.Context) error {
 	// arrive before the first Run would otherwise be lost.
 	if err := chromedp.Listen(d.ctx, d.onEvent); err != nil {
 		d.Close()
-		return fmt.Errorf("browser: listen: %w", err)
+		return fmt.Errorf("browser: chrome launch/CDP failed: %w - next step: %s", err, ClassifyChromeLaunchError(err.Error()))
 	}
 	// Enable the domains R6 uses + install the sink script.
 	// chromedp already enables Runtime/Network/Page at target

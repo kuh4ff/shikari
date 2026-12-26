@@ -7,7 +7,6 @@ package main
 // shell re-enters. Non-TTY keeps the plain summary contract.
 
 import (
-	"fmt"
 	"os"
 	"path/filepath"
 
@@ -31,8 +30,16 @@ func cmdAppShell(base string) error {
 		_, err := tui.RunAppShell(tui.BuildLane2Data(base))
 		return err
 	}
+	// pending is shown as the shell note on re-entry: guidance
+	// printed here between alt-screen exits was hidden by the
+	// re-entry, so luna.edit / lane-A guidance / book clicks
+	// looked dead (NEXT19 live).
+	pending := ""
 	for {
-		action, err := tui.RunAppShell(tui.BuildLane2Data(base))
+		data := tui.BuildLane2Data(base)
+		data.InitialNote = pending
+		pending = ""
+		action, err := tui.RunAppShell(data)
 		if err != nil {
 			return err
 		}
@@ -41,26 +48,26 @@ func cmdAppShell(base string) error {
 			return nil
 		case "new":
 			if err := cmdTUINewSession(base); err != nil {
-				fmt.Println("new session:", err)
+				pending = "new session: " + err.Error()
 			}
 		case "resume":
 			// Session picker -> dashboard (existing flow).
 			if err := cmdTUISessionLegacy(base); err != nil {
-				fmt.Println("resume:", err)
+				pending = "resume: " + err.Error()
 			}
 		case "setup", "setup.fix":
 			home := tuiBaseDir(base)
 			if err := runSetupWizard(home, setupOpts{skip: map[string]bool{}, only: map[string]bool{}, keyFromEnv: map[string]string{}}, os.Stdin, os.Stdout); err != nil {
-				fmt.Println("setup:", err)
+				pending = "setup: " + err.Error()
 			}
 		case "keys.add", "keys.import", "keys.rotate", "keys.test":
 			if err := tui.RunKeysScreen(base); err != nil {
-				fmt.Println("keys:", err)
+				pending = "keys: " + err.Error()
 			}
 		case "sessions.capture":
-			fmt.Println("capture test-a/test-b after choosing a target: start a new hunt, capture is offered there (never in setup)")
+			pending = "capture test-a/test-b after choosing a target: capture is offered in the target flow (never in setup)"
 			if err := cmdTUINewSession(base); err != nil {
-				fmt.Println("capture:", err)
+				pending = "capture: " + err.Error()
 			}
 		case "book.open", "book.folder":
 			// Report access means OPEN it (browser / file
@@ -69,19 +76,19 @@ func cmdAppShell(base string) error {
 			data := tui.BuildLane2Data(base)
 			switch {
 			case !data.Book.Present || data.Book.Path == "":
-				fmt.Println("session book: DEGRADED none yet - run a hunt, the book is built into its report bundle")
+				pending = "session book: DEGRADED none yet - run a hunt, the book is built into its report bundle"
 			case action == "book.folder":
 				dir := filepath.Dir(data.Book.Path)
 				if err := tui.OpenReportFolder(dir); err != nil {
-					fmt.Println("book folder:", err, "- path:", dir)
+					pending = "book folder: " + err.Error() + " - path: " + dir
 				} else {
-					fmt.Println("session book folder opened:", dir)
+					pending = "session book folder opened: " + dir
 				}
 			default:
 				if err := tui.OpenReportFile(data.Book.Path); err != nil {
-					fmt.Println("book:", err)
+					pending = "book: " + err.Error()
 				} else {
-					fmt.Println("session book opened:", data.Book.Path)
+					pending = "session book opened: " + data.Book.Path
 				}
 			}
 		case "lanea.refresh":
@@ -91,11 +98,11 @@ func cmdAppShell(base string) error {
 			"log.open", "budget", "graphs.live", "hunter.detail",
 			"oast.inbox", "replay", "exchange.inspect", "triage",
 			"timeline", "export":
-			fmt.Println(laneAGuidance(action))
+			pending = laneAGuidance(action)
 		case "luna.edit", "luna.test":
-			fmt.Println("Luna AI is advisory only; deterministic engine is the core. Configure via AI setup in the live screen or `shikari ai` - key value is never shown.")
+			pending = "Luna AI is advisory only; deterministic engine is the core. Configure via AI setup in the live screen or `shikari ai` - key value is never shown."
 		default:
-			fmt.Println("shell action:", action, "- not dispatched, back to shell")
+			pending = "shell action: " + action + " - not dispatched, back to shell"
 		}
 	}
 }

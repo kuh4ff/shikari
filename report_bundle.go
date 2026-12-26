@@ -164,16 +164,23 @@ type bundleModel struct {
 	Multiflow multiflowSummary
 	Manual    manualSummary
 	AISummary aiSummary
+	OAST      oastSummary
+	AuthIDOR  authIDORSummary // NEXT21: auth/IDOR section hisaab
 	// Nextwave truth (24 Dec 2026): run-dir facts every
 	// renderer must carry -- target health, keys, subdomain
 	// routing, distinct endpoints. Registry is the one
 	// source scorecard/holes/renderers read.
-	RunDir        string
-	Health        targetHealth
-	Keys          keysSummary
-	Subdomains    subdomainSummary
-	EndpointsRaw  int
-	EndpointPaths []string
+	RunDir string
+	// NEXT19: candidate modules with no registry row
+	// (module -> distinct candidate IDs), named in the
+	// coverage line + counts instead of silently dropped
+	// from registry candidate attribution.
+	UnmappedCandidateModules map[string]int
+	Health                   targetHealth
+	Keys                     keysSummary
+	Subdomains               subdomainSummary
+	EndpointsRaw             int
+	EndpointPaths            []string
 }
 
 // approvals is the recorded approval state for registry
@@ -778,6 +785,7 @@ func loadBundleModel(opts bundleOptions) (*bundleModel, error) {
 	m.Coverage += fmt.Sprintf(" | journal: %d records, %d distinct (kind+name), %d distinct tools (canonical bare tool names from tool records, path/.exe variants folded) | registry: %d rows accounted (%s)",
 		jc["journal_records"], jc["journal_distinct"], jc["journal_distinct_tools"],
 		rc["registry_rows"], registryStatusHeadline(m.Registry))
+	m.Coverage += unmappedCandidateNote(m)
 	m.Coverage += " | " + m.Health.headline()
 	if warn := m.Subdomains.warnLine(); warn != "" {
 		m.Coverage += " | " + warn
@@ -944,14 +952,22 @@ func reconcileVerdictPartitions(m *bundleModel) {
 // partitions named separately, source stated.
 func bundleCounts(m *bundleModel) map[string]int {
 	hard, info := rejectedSplit(m.Rejected)
+	unmapped := 0
+	for _, n := range m.UnmappedCandidateModules {
+		unmapped += n
+	}
 	return map[string]int{
-		"candidates":             m.CandidatesTotal,
-		"confirmed":              len(m.Findings),
-		"rejected":               len(m.Rejected),
-		"rejected_hard":          hard,
-		"info_advisory_demoted":  info,
-		"needs_review":           len(m.NeedsReview),
-		"unconfirmed_candidates": len(m.Candidates),
+		// NEXT19: distinct candidates whose module maps to
+		// no registry row; registry row candidate sums +
+		// this = candidate universe (named, never dropped).
+		"registry_unmapped_candidates": unmapped,
+		"candidates":                   m.CandidatesTotal,
+		"confirmed":                    len(m.Findings),
+		"rejected":                     len(m.Rejected),
+		"rejected_hard":                hard,
+		"info_advisory_demoted":        info,
+		"needs_review":                 len(m.NeedsReview),
+		"unconfirmed_candidates":       len(m.Candidates),
 		// Unvalidated = the candidate partition itself
 		// (rows with no validate verdict yet); it is a
 		// subset label of candidates, never an extra

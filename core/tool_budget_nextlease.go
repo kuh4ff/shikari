@@ -43,6 +43,12 @@ func nextLeaseFewShotRate(tool string, argv []string) bool {
 	if argvLongNotAllowed(argv, "--detect", "--target") {
 		return false
 	}
+	// NEXT18: bundle/attached widening (-df
+	// fingerprint, -w/tmp/words wordlist) refusal
+	// se bach jata tha.
+	if argvAttachedShortHas(argv, "dfw") {
+		return false
+	}
 	detect := false
 	targets := 0
 	for _, a := range argv {
@@ -50,7 +56,9 @@ func nextLeaseFewShotRate(tool string, argv []string) bool {
 		case a == "-d" || a == "--detect":
 			detect = true
 		case a == "-t" || strings.HasPrefix(a, "-t=") ||
-			a == "--target" || strings.HasPrefix(a, "--target="):
+			a == "--target" || strings.HasPrefix(a, "--target=") ||
+			(len(a) > 2 && a[0] == '-' && a[1] == 't'):
+			// NEXT18: attached -t<url> bhi target hai.
 			targets++
 		}
 	}

@@ -212,8 +212,8 @@ func ResolveChromePath(explicit string) (string, error) {
 			return cand, nil
 		}
 	}
-	return "", fmt.Errorf("%w: looked for %s on PATH and in the platform install locations (%s); install Chrome or pass --chrome <path>",
-		ErrNoChrome, strings.Join(chromeBinaryNames, ", "), runtime.GOOS)
+	return "", fmt.Errorf("%w: looked for %s on PATH and in the platform install locations (%s) - without Chrome, auth capture (browser login), browse/JS recon and therefore IDOR cannot run; %s",
+		ErrNoChrome, strings.Join(chromeBinaryNames, ", "), runtime.GOOS, ChromeInstallGuidance(runtime.GOOS))
 }
 
 // chromeCandidatePaths returns the platform install locations for
@@ -244,7 +244,16 @@ func chromeCandidatePaths() []string {
 	case "darwin":
 		return []string{"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"}
 	default:
-		return nil
+		// Linux install locations PATH may miss (NEXT20): the
+		// official .deb lands in /opt/google/chrome, snap in
+		// /snap/bin. chromeRunnable still rejects stubs.
+		return []string{
+			"/opt/google/chrome/chrome",
+			"/usr/bin/google-chrome",
+			"/usr/bin/google-chrome-stable",
+			"/usr/bin/chromium",
+			"/snap/bin/chromium",
+		}
 	}
 }
 

@@ -23,6 +23,7 @@ type HelpDialog struct {
 	lastWidth int
 	geom      DialogLayoutGeometry
 	scroll    int // Batch 10: body scroll offset (pgup/pgdn)
+	note      string
 }
 
 // NewHelpDialog builds the help dialog. The Close button's hint
@@ -41,7 +42,12 @@ func NewHelpDialog(km *Keymap) *HelpDialog {
 }
 
 // Title is the help title the old overlay showed.
-func (d *HelpDialog) Title() string { return "help — ? to close" }
+func (d *HelpDialog) Title() string {
+	if d.note != "" {
+		return "help — " + d.note
+	}
+	return "help — ? to close"
+}
 
 // Size is the medium (60-column) dialog.
 func (d *HelpDialog) Size() DialogSize { return DialogMedium }
@@ -67,10 +73,14 @@ func (d *HelpDialog) Update(msg tea.Msg) (Dialog, tea.Cmd) {
 			// move the body window; the footer stays put.
 			if d.scroll > 0 {
 				d.scroll--
+				d.note = ""
+			} else {
+				d.note = "pgup: already at the top — pgdn scrolls, esc/? closes"
 			}
 			return d, nil
 		case "pgdn", "pgdown":
 			d.scroll++
+			d.note = ""
 			return d, nil
 		case "left", "right", "tab", "shift+tab", "enter", " ", "space":
 			footer, activated, cmd := d.footer.Update(m)
@@ -80,6 +90,8 @@ func (d *HelpDialog) Update(msg tea.Msg) (Dialog, tea.Cmd) {
 			}
 			return d, cmd
 		}
+		// Other keys were silent inside help (NEXT19 live).
+		d.note = "key " + m.String() + ": help is pgup/pgdn scroll, esc/?/enter closes"
 		return d, nil
 	}
 	// Spinner ticks (none of this dialog's buttons load, but

@@ -291,7 +291,16 @@ func interactionMatchesToken(it InteractshInteraction, token string) bool {
 	if token == "" {
 		return false
 	}
-	return strings.Contains(it.RawRequest, token)
+	// NEXT20: DNS 0x20 case randomisation rewrites the
+	// token label in raw-request; fold case (tokens are
+	// lowercase labels, DNS is case-insensitive). A DNS-only
+	// interaction still never confirms: resolving a name is
+	// not fetching the marker (rung dns-only is a lead, and
+	// this waiter feeds candidate confirmation).
+	if strings.EqualFold(it.Protocol, "dns") {
+		return false
+	}
+	return strings.Contains(strings.ToLower(it.RawRequest), strings.ToLower(token))
 }
 
 // Timeouts for the interactsh session, with justification

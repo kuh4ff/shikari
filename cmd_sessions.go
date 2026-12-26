@@ -192,7 +192,7 @@ func cmdAuthList(args []string) error {
 			fmt.Printf("    auth cookie: unidentified — run `shikari auth identify` to test every cookie\n")
 		}
 		if s.Expired() {
-			fmt.Printf("    state: expired by recorded expiry — %s\n", sessions.ExpiredMessage(s.Role))
+			fmt.Printf("    state: expired by recorded expiry — %s\n", sessions.RecaptureMessage(s.Role, s.Target))
 		}
 	}
 	return nil
@@ -236,7 +236,7 @@ func cmdAuthTest(args []string) error {
 	_, results, _ := liveCheckSessionsWithRoutes(c, base, raw, true, LiveProbeRoutes(inv, base))
 	expired := sessions.ExpiredRoles(results)
 	if len(expired) > 0 {
-		return fmt.Errorf("auth test: %d session(s) expired (%s) — re-add fresh cookies, see above", len(expired), strings.Join(expired, ", "))
+		return fmt.Errorf("auth test: %d session(s) expired (%s) — degraded: IDOR swap cannot run until re-captured (exact step per role above), then re-run `shikari auth test`", len(expired), strings.Join(expired, ", "))
 	}
 	fmt.Println("auth test: all stored sessions live or undecided (see states above)")
 	return nil
@@ -569,7 +569,7 @@ func liveCheckSessionsWithRoutes(c *core.Client, base string, structured []sessi
 		for _, r := range results {
 			fmt.Printf("  %s: %s — %s\n", r.Role, r.State, core.Redact(r.Note))
 			if r.State == sessions.Expired {
-				fmt.Printf("    %s\n", sessions.ExpiredMessage(r.Role))
+				fmt.Printf("    %s\n", sessions.RecaptureMessage(r.Role, r.Target))
 			}
 		}
 	}

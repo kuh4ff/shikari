@@ -227,7 +227,7 @@ func RunFFUFDiscover(s *core.Scope, inv *discovery.Inventory, bases []string, pa
 		}
 		argv := []string{path, "-u", strings.TrimSuffix(base, "/") + "/FUZZ", "-w", "-",
 			"-mc", "200,301,302,403", "-s", "-rate", fmt.Sprint(discovery.SubprocessRate(s)),
-			"-t", "2", "-ac", "-timeout", "5"} // batch09: vendor -t 40; -ac auto-calibration (soft-404 lab: 6 FP -> 0)
+			"-t", "2", "-ac", "-timeout", "5", "-noninteractive", "-maxtime", "110"} // batch09: vendor -t 40; -ac auto-calibration (soft-404 lab: 6 FP -> 0); NEXT21: no stdin-console wait, self-bound inside the 120s runner cap
 		out, _, timedOut, runErr := runRecon(strings.Join(ffufCommonPaths, "\n")+"\n", 120*time.Second, -1, argv...)
 		if timedOut || runErr != nil {
 			// Root-cause lane B: a failed/timed-out base was

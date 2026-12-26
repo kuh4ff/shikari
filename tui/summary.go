@@ -257,7 +257,8 @@ func LoadSummary(dir string) Summary {
 		ToolsMissing   int    `json:"tools_missing"`
 		Skipped        string `json:"skipped,omitempty"`
 	}
-	if read("coverage.json", &cov) {
+	coverageRead := read("coverage.json", &cov)
+	if coverageRead {
 		s.Params = cov.ParamsFound
 		s.Forms = cov.FormsFound
 		s.RolesMeasured = cov.RolesMeasured
@@ -266,6 +267,44 @@ func LoadSummary(dir string) Summary {
 		s.CoverageNote = cov.Skipped
 		if s.Endpoints == 0 {
 			s.Endpoints = cov.EndpointsFound
+		}
+	}
+	if !coverageRead {
+		// NEXT20-TUI: an error-finished hunt writes no
+		// coverage.json, so results read "tools run 0,
+		// missing 0" while tools clearly ran and others were
+		// missing. Fall back to the run journal: distinct
+		// tools that actually ran (done/failed) and the
+		// named missing-tools list. Never invent counts.
+		ran := map[string]bool{}
+		if f, err := os.Open(filepath.Join(dir, "toolruns.jsonl")); err == nil {
+			sc := bufio.NewScanner(f)
+			sc.Buffer(make([]byte, 1024*1024), 1024*1024)
+			for sc.Scan() {
+				var row struct {
+					Tool   string `json:"tool"`
+					Status string `json:"status"`
+				}
+				if json.Unmarshal(sc.Bytes(), &row) == nil && row.Tool != "" &&
+					(row.Status == "done" || row.Status == "failed") {
+					ran[row.Tool] = true
+				}
+			}
+			f.Close()
+		}
+		s.ToolsRun = len(ran)
+		var missing []struct {
+			Tool string `json:"tool"`
+		}
+		if data, err := os.ReadFile(filepath.Join(dir, "discovery", "missing-tools.json")); err == nil &&
+			json.Unmarshal(data, &missing) == nil {
+			seen := map[string]bool{}
+			for _, m := range missing {
+				if m.Tool != "" {
+					seen[m.Tool] = true
+				}
+			}
+			s.ToolsMissing = len(seen)
 		}
 	}
 	var graph struct {

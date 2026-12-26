@@ -31,6 +31,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // DownloadProgressOut receives download progress lines.
@@ -105,11 +106,41 @@ func (w *progressWriter) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-// downloadResumable fetches url into the .part file (resuming
+// downloadResumable is downloadResumableOnce plus bounded
+// transient retry (NEXT20): a network reset / 5xx / timeout
+// mid-asset used to fail the whole tool install even though the
+// .part resume makes a retry seconds later cheap and safe.
+// Disk-full and deterministic failures (HTTP 4xx other than
+// 429) return immediately, named. Context cancellation stops
+// the loop between attempts.
+func downloadResumable(ctx context.Context, url, assetName string) (string, error) {
+	var err error
+	for attempt := 1; attempt <= downloadMaxAttempts; attempt++ {
+		var tmp string
+		tmp, err = downloadResumableOnce(ctx, url, assetName)
+		if err == nil {
+			return tmp, nil
+		}
+		if attempt == downloadMaxAttempts || !IsTransientInstallError(err) || ctx.Err() != nil {
+			return "", err
+		}
+		wait := installRetryBackoff[attempt-1]
+		downloadProgressf("download %s: attempt %d failed transiently, retrying in %s (resumes from .part)",
+			assetName, attempt, wait)
+		select {
+		case <-ctx.Done():
+			return "", err
+		case <-time.After(wait):
+		}
+	}
+	return "", err
+}
+
+// downloadResumableOnce fetches url into the .part file (resuming
 // when possible) and returns a temp file holding the complete
 // bytes, suffix preserved for extract dispatch. On failure the
 // .part stays for the next attempt and the error says so.
-func downloadResumable(ctx context.Context, url, assetName string) (string, error) {
+func downloadResumableOnce(ctx context.Context, url, assetName string) (string, error) {
 	part := partPathFor(url, assetName)
 	if err := os.MkdirAll(filepath.Dir(part), 0o755); err != nil {
 		return "", err

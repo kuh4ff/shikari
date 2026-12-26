@@ -100,7 +100,7 @@ var setupStepDefs = []setupStepDef{
 	{"oast", "OAST collaborator (blind SSRF/XSS callbacks)", "blind findings stay needs-review; SSRF ceiling stays Medium"},
 	{"keys", "API keys (free identities first)", "key-gated hunters skip with a reason; everything else runs"},
 	{"ai", "Luna AI provider (optional)", "deterministic rule engine runs; core is 100% without AI"},
-	{"wsl", "WSL for linux-only tools", "linux-only catalog tools cannot run on this Windows machine"},
+	{"wsl", "WSL for linux-only tools", "on Windows, linux-only catalog tools need WSL; on Linux this step is not needed"},
 	{"tools", "Recon tool pack", "missing tools skip honestly per hunter; installed ones still run"},
 	{"noskip", "No-skip: missing tools, default configs, one-time consents", "missing tools keep skipping per hunt and approve gates re-ask every run"},
 	{"report", "Final report", "no summary screen; state is still saved"},
@@ -501,7 +501,7 @@ func runSetupWizard(home string, opts setupOpts, stdin io.Reader, stdout io.Writ
 	if opts.probe || interactive {
 		opts.probe = true // interactive wizard always live-tests
 	}
-	sio := &setupIO{in: bufio.NewReader(stdin), out: stdout, interactive: interactive}
+	sio := &setupIO{in: bufio.NewReaderSize(stdin, 1), out: stdout, interactive: interactive} // NEXT18: no typed-ahead over-read
 	if err := os.MkdirAll(filepath.Join(home, "config"), 0o755); err != nil {
 		return fmt.Errorf("setup: create config: %w", err)
 	}
@@ -609,6 +609,10 @@ func runSetupWizard(home string, opts setupOpts, stdin io.Reader, stdout io.Writ
 // --- step 1: target / scope / authorization ---
 
 func writeScopeFile(path, target string, inScope []string) error {
+	return writeScopeFileSeed(path, target, "", inScope)
+}
+
+func writeScopeFileSeed(path, target, seedOrigin string, inScope []string) error {
 	hosts := []string{target}
 	seen := map[string]bool{target: true}
 	for _, h := range inScope {
@@ -621,6 +625,12 @@ func writeScopeFile(path, target string, inScope []string) error {
 	b.WriteString("# SHIKARI scope.yaml - OWN WEBSITES ONLY.\n")
 	b.WriteString("# Accounts are NAMES ONLY. Never put a password, token or secret here.\n")
 	b.WriteString("target: " + target + "\n")
+	if seedOrigin != "" {
+		// NEXT21: typed scheme+port preserved; scope matching
+		// stays bare-host (core.Scope.Validate re-checks the
+		// origin host is in scope on every load).
+		b.WriteString("seed_origin: " + seedOrigin + "\n")
+	}
 	b.WriteString("in_scope:\n")
 	for _, h := range hosts {
 		b.WriteString("  - " + h + "\n")
@@ -667,7 +677,7 @@ func setupStepTarget(home string, opts setupOpts, sio *setupIO, st *setupState) 
 		return setupSignal{"target", "WARN", "no scope yet - nothing is in scope, every scan request will be refused",
 			"run `shikari setup --target <your-host> --authorize` (only hosts you own or are authorized to test)"}
 	}
-	norm, err := core.NormalizeTargetInput(target)
+	seedOrigin, norm, err := core.ParseSeedOrigin(target)
 	if err != nil {
 		return setupSignal{"target", "FAIL", "target rejected: " + err.Error(),
 			"use a bare host like example.com: `shikari setup --target example.com --authorize`"}
@@ -699,7 +709,7 @@ func setupStepTarget(home string, opts setupOpts, sio *setupIO, st *setupState) 
 			}
 		}
 	}
-	if err := writeScopeFile(scopePath, norm, inScope); err != nil {
+	if err := writeScopeFileSeed(scopePath, norm, seedOrigin, inScope); err != nil {
 		return setupSignal{"target", "FAIL", "write scope: " + core.Redact(err.Error()),
 			"check home is writable, then re-run `shikari setup`"}
 	}
@@ -743,27 +753,11 @@ func chromeVersion(path string) string {
 
 // chromeBrowseTest loads a local data: page headless with a
 // throwaway profile and checks the marker rendered. No network,
-// no user profile, profile deleted afterwards.
+// no user profile, profile deleted afterwards. NEXT20: CDP
+// probe (browser.ProbeChrome) - --dump-dom hang hota tha
+// healthy Chrome par bhi, probe jhootha FAIL deta tha.
 func chromeBrowseTest(home, chromePath string) error {
-	profile, err := os.MkdirTemp(home, ".setup-chrome-")
-	if err != nil {
-		return err
-	}
-	defer os.RemoveAll(profile)
-	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, chromePath,
-		"--headless=new", "--disable-gpu", "--no-first-run",
-		"--user-data-dir="+profile,
-		"--dump-dom", "data:text/html,<title>shikari-setup-ok</title><body>shikari-setup-ok</body>")
-	out, err := cmd.CombinedOutput()
-	if err != nil {
-		return fmt.Errorf("headless browse failed: %v (output tail: %s)", err, tailLine(string(out), 200))
-	}
-	if !strings.Contains(string(out), "shikari-setup-ok") {
-		return fmt.Errorf("headless browse rendered no marker (output tail: %s)", tailLine(string(out), 200))
-	}
-	return nil
+	return browser.ProbeChrome(home, chromePath)
 }
 
 func tailLine(s string, max int) string {
@@ -777,8 +771,22 @@ func tailLine(s string, max int) string {
 func chromeSignal(home, explicit string, probe bool) setupSignal {
 	path, err := browser.ResolveChromePath(explicit)
 	if err != nil {
-		return setupSignal{"chrome", "WARN", "no Chrome binary found - browse/JS recon (R6) cannot run",
-			"install Chrome, or pass `shikari setup --chrome <path-to-chrome>` (CHROME_PATH also works)"}
+		// NEXT22: a wrong explicit --chrome / CHROME_PATH used
+		// to read as "no Chrome binary found" + install
+		// guidance, so a typo'd path sent the user reinstalling
+		// Chrome that was already there. Name the bad path and
+		// the exact correction (fix it, or drop it to
+		// auto-detect) before any install step.
+		if bad, source := explicit, "--chrome"; bad != "" || os.Getenv("CHROME_PATH") != "" {
+			if bad == "" {
+				bad, source = os.Getenv("CHROME_PATH"), "CHROME_PATH"
+			}
+			return setupSignal{"chrome", "WARN",
+				fmt.Sprintf("Chrome path from %s is unusable: %s - auth capture (browser login), browse/JS recon (R6) and therefore IDOR cannot run until this is fixed", source, core.Redact(strings.TrimPrefix(err.Error(), browser.ErrNoChrome.Error()+": "))),
+				fmt.Sprintf("point %s at the real Chrome binary and re-run `shikari setup --only chrome --probe`, or unset %s / drop --chrome so SHIKARI auto-detects an installed Chrome; no Chrome installed at all? %s", source, source, browser.ChromeInstallGuidance(runtime.GOOS))}
+		}
+		return setupSignal{"chrome", "WARN", "no Chrome binary found - auth capture (browser login), browse/JS recon (R6) and therefore IDOR cannot run",
+			browser.ChromeInstallGuidance(runtime.GOOS)}
 	}
 	version := chromeVersion(path)
 	detail := "Chrome at " + path
@@ -793,7 +801,10 @@ func chromeSignal(home, explicit string, probe bool) setupSignal {
 	}
 	if err := setupChromeBrowse(home, path); err != nil {
 		return setupSignal{"chrome", "FAIL", detail + "; " + err.Error(),
-			"check Chrome launches headless (try the command in `shikari browse --help`), or pass --chrome <working-chrome>"}
+			browser.ClassifyChromeLaunchError(err.Error())}
+	}
+	if w := browser.ChromeVersionWarning(version); w != "" {
+		return setupSignal{"chrome", "WARN", detail + "; headless local browse test rendered the marker; " + w, w}
 	}
 	return setupSignal{"chrome", "PASS", detail + "; headless local browse test rendered the marker", ""}
 }
@@ -1027,7 +1038,7 @@ func wslSignal(probe bool) setupSignal {
 				"restart WSL (`wsl --shutdown`, your call), then re-run `shikari setup --only wsl` (resume continues)"}
 		}
 		return setupSignal{"wsl", "WARN",
-			"no WSL distro found - linux-only catalog tools cannot run on this Windows machine",
+			"no WSL distro found - linux-only catalog tools cannot run until WSL is installed",
 			"run `shikari setup --only wsl` interactively: the wizard installs kali-linux itself after your approval (admin/UAC prompt is your click, reboot if Windows asks), then auto-installs the linux tool pack inside it - no manual apt commands. Never install the kali-linux-default metapackage (~13GB)"}
 	}
 	detail := "WSL distro available: " + distro

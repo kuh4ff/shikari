@@ -40,6 +40,13 @@ var rateFlagNames = map[string]bool{
 	"-rl": true, "-rate": true, "--rate": true,
 	"--rate-limit": true, "-rate-limit": true,
 	"--max-rate": true, "-max-rate": true,
+	// NEXT18: --ratelimit exact spelling orchestrate
+	// merge pehle se rate flag manta hai; derivation
+	// use ignore karti thi, duplicate --ratelimit 100
+	// pin -rl 1 ke peeche chhup jata tha. Ab max-rate
+	// hisaab me gin-ta hai (NEXT14 no-rate tool guard
+	// waisa hi). --rateLimit/--maxrate variant trap hai.
+	"--ratelimit": true, "-ratelimit": true,
 }
 
 // hostFlagNames are argv flags whose value is a target host/domain.
@@ -154,6 +161,13 @@ func BudgetFromArgv(argv []string, stdin string) (hosts []string, rate int, ok b
 	tool := ""
 	if len(argv) > 0 {
 		tool = ToolNameFromArgv0(argv[0])
+	}
+	if argvNext19Trap(argv) {
+		// NEXT19: invalid pin value / synonym pacing /
+		// config-file / env-naam shape bound ko argv
+		// se bahar le jaata hai -- refuse whole
+		// (tool_budget_next19.go evidence).
+		return nil, 0, false
 	}
 	if ratePacingAbbrevTrap(argv) {
 		// NEXT17: --threa/--thr/--del/--rate-lim jaisa
@@ -363,6 +377,12 @@ func RewriteArgvRate(argv []string, rate int) []string {
 	out := append([]string{}, argv...)
 	if rate < 1 {
 		rate = 1
+	}
+	if argvNext19Trap(out) {
+		// NEXT19: invalid pin / synonym / config argv
+		// rewrite nahi hota, partial grant use outrun
+		// karega ya invalid argv valid ban jayega.
+		return out
 	}
 	if ratePacingAbbrevTrap(out) {
 		// NEXT17: abbreviated rate/pacing/threads flag

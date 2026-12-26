@@ -223,6 +223,13 @@ func passiveLeaseRate(tool string, argv []string, stdin string) bool {
 		if argvLongNotAllowed(argv) {
 			return false
 		}
+		// NEXT18: attached source/domain duplicate
+		// (-bgoogle, -dother.example.com) argparse
+		// asal flag padhta hai, pin count use
+		// dekhta hi nahi tha.
+		if argvAttachedShortHas(argv, "bd") {
+			return false
+		}
 		vals := argvFlagValues(argv, "-b")
 		return len(vals) == 1 && strings.TrimSpace(vals[0]) == "crtsh"
 	case "gau", "waybackurls":
@@ -272,7 +279,13 @@ func fewShotLeaseRate(tool string, argv []string) bool {
 		}
 		n := 0
 		for _, a := range argv {
-			if a == "-t" || strings.HasPrefix(a, "-t=") || strings.HasPrefix(a, "--target=") {
+			// NEXT18: attached -t<url> bhi target
+			// gin-ta hai; dusra attached target
+			// pehle pin ke peeche chhup jata tha.
+			if a == "-t" || strings.HasPrefix(a, "-t=") ||
+				strings.HasPrefix(a, "--target=") ||
+				(len(a) > 2 && strings.HasPrefix(a, "-t") &&
+					a[1] == 't') {
 				n++
 			}
 		}

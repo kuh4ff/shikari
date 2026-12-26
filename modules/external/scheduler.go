@@ -57,9 +57,12 @@ func OpenScheduler(dir string) *Scheduler {
 		var sh Shard
 		if json.Unmarshal(sc.Bytes(), &sh) == nil && sh.Tool != "" {
 			s.shards = append(s.shards, sh)
-			if sh.Status == "done" {
-				s.done[sh.Tool] = true
-			}
+			// NEXT21: latest shard verdict wins. Any-history
+			// done meant a shard once marked done (incl. the
+			// old nuclei not-installed skip marked done) could
+			// never retry in this run dir, even after a later
+			// partial. Summary() already counts latest-per-tool.
+			s.done[sh.Tool] = sh.Status == "done"
 		}
 	}
 	return s
@@ -76,9 +79,7 @@ func (s *Scheduler) Mark(tool, status, detail string) {
 	sh := Shard{Tool: tool, Priority: DefaultShardPriority[tool], Status: status,
 		Detail: detail, TS: time.Now().UTC().Format(time.RFC3339)}
 	s.shards = append(s.shards, sh)
-	if status == "done" {
-		s.done[tool] = true
-	}
+	s.done[tool] = status == "done" // NEXT21 latest verdict wins
 	if s.path == "" {
 		return
 	}

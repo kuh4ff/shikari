@@ -26,6 +26,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net"
 	"net/url"
 	"os"
@@ -38,6 +39,7 @@ import (
 
 	"shikari/core"
 	"shikari/core/events"
+	"shikari/core/oast"
 	"shikari/core/strategy"
 	"shikari/core/toolwatch"
 	"shikari/discovery"
@@ -574,10 +576,15 @@ func RunGobusterLaneH2(scope *core.Scope, inv *discovery.Inventory, bases []stri
 
 // InteractshStats is interactsh-client.json in the hunt run dir.
 type InteractshStats struct {
-	Tool      string   `json:"tool"`
-	Found     bool     `json:"found"`
-	Ran       bool     `json:"ran"`
-	Skipped   bool     `json:"skipped"`
+	Tool    string `json:"tool"`
+	Found   bool   `json:"found"`
+	Ran     bool   `json:"ran"`
+	Skipped bool   `json:"skipped"`
+	// Degraded (NEXT20): the callback channel could not be
+	// observed this run (named in Reason) -- never read as
+	// "no callbacks happened".
+	Degraded  bool     `json:"degraded,omitempty"`
+	Channel   string   `json:"channel,omitempty"` // managed-log | own-poll
 	Reason    string   `json:"reason,omitempty"`
 	Callbacks []string `json:"callbacks,omitempty"` // protocol:hash only
 }
@@ -663,14 +670,96 @@ func interactshPollWindow() time.Duration {
 // failure), 15s progress heartbeat, single journal record with
 // the truthful status.
 func RunInteractshClientLaneH2(oastHost, outDir string, strat *strategy.Strategy) (InteractshStats, []string) {
+	return RunInteractshClientLaneH2Logs(oastHost, outDir, strat, nil)
+}
+
+// readLogTail reads at most max bytes from the end of path.
+func readLogTail(path string, max int64) ([]byte, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	if fi, err := f.Stat(); err == nil && fi.Size() > max {
+		_, _ = f.Seek(fi.Size()-max, 0)
+	}
+	return io.ReadAll(io.LimitReader(f, max))
+}
+
+// RunInteractshClientLaneH2Logs is RunInteractshClientLaneH2
+// with the managed client's callback logs. NEXT20: when the
+// configured host is the MANAGED payload host, spawning a
+// second client registers a NEW payload that can never
+// observe managed callbacks -- the old poll burned its full
+// 60s window and harvested ~0 by construction, then read as
+// "ran, no callbacks". The managed log IS the channel:
+// harvest it (distinct protocol:hash rows), spawn nothing.
+// No readable managed log = named degraded skip, no poll.
+func RunInteractshClientLaneH2Logs(oastHost, outDir string, strat *strategy.Strategy, logPaths []string) (InteractshStats, []string) {
 	stats := InteractshStats{Tool: "interactsh-client"}
 	defer func() { _ = writeReconSummary(outDir, "interactsh-client.json", stats) }()
 	oastHost = strings.TrimSpace(oastHost)
 	if oastHost == "" {
 		stats.Skipped = true
-		stats.Reason = "interactsh-client: OAST host not configured (sessions/OAST named blocked, server never invented)"
+		stats.Degraded = true
+		stats.Reason = "interactsh-client: OAST host not configured (sessions/OAST named blocked, server never invented) -- degraded: blind callbacks have nowhere to land"
 		return stats, []string{stats.Reason}
 	}
+	if oast.IsInteractshPayloadURL("https://" + oastHost) {
+		stats.Channel = "managed-log"
+		seen := map[string]bool{}
+		total := 0
+		for _, p := range logPaths {
+			// NEXT21: tail-bound the harvest read (8 MiB,
+			// same as FindInLogs). Rotation bounds the file,
+			// but a pre-rotation legacy file must not be
+			// slurped whole into memory.
+			data, err := readLogTail(p, 8<<20)
+			if err != nil {
+				continue
+			}
+			for _, line := range strings.Split(string(data), "\n") {
+				line = strings.TrimSpace(line)
+				if line == "" {
+					continue
+				}
+				proto := ""
+				var row map[string]any
+				if json.Unmarshal([]byte(line), &row) == nil {
+					if pr, ok := row["protocol"].(string); ok {
+						proto = strings.ToLower(pr)
+					}
+				} else if strings.Contains(line, "Received DNS interaction") {
+					proto = "dns"
+				} else if strings.Contains(line, "Received HTTP interaction") {
+					proto = "http"
+				}
+				if proto == "" {
+					continue
+				}
+				key := proto + ":" + proofHash(line)[:12]
+				if seen[key] {
+					continue
+				}
+				seen[key] = true
+				total++
+				if len(stats.Callbacks) < 200 {
+					stats.Callbacks = append(stats.Callbacks, key)
+				}
+			}
+		}
+		if len(logPaths) == 0 {
+			stats.Skipped = true
+			stats.Degraded = true
+			stats.Reason = "interactsh-client: degraded -- configured host " + oastHost + " is the managed payload host but no managed callback log is readable, so callbacks cannot be observed this run (a second client would register a different payload and see nothing); fix: `shikari setup --only oast --oast-restart --probe`"
+			return stats, []string{stats.Reason}
+		}
+		stats.Found = true
+		stats.Ran = true
+		stats.Reason = fmt.Sprintf("interactsh-client: managed-log harvest from %d log(s) for payload host %s (no duplicate client spawned; the managed client is the callback channel); %d distinct callback row(s) harvested, token correlation in config/oast-correlations.jsonl", len(logPaths), oastHost, total)
+		return stats, nil
+	}
+	stats.Channel = "own-poll"
 	if strings.HasPrefix(oastHost, "-") || strings.ContainsAny(oastHost, " \t/") {
 		stats.Skipped = true
 		stats.Reason = "interactsh-client: OAST host shape refused: " + oastHost

@@ -78,7 +78,8 @@ CREATE INDEX IF NOT EXISTS idx_selfsolve_mode ON selfsolve_history(target_type, 
 // RecordSelfSolve stores one strategy-tried row. An empty ID is
 // generated; an empty RecordedAt becomes now (UTC). Free text is
 // redacted before storage.
-func (s *Store) RecordSelfSolve(r SelfSolveRecord) error {
+func (s *Store) RecordSelfSolve(r SelfSolveRecord) (err error) {
+	defer func() { err = wrapDiskFull("store: RecordSelfSolve", err) }()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if r.ID == "" {
@@ -87,7 +88,8 @@ func (s *Store) RecordSelfSolve(r SelfSolveRecord) error {
 	if r.RecordedAt == "" {
 		r.RecordedAt = time.Now().UTC().Format(time.RFC3339)
 	}
-	tx, err := s.db.Begin()
+	var tx *sql.Tx
+	tx, err = s.db.Begin()
 	if err != nil {
 		return err
 	}

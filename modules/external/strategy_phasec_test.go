@@ -108,10 +108,20 @@ var phasecTmpPathWin = regexp.MustCompile(`[A-Za-z]:\\[^\s]+`)
 var phasecTmpPathWinSlash = regexp.MustCompile(`(^|[^A-Za-z])[A-Za-z]:/[^\s]+`)
 var phasecTrailingWS = regexp.MustCompile(`(?m)[ \t\r]+$`)
 
+// phasecTmpPathStaged covers staged temp files under a non-/tmp
+// TMPDIR (workspace gotmp on the VM, where /tmp is a 512M tmpfs):
+// runners stage "shikari-<tool>-<rand>" files/dirs there, and the
+// /tmp/-only pattern let the random suffix through, so identical
+// argv across seeds read as 4 distinct (NEXT18 suite). Anchored to
+// a whitespace/start + absolute path whose basename starts
+// "shikari-", so URLs/flags/target paths are never masked.
+var phasecTmpPathStaged = regexp.MustCompile(`(^|\s)/[^\s]*?/shikari-[^\s]+`)
+
 func phasecNormalizeArgv(s string) string {
 	s = phasecTmpPath.ReplaceAllString(s, "<tmp>")
 	s = phasecTmpPathWin.ReplaceAllString(s, "<tmp>")
 	s = phasecTmpPathWinSlash.ReplaceAllString(s, "${1}<tmp>")
+	s = phasecTmpPathStaged.ReplaceAllString(s, "${1}<tmp>")
 	return phasecTrailingWS.ReplaceAllString(s, "")
 }
 
@@ -125,6 +135,7 @@ func TestPhasecNormalizeArgvWindowsPaths(t *testing.T) {
 		`argv: -i D:\tools\temp\shikari-hosts-123.txt`:                                       `argv: -i <tmp>`,
 		`argv: -o D:/tools/temp/shikari-pagefetch-456 --x`:                                   `argv: -o <tmp> --x`,
 		`argv: -i /tmp/shikari-hosts-789.txt`:                                                `argv: -i <tmp>`,
+		`argv: -i /home/u/workspace/gotmp/shikari-hosts-321.txt -c 2`:                        `argv: -i <tmp> -c 2`,
 		`argv: -url https://example.com/app.js -output D:\tools\temp\shikari-sourcemapper-1`: `argv: -url https://example.com/app.js -output <tmp>`,
 		`argv: -h https://example.com -Format json -o <tmp>`:                                 `argv: -h https://example.com -Format json -o <tmp>`,
 		// A .bat capture line ends " <space>\r" (space before >>,

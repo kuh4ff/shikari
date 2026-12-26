@@ -274,7 +274,9 @@ func BuildHostQueue(results []SubdomainResult, inv Inventory, s *core.Scope, tot
 		pri, reasons := hostQueuePriority(m.asset, ep, api, auth, params)
 		base := m.base
 		if base == "" && m.asset.Live {
-			base = "https://" + host
+			// NEXT22: fabricated queue base carries seed
+			// origin scheme+port (see core.OriginForHost).
+			base = s.OriginForHost(host)
 		}
 		e := HostQueueEntry{Host: host, Base: base, Live: m.asset.Live,
 			Status: m.asset.Status, Priority: pri, Reasons: reasons,

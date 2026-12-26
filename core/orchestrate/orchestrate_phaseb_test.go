@@ -99,7 +99,7 @@ func TestFFUFArgvFromStrategy(t *testing.T) {
 		"recursion": "S142", "filter": "S147", "method": "S53",
 	}}
 	args2, stdin2 := ffufArgvFromStrategy(st, s2)
-	if got := strings.Join(args2, " "); got != "-u https://example.test/FUZZ -w - -mc 200 -s -rate 5 -t 2 -ac -timeout 5 -maxtime 300" { // batch09 rate pins
+	if got := strings.Join(args2, " "); got != "-u https://example.test/FUZZ -w - -mc 200 -s -rate 5 -t 2 -ac -timeout 5 -noninteractive -maxtime 300" { // batch09 rate pins
 		t.Errorf("minimal-strategy argv %q, want the base argv with -mc 200", got)
 	}
 	if stdin2 != strings.Join(commonPaths, "\n") {

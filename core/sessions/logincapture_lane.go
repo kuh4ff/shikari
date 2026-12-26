@@ -74,10 +74,13 @@ func CaptureViaBrowserLogin(d LoginDriver, req CaptureRequest) (CaptureResult, e
 	}
 	tokens, _ := d.StorageTokens()
 	headers := map[string]string{}
-	for name, val := range tokens {
-		if looksAuthToken(name) && val != "" {
-			headers["Authorization"] = "Bearer " + val
-		}
+	// NEXT20: deterministic token choice. Map iteration made
+	// the stored Bearer token random when storage held several
+	// auth-looking keys (access + refresh + csrf) - a refresh
+	// token stored as Bearer then failed every live-check.
+	if name, val := PickStorageToken(tokens); val != "" {
+		_ = name
+		headers["Authorization"] = "Bearer " + val
 	}
 	if len(kept) == 0 && len(headers) == 0 {
 		return CaptureResult{}, fmt.Errorf("auth capture %s: no cookies or tokens after login - login incomplete, nothing stored", req.Role)
@@ -141,4 +144,37 @@ func PairReady(a, b Session, aLive, bLive bool) (bool, string) {
 		return false, "test-a and test-b are the SAME account - IDOR swap would be meaningless, capture a second own account"
 	}
 	return true, "test-a/test-b live and distinct"
+}
+
+// PickStorageToken chooses the access-token-looking storage
+// entry deterministically: access/auth/jwt names beat generic
+// token, refresh/csrf/session-id names are deprioritised (a
+// refresh token is not a Bearer credential). Ties break by
+// name so capture is reproducible. Returns ("","") when no
+// auth-looking entry exists.
+func PickStorageToken(tokens map[string]string) (string, string) {
+	bestName, bestVal, bestScore := "", "", -1
+	for name, val := range tokens {
+		if val == "" || !looksAuthToken(name) {
+			continue
+		}
+		n := strings.ToLower(name)
+		score := 10
+		switch {
+		case strings.Contains(n, "refresh") || strings.Contains(n, "csrf") || strings.Contains(n, "xsrf"):
+			score = 1
+		case strings.Contains(n, "access"):
+			score = 40
+		case strings.Contains(n, "jwt") || strings.Contains(n, "bearer"):
+			score = 35
+		case strings.Contains(n, "auth"):
+			score = 30
+		case strings.Contains(n, "token"):
+			score = 20
+		}
+		if score > bestScore || (score == bestScore && name < bestName) {
+			bestName, bestVal, bestScore = name, val, score
+		}
+	}
+	return bestName, bestVal
 }

@@ -288,6 +288,7 @@ func cmdTUINewSession(base string) error {
 		// opt-in), so the one-time consent questions and the
 		// payload confirm are skipped - and nothing is saved
 		// to the consent store. Default No; per-run only.
+		tui.SetHuntSetupStep(1, 7, "auto-approve")
 		autoApprove, err := tui.ConfirmAutoApprove()
 		if err != nil {
 			return err
@@ -302,6 +303,11 @@ func cmdTUINewSession(base string) error {
 		// Wave8-A: IDOR test accounts are per-target, so capture
 		// is offered HERE, right after the target is chosen -
 		// never in setup/dashboard. Declining never blocks.
+		if autoApprove {
+			tui.SetHuntSetupStep(2, 4, "test accounts (auth)")
+		} else {
+			tui.SetHuntSetupStep(4, 7, "test accounts (auth)")
+		}
 		if err := promptTargetSessions(sessionDir, host); err != nil {
 			return err
 		}
@@ -310,6 +316,7 @@ func cmdTUINewSession(base string) error {
 		// payload mode by itself, so the question is skipped.
 		payloads := autoApprove
 		if !autoApprove {
+			tui.SetHuntSetupStep(5, 7, "payload probes")
 			payloads, err = tui.ConfirmPayloads()
 			if err != nil {
 				return err
@@ -317,6 +324,11 @@ func cmdTUINewSession(base string) error {
 		}
 		// Batch 6: per-run aggression toggle. Default No;
 		// never persisted.
+		if autoApprove {
+			tui.SetHuntSetupStep(3, 4, "aggressive depth")
+		} else {
+			tui.SetHuntSetupStep(6, 7, "aggressive depth")
+		}
 		aggressive, err := tui.ConfirmAggressive()
 		if err != nil {
 			return err
@@ -325,7 +337,17 @@ func cmdTUINewSession(base string) error {
 		// tab bhi alag puchega -- install consent aur
 		// approve gates do alag consent hain. Default No,
 		// No/Esc = download 0 + named skips.
+		if autoApprove {
+			tui.SetHuntSetupStep(4, 4, "tool install")
+		} else {
+			tui.SetHuntSetupStep(7, 7, "tool install")
+		}
+		// The install plan scan can take seconds on a fresh
+		// home; say so instead of a silent frozen screen
+		// between consent cards (NEXT20-TUI verify).
+		fmt.Println("checking which tools are missing (local catalog scan, no download yet)…")
 		tuiInstallConsent = askTUIInstallConsent(nil)
+		tui.ClearHuntSetupStep()
 		// Wave4 (screenshot critique): OAST is never asked in
 		// the normal flow. The managed client auto-restarts
 		// internally and the user only sees the OAST ON live
@@ -693,7 +715,7 @@ func promptTargetSessions(sessionDir, host string) error {
 	deps := targetCaptureDeps{
 		confirm: tui.ConfirmSessionsForTarget,
 		capture: func(dir string) setupSignal {
-			sio := &setupIO{in: bufio.NewReader(os.Stdin), out: os.Stdout, interactive: true}
+			sio := &setupIO{in: bufio.NewReaderSize(os.Stdin, 1), out: os.Stdout, interactive: true} // NEXT18: no typed-ahead over-read
 			return targetCaptureSessions(dir, setupOpts{target: host}, sio)
 		},
 	}
@@ -886,6 +908,7 @@ func finishTUINew(sessionDir, host string, dry, payloads bool, aggressive bool) 
 	// is never prompted.
 	if tui.IsTTY() {
 		promptTargetConsents(tuiBaseDir(sessionDir), sessionDir, host)
+		tui.SetHuntSetupStep(4, 7, "test accounts (auth)")
 		if err := promptTargetSessions(sessionDir, host); err != nil {
 			return err
 		}
@@ -1033,7 +1056,7 @@ func runWithLive(dir, baseDir string, scan func() error, detachArgs []string) er
 	}()
 	// Build the program BEFORE swapping stdout so Bubble Tea
 	// captures the real terminal.
-	prog := tea.NewProgram(tui.WrapObserver(tui.NewLiveModelVerboseWithBase(dir, baseDir, done, liveVerbose)))
+	prog := tea.NewProgram(tui.WrapObserver(tui.NewLiveModelVerboseWithBase(dir, baseDir, done, liveVerbose)), tui.ProgramOptions()...)
 	// Resilience Phase A (A1): register the program as
 	// the gate-prompt sink BEFORE the scan starts, so a
 	// gate card in the scan goroutine opens the
@@ -1148,6 +1171,14 @@ func cmdHuntTUI(args []string) error {
 	// source "tui" (core/store, plan/45).
 	huntSource = "tui"
 	plain := stripFlag(args, "--tui")
+	// NEXT22: the --safe precondition runs BEFORE the install
+	// consent card. Before this, `hunt --tui --install-tools x`
+	// (no --safe) showed the card, the user pressed Yes, and
+	// cmdHunt then refused — Yes swallowed, nothing installed,
+	// no named skip. Refuse by name first; no card, no download.
+	if !hasFlag(plain, "--safe") {
+		return fmt.Errorf("refusing to hunt without --safe in Phase 0 (add --safe, or start the hunt from the TUI session flow) — install consent not asked, nothing downloaded")
+	}
 	if !tui.IsTTY() {
 		err := cmdHunt(plain)
 		fmt.Print(tui.PlainSummary("."))
@@ -1155,10 +1186,21 @@ func cmdHuntTUI(args []string) error {
 	}
 	// Next6: hunt --tui par bhi card live screen se pehle;
 	// --yes/--no-install pehle se ho to card nahi.
-	plain = applyTUIInstallConsent(plain, askTUIInstallConsent(plain))
+	// NEXT22: record the card answer in the global too --
+	// without it a card Yes arrived as bare --yes and the
+	// saved-consent persist (card-yes) never fired on the
+	// hunt --tui path (session path already set it).
+	tuiInstallConsent = askTUIInstallConsent(plain)
+	plain = applyTUIInstallConsent(plain, tuiInstallConsent)
 	baseDir, _ := filepath.Abs(".")
 	keys.SetStoreBase(baseDir)
-	return runWithLive(".", baseDir, func() error { return cmdHunt(plain) }, append([]string{"hunt"}, plain...))
+	detachArgs := append([]string{"hunt"}, plain...)
+	if tuiInstallConsent != "" {
+		// NEXT22: detached child is a fresh process; carry
+		// the card answer so card-yes persist survives detach.
+		detachArgs = append(detachArgs, "--install-consent", tuiInstallConsent)
+	}
+	return runWithLive(".", baseDir, func() error { return cmdHunt(plain) }, detachArgs)
 }
 
 // cmdAutoTUI runs `shikari auto --tui ...`: same auto run, live
@@ -1172,7 +1214,9 @@ func cmdAutoTUI(args []string) error {
 		fmt.Print(tui.PlainSummary(out))
 		return err
 	}
-	plain = applyTUIInstallConsent(plain, askTUIInstallConsent(plain))
+	// NEXT22: same card-yes persist fix for auto --tui.
+	tuiInstallConsent = askTUIInstallConsent(plain)
+	plain = applyTUIInstallConsent(plain, tuiInstallConsent)
 	baseDir := tuiBaseDir(out)
 	keys.SetStoreBase(baseDir)
 	return runWithLive(out, baseDir, func() error { return cmdAuto(plain) }, append([]string{"auto"}, plain...))

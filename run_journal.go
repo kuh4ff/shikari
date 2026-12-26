@@ -700,9 +700,13 @@ func moduleAliasKeys(module string) []string {
 	}
 	add(module)
 	low := strings.ToLower(strings.TrimSpace(module))
+	// NEXT19: psw_<slug> strips like bc_<slug> (psw rows'
+	// candidates arrive as psw_information-disclosure etc).
 	slug := strings.TrimPrefix(strings.TrimPrefix(low, "bc_"), "bc-")
+	slug = strings.TrimPrefix(strings.TrimPrefix(slug, "psw_"), "psw-")
 	add(slug)
 	add("bc_" + slug)
+	add("psw_" + slug)
 	add(strings.TrimPrefix(low, "tools_"))
 	add("tools_" + canonicalToolName(module))
 	add(canonicalToolName(module))
@@ -725,7 +729,11 @@ func moduleAliasKeys(module string) []string {
 // tools_<tool> for catalog/path tools, else the raw string.
 func canonicalModuleIdentity(module string) string {
 	low := strings.ToLower(strings.TrimSpace(module))
+	// NEXT19: psw_<slug> resolves to its PSW row like
+	// bc_<slug> resolves to BCxx (was raw-string identity,
+	// so scorecard/registry attribution split PSW rows).
 	slug := strings.TrimPrefix(strings.TrimPrefix(low, "bc_"), "bc-")
+	slug = strings.TrimPrefix(strings.TrimPrefix(slug, "psw_"), "psw-")
 	if reg, err := hunters.LoadEmbedded(); err == nil {
 		for _, b := range reg.All() {
 			if strings.EqualFold(b.ID, module) || strings.EqualFold(b.Module, slug) || strings.EqualFold(b.Slug, slug) {
@@ -1398,6 +1406,40 @@ func buildRegistryAccounting(m *bundleModel, j *journalData) []registryRow {
 		}
 		put(s.Module, statusOf(st), s.Reason, 0)
 	}
+	// NEXT21 stale not-installed supersede: track the latest
+	// record per evidence key; after the rank fold, a winning
+	// blocked "not installed" reason with a strictly later
+	// record of another status is replaced by that later
+	// verdict, named as superseding. A later blocked
+	// not-installed (still missing) keeps the blocked row.
+	type latestEv struct{ status, reason, ts string }
+	latest := map[string]latestEv{}
+	for _, r := range j.Records {
+		if r.Kind != "tool" && r.Kind != "hunter" && r.Kind != "checkpoint" {
+			continue
+		}
+		if r.Outcome || r.TS == "" {
+			continue
+		}
+		st := statusOf(r.Status)
+		for _, k := range []string{r.Name, canonicalToolName(r.Name), r.Module, "tools_" + r.Name} {
+			key := strings.ToLower(k)
+			if cur, ok := latest[key]; !ok || r.TS >= cur.ts {
+				latest[key] = latestEv{st, r.Reason, r.TS}
+			}
+		}
+	}
+	for key, e := range evidence {
+		if e.status != "blocked" || !strings.Contains(strings.ToLower(e.reason), "not installed") {
+			continue
+		}
+		lat, ok := latest[key]
+		if !ok || lat.status == "blocked" || lat.status == "" {
+			continue
+		}
+		e.status = lat.status
+		e.reason = lat.reason + " (supersedes earlier blocked not-installed record; install state changed in this run dir, NEXT21)"
+	}
 	// Outcome precedence: error/degraded/skipped final verdict
 	// beats a generic done (favirecon/dalfox/nuclei class),
 	// unless a real done landed AFTER the outcome (budget-tail
@@ -1485,6 +1527,16 @@ func buildRegistryAccounting(m *bundleModel, j *journalData) []registryRow {
 				row.Candidates, row.Confirmed, row.Rejected = v[0], v[1], v[2]
 			}
 			switch {
+			case e != nil && e.status == "blocked" &&
+				strings.Contains(strings.ToLower(e.reason), "not installed") &&
+				approvals.Resolution != nil && approvals.Resolution.Present[strings.ToLower(t.Name)]:
+				// NEXT21: snapshot (install-consent.json) says
+				// the binary resolved/was installed this hunt;
+				// the blocked record predates that install.
+				// Honest row: installed, not re-run this hunt.
+				row.Status = "skipped"
+				row.Reason = "skipped: binary installed/resolved during this hunt after an earlier not-installed skip (install-consent.json snapshot); tool was not re-run in this hunt - next hunt runs it (supersedes stale blocked not-installed record, NEXT21)"
+				row.Runs = e.runs
 			case e != nil && e.status != "":
 				row.Status, row.Reason, row.Runs = e.status, e.reason, e.runs
 				if row.Reason == "" {
@@ -1521,7 +1573,16 @@ func buildRegistryAccounting(m *bundleModel, j *journalData) []registryRow {
 			// rows match by ID/slug aliases only; a pack member
 			// with no own record is honestly not-covered/starved.
 			for _, key := range hunterEvidenceKeys(b.ID, b.Slug) {
-				if got := evidence[strings.ToLower(key)]; got != nil && (e == nil || rank[got.status] > rank[e.status]) {
+				got := evidence[strings.ToLower(key)]
+				// NEXT19: equal rank par zyada runs wala
+				// evidence jeete. Scorecard-key record
+				// (module=H01, runs=0) pehle checkpoint
+				// record (name=a01, runs=1) ko hara deta
+				// tha, isliye ran H01/H16 rows runs=0
+				// dikhate the. Sum nahi: wahi record kai
+				// alias key par hai, sum double-count hoga.
+				if got != nil && (e == nil || rank[got.status] > rank[e.status] ||
+					(rank[got.status] == rank[e.status] && got.runs > e.runs)) {
 					e = got
 				}
 			}

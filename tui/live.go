@@ -1379,6 +1379,18 @@ func (m *LiveModel) clampSelections() {
 // (the left rail stays the navigator while the center shows the
 // inspector).
 func (m *LiveModel) moveSelection(d int) {
+	before := [5]int{m.flowSel, m.toolSel, m.hunterSel, m.findingSel, m.logSel}
+	defer func() {
+		// Clamped/empty selection moves were silent
+		// (NEXT19 live: down on finished/results).
+		if before == [5]int{m.flowSel, m.toolSel, m.hunterSel, m.findingSel, m.logSel} {
+			if d < 0 {
+				m.lastAction = "already at the top row here — down moves, tab next panel, ? help"
+			} else {
+				m.lastAction = "already at the bottom row here — up moves, tab next panel, ? help"
+			}
+		}
+	}()
 	if m.viewMode == modeFlow {
 		// Flow nodes are keyboard-reachable: up/down moves the
 		// node selection, enter opens that phase (below).
@@ -1885,11 +1897,17 @@ func (m LiveModel) hunterCountsLine() []string {
 		return []string{"  no hunter registry found (hunters/brains.json) - events only"}
 	}
 	done, skipped, running, notrun, withCands := m.hunterStatusCounts()
+	runningLabel := "running"
+	if m.finished {
+		// NEXT22: after FINISHED nothing is running; these
+		// hunters started but left no final record.
+		runningLabel = "no final record"
+	}
 	return []string{
 		// No indent on the first line: the rail is 28 cols (26
 		// inside the border), and the full line is exactly 26.
 		fmt.Sprintf("%d done (%d with candidates)", done, withCands),
-		fmt.Sprintf("  %d skipped · %d running", skipped, running),
+		fmt.Sprintf("  %d skipped · %d %s", skipped, running, runningLabel),
 		fmt.Sprintf("  %d not run", notrun),
 	}
 }
@@ -2269,11 +2287,19 @@ func (m LiveModel) nowLine(width int) string {
 	}
 	hunterSeg := m.currentHunter()
 	if hunterSeg == "" {
-		hunterSeg = "no hunter running"
+		hunterSeg = "hunter: none yet"
+		if width < 110 {
+			// Narrow strip: keep the meaning, shed "yet" so
+			// the AI/OAST/keys suffix survives at 80 cols.
+			hunterSeg = "hunter: none"
+		}
 	}
 	toolSeg := m.currentTool()
 	if toolSeg == "" {
-		toolSeg = "no tool running"
+		toolSeg = "tool: none yet"
+		if width < 110 {
+			toolSeg = "tool: none"
+		}
 	}
 	url := m.lastRequestURL()
 	if url == "" {
@@ -2300,15 +2326,16 @@ func (m LiveModel) nowLine(width int) string {
 	// URL drop out, rather than pushing the elapsed timer or
 	// the indicator off the strip.
 	if width < 140 {
-		hunterSeg = firstWord(hunterSeg)
-		toolSeg = firstWord(toolSeg)
+		hunterSeg = nowSegShort(hunterSeg)
+		toolSeg = nowSegShort(toolSeg)
 	}
 	prefix := fmt.Sprintf("%s %s NOW ▸ %s · %s | ", m.animSpinner(hunterSeg+toolSeg), phase, hunterSeg, toolSeg)
 	// Suffix segments shed whole (counts/keys first) so
 	// AI/OAST/elapsed + a readable URL tail survive at 80.
 	// Dedupe: elapsed is in the header, req/payload counts in
 	// the dashboard strip — NOW keeps AI/OAST/keys state only.
-	suffixParts := []string{m.aiCompact(), m.oastCompact(), stripANSI(m.keysIndicatorLine())}
+	keysSeg := stripANSI(m.keysIndicatorLine())
+	suffixParts := []string{m.aiCompact(), m.oastCompact(), keysSeg}
 	urlLabel := "latest URL probed: "
 	if width < 110 {
 		urlLabel = "URL: "
@@ -2321,11 +2348,19 @@ func (m LiveModel) nowLine(width int) string {
 	if suffixBudget < 20 {
 		suffixBudget = 20
 	}
+	if lipgloss.Width(strings.Join(suffixParts, " · ")) > suffixBudget {
+		// Full keys segment would shed whole (keys state
+		// vanishes); compact it to the count so it survives
+		// narrow strips. Full line stays in sidebar/keys.
+		if i := strings.Index(keysSeg, " ok"); i > 0 {
+			suffixParts[2] = keysSeg[:i]
+		}
+	}
 	suffix := " | " + fitSegments(suffixBudget, " · ", suffixParts)
 	urlW := width - lipgloss.Width(prefix) - len(urlLabel) - lipgloss.Width(suffix)
 	if urlW < 10 {
-		hunterSeg = firstWord(hunterSeg)
-		toolSeg = firstWord(toolSeg)
+		hunterSeg = nowSegShort(hunterSeg)
+		toolSeg = nowSegShort(toolSeg)
 		prefix = fmt.Sprintf("%s %s NOW ▸ %s · %s | ", m.animSpinner(hunterSeg+toolSeg), phase, hunterSeg, toolSeg)
 		urlW = width - lipgloss.Width(prefix) - len(urlLabel) - lipgloss.Width(suffix)
 	}
@@ -2962,7 +2997,23 @@ func (m LiveModel) centerContent(g layoutGeom) (string, bool, []string) {
 	if g.collapseUnfocused && !focused {
 		m.secTop["findings"] = g.bodyTop + m.contentOffset() - 1
 		m.secRows["findings"] = 0
-		return m.sectionHeader("findings"), focused, nil
+		// NEXT21 80x24: the collapsed MAIN findings panel
+		// was a completely empty box - finished outcome
+		// and next step invisible until tab. Collapsed
+		// means summary, never blank.
+		lines := []string{
+			fmt.Sprintf("confirmed %d · candidates %d · rejected %d · endpoints %d",
+				m.sum.Confirmed, m.sum.Candidates, m.sum.Rejected, m.sum.Endpoints),
+		}
+		if m.finished && m.runErr != nil {
+			lines = append(lines, "HUNT FINISHED WITH ERROR - see strip above; q = results, R = report")
+		} else if m.finished {
+			lines = append(lines, "HUNT FINISHED - q = results dashboard, R = report bundle")
+		} else {
+			lines = append(lines, "hunt running - findings land here")
+		}
+		lines = append(lines, "tab to focus this panel for the full findings list")
+		return m.sectionHeader("findings"), focused, lines
 	}
 	switch m.viewMode {
 	case modeHunter:
@@ -3021,6 +3072,12 @@ func (m LiveModel) paletteCenter(g layoutGeom, maxContent int) (string, bool, []
 	var lines []string
 	lines = append(lines, "command palette — type to filter, enter to run, esc to close")
 	lines = append(lines, "> "+m.paletteInput.View())
+	if len(cmds) == 0 {
+		lines = append(lines, "  no command matches the filter — backspace clears it, esc closes")
+	}
+	if m.lastAction != "" {
+		lines = append(lines, "  — "+m.lastAction)
+	}
 	for i, c := range cmds {
 		marker := "  "
 		if i == clampSel(m.paletteSel, len(cmds)) {
@@ -3070,7 +3127,11 @@ func (m LiveModel) findingsCenter(g layoutGeom, maxContent int) (string, bool, [
 	if m.finished {
 		outcome := "scan finished"
 		if m.runErr != nil {
-			outcome = "scan finished with error: " + truncate(m.runErr.Error(), 100)
+			// NEXT21: truncate(...,100) cut the error's
+			// next-step mid-word ("then r…") in the findings
+			// panel. The markdown head wraps, so carry the
+			// full error (capped only against panel flood).
+			outcome = "scan finished with error: " + truncate(m.runErr.Error(), 480)
 		}
 		head = []string{
 			"HUNT FINISHED — " + outcome,
@@ -3858,20 +3919,47 @@ func (m LiveModel) footerBandLine() string {
 		pause = "[space] Resume"
 	}
 	segs := []seg{}
-	if m.viewMode != modeFindings {
+	// The feedback note goes FIRST, truncated to fit: it used
+	// to sit after ~95 cols of hints and the right-shed
+	// dropped it whole at 140 cols, so dead-key / mouse /
+	// refresh feedback was set but never seen (NEXT19 live
+	// on the finished screen: z, m, r, ctrl+k all silent).
+	// NEXT22: the note budget reserves the essential
+	// [?] Help + [q] Detach (plus enter/space) — at 80 cols
+	// note(30)+enter+space+Export filled the band and Help/q
+	// shed whole on the finished screen.
+	w0 := m.width
+	if w0 <= 0 {
+		w0 = defaultWidth
+	}
+	if m.lastAction != "" {
+		essential := lipgloss.Width(enter) +
+			len("[?] Help") + len("[q] Detach") + 3*3
+		if w0 >= 110 {
+			essential += lipgloss.Width(pause) + 3
+		}
+		noteW := w0 - essential - 3
+		if noteW < 16 {
+			noteW = 16
+		}
+		if noteW > 80 {
+			noteW = 80
+		}
+		segs = append(segs, seg{truncateWords("— "+m.lastAction, noteW), "", ""})
+	}
+	if m.viewMode != modeFindings && w0 >= 110 {
 		segs = append(segs, seg{"[esc] back", "esc", ""})
 	}
+	segs = append(segs, seg{enter, "enter", ""})
+	if w0 >= 110 || m.lastAction == "" {
+		segs = append(segs, seg{pause, "space", ""})
+	}
 	segs = append(segs,
-		seg{enter, "enter", ""},
-		seg{pause, "space", ""},
-		seg{"[Export]", "", "Export"},
 		seg{"[?] Help", "?", ""},
 		seg{"[q] Detach", "q", ""},
+		seg{"[Export]", "", "Export"},
 		seg{"[Stop hunt]", "", "Stop hunt"},
 	)
-	if m.lastAction != "" {
-		segs = append(segs, seg{"— " + m.lastAction, "", ""})
-	}
 	segs = append(segs,
 		seg{"[tab] next panel", "tab", ""},
 		seg{"[v] verbose " + m.effectiveVerboseLevel().String(), "v", ""},
@@ -4056,7 +4144,7 @@ func (m LiveModel) View() tea.View {
 	// Batch 4: dialogs overlay the base view (dimmed backdrop),
 	// toasts overlay bottom-right. Either queue empty is a no-op.
 	content = m.dialogs.Render(content, g.width, g.height)
-	content = m.toasts.Overlay(content, g.width, g.height)
+	content = m.toasts.OverlayAboveFooter(content, g.width, g.height)
 	v := tea.NewView(content)
 	v.AltScreen = true
 	// Plan/83 §11: the mouse is clickable — bubbletea v2 carries
@@ -4570,11 +4658,11 @@ func (m *LiveModel) maybePostInvalidKeyToasts() tea.Cmd {
 		}
 		if ok == 0 {
 			m.keysNoKeysToasted = true
-			storePath := m.keysStorePath()
-			if abs, err := filepath.Abs(storePath); err == nil {
-				storePath = abs
-			}
-			m.toasts.PushWarning("No API keys found (store: "+storePath+") — tools run degraded. Press k to add keys.", "Open keys", "open-keys")
+			// NEXT21: the absolute store path made this toast
+			// 4 lines spliced over the log tail + footer. The
+			// inspector already names the store; the toast
+			// only needs the consequence + the key.
+			m.toasts.PushWarning("No API keys found — tools run degraded. Press k to add keys.", "Open keys", "open-keys")
 			return m.toasts.TickCmd()
 		}
 	}
@@ -5209,6 +5297,7 @@ func (m LiveModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.cmdInput.Blur()
 				m.cmdInput.SetValue("")
 				if input == "" {
+					m.lastAction = "empty command — try :manual :scope :export :help"
 					return m, nil
 				}
 				fields := strings.Fields(input)
@@ -5235,22 +5324,28 @@ func (m LiveModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					m.paletteInput.SetValue("")
 					return m, m.runCommand(c.name, nil)
 				}
+				m.lastAction = "palette: no command matches the filter — backspace clears it, esc closes"
 				return m, nil
 			case "up":
-				m.paletteSel--
-				if m.paletteSel < 0 {
+				if m.paletteSel <= 0 {
 					m.paletteSel = 0
+					m.lastAction = "palette: already at the first command — type to filter, enter runs"
+				} else {
+					m.paletteSel--
 				}
 				return m, nil
 			case "down":
 				cmds := m.filteredPalette()
 				if len(cmds) == 0 {
 					m.paletteSel = 0
+					m.lastAction = "palette: no command matches the filter — backspace clears it, esc closes"
 					return m, nil
 				}
-				m.paletteSel++
-				if m.paletteSel >= len(cmds) {
+				if m.paletteSel >= len(cmds)-1 {
 					m.paletteSel = len(cmds) - 1
+					m.lastAction = "palette: already at the last command — enter runs it, esc closes"
+				} else {
+					m.paletteSel++
 				}
 				return m, nil
 			}
@@ -5273,6 +5368,7 @@ func (m LiveModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			// Any other key cancels jump mode (no lingering mode).
 			m.jumpMode = false
+			m.lastAction = "jump cancelled — j then a section letter jumps, esc cancels"
 			return m, nil
 		}
 		// Batch 10 (P3/P5): leader sequences + keymap
@@ -5297,6 +5393,7 @@ func (m LiveModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		if m.keymap != nil && m.keymap.IsLeader(key) {
 			m.leaderPending = true
+			m.lastAction = "ctrl+x … leader: k keys, p palette, h help"
 			return m, nil
 		}
 		if cmd, handled := m.dispatchKeymap(key); handled {
@@ -5332,11 +5429,15 @@ func (m LiveModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			// the key works regardless of the library version.
 			if m.centreScrollable() {
 				m.detailScroll += 10
+			} else {
+				m.lastAction = "pgdn: centre is not a scrollable detail here — enter opens a row, g/G scrolls the log"
 			}
 			return m, nil
 		case "home":
 			if m.centreScrollable() {
 				m.detailScroll = 0
+			} else {
+				m.lastAction = "home: centre is not a scrollable detail here — g goes to the log top"
 			}
 			return m, nil
 		case "end":
@@ -5585,7 +5686,7 @@ func (m LiveModel) pipelineFlowLineWidth(width int) string {
 		if statuses[i] == "done" {
 			done++
 		}
-		if width >= 220 {
+		if width >= 100 {
 			parts[i] = glyph + n
 		} else {
 			parts[i] = glyph
@@ -5601,4 +5702,14 @@ func (m LiveModel) nextStepShort() string {
 		return "next: " + phaseNames[idx] + " (:flow)"
 	}
 	return "all phases done · :flow recap"
+}
+
+// nowSegShort shrinks a NOW-strip segment to its first word,
+// except the none-yet placeholders, whose first word alone
+// ("no") read as gibberish in "idle NOW > no . no" (NEXT20-TUI).
+func nowSegShort(seg string) string {
+	if seg == "hunter: none yet" || seg == "tool: none yet" || seg == "hunter: none" || seg == "tool: none" {
+		return seg
+	}
+	return firstWord(seg)
 }

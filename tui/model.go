@@ -179,17 +179,24 @@ func (m DashboardModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			// is always visible, so the key is a no-op there.
 			if g := m.dashboardGeom(); g.sidebarDrawer {
 				m.sidebarOpen = !m.sidebarOpen
+			} else {
+				m.note = "s: sidebar is always visible at this width — tab switches panels"
 			}
 			return m, nil
 		case "r":
 			if m.detail == nil {
 				m = m.refresh()
+				m.note = "refreshed from disk"
+			} else {
+				m.note = "r: refresh is unavailable in detail — esc back, then r refreshes"
 			}
 			return m, nil
 		case "esc":
 			if m.detail != nil {
 				m.detail = nil
 				m.crumbs = []string{"results"}
+			} else {
+				m.note = "esc: already at the results list — q quits, tab switches panels"
 			}
 			return m, nil
 		case "enter":
@@ -200,7 +207,11 @@ func (m DashboardModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					m.detailStatus = sel.status
 					m.scroll = 0 // never inherit a stale offset
 					m.crumbs = []string{"results", c.ID}
+				} else {
+					m.note = "enter: nothing selected to open — no findings in this run"
 				}
+			} else {
+				m.note = "enter: already in detail — esc back to the results list"
 			}
 			return m, nil
 		case "down", "j":
@@ -236,9 +247,31 @@ func (m DashboardModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	}
 	if m.detail == nil {
+		if km, ok := msg.(tea.KeyPressMsg); ok {
+			switch km.String() {
+			case "down", "j", "up", "k", "pgdn", "pgdown", "pgup", "home", "end", "g", "G", "/", "esc":
+				before := m.list.Index()
+				var cmd tea.Cmd
+				m.list, cmd = m.list.Update(msg)
+				if m.list.Index() == before && km.String() != "/" {
+					if km.String() == "up" || km.String() == "k" || km.String() == "home" || km.String() == "g" {
+						m.note = "already at the top row here — down moves, tab next panel, ? help"
+					} else {
+						m.note = "already at the bottom row here — up moves, tab next panel, ? help"
+					}
+				}
+				return m, cmd
+			default:
+				m.note = "key " + km.String() + ": no action here — ? help, ctrl+k palette, r refresh, q quit"
+				return m, nil
+			}
+		}
 		var cmd tea.Cmd
 		m.list, cmd = m.list.Update(msg)
 		return m, cmd
+	}
+	if km, ok := msg.(tea.KeyPressMsg); ok {
+		m.note = "key " + km.String() + ": no action in detail — esc back, ? help, q quit"
 	}
 	return m, nil
 }
@@ -281,6 +314,7 @@ func (m DashboardModel) dashboardSessionLines() []string {
 	lines = append(lines, fmt.Sprintf("params %d · forms %d · roles %d", s.Params, s.Forms, s.RolesMeasured))
 	lines = append(lines, fmt.Sprintf("graph: %d nodes, %d edges", s.GraphNodes, s.GraphEdges))
 	lines = append(lines, fmt.Sprintf("tools run: %d, missing: %d", s.ToolsRun, s.ToolsMissing))
+	lines = append(lines, "payable: 0 claimed (confirmed != payable)")
 	if s.AutoTargets >= 0 {
 		lines = append(lines, fmt.Sprintf("auto: %d target(s), %d done, %d failed", s.AutoTargets, s.AutoDone, s.AutoFailed))
 	}

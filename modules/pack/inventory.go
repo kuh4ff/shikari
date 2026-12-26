@@ -587,6 +587,17 @@ func RunInventory(c *core.Client, inv discovery.Inventory, scope *core.Scope) ([
 	}
 	_ = runtime.NumCPU
 
+	// H58 Census & Key Custody (NEXT18): primary probe wired —
+	// NHI/key route + secret-shaped name mining with census
+	// counts, inventory-only (h58_census_next18.go). Pehle ye
+	// hardcoded "probe not wired" skip tha; sirf altflow census
+	// alternate chalta tha.
+	{
+		h58Cands, h58Skips := h58CensusProbe(inv, scope)
+		out = append(out, h58Cands...)
+		skips = append(skips, h58Skips...)
+	}
+
 	// Advisory stubs with no evidence source in this run — recorded
 	// as skips, never as fake candidates:
 	// H20 (no IaC refs), H29 (needs matrix 5xx data), H30 (needs a
@@ -628,16 +639,17 @@ func RunInventory(c *core.Client, inv discovery.Inventory, scope *core.Scope) ([
 	// H50/H52/H55/H59) have no module entry - their verdict comes
 	// from the stub skip lines above. H54 shares H43's egress block
 	// (same surface, "H43/H54" in the code comment) so it takes
-	// H43's count; H58 has no probe in this run and is skipped
-	// honestly instead of faked.
-	emitPackVerdicts([]string{"H07", "H11", "H15", "H20", "H21", "H27", "H28", "H29", "H30", "H31", "H32", "H33", "H34", "H35", "H42", "H43", "H47", "H48", "H49", "H50", "H52", "H55", "H56", "H57", "H59"},
+	// H43's count. H58 (NEXT18) verdicts from its own primary
+	// probe above: h58_census candidate = ran, h58 no-surface
+	// skip = skipped — census counts alone never mint ran.
+	emitPackVerdicts([]string{"H07", "H11", "H15", "H20", "H21", "H27", "H28", "H29", "H30", "H31", "H32", "H33", "H34", "H35", "H42", "H43", "H47", "H48", "H49", "H50", "H52", "H55", "H56", "H57", "H58", "H59"},
 		map[string]string{
 			"H07": "h07_ssrf", "H21": "h21_privacy", "H11": "h11_websocket",
 			"H15": "h15_oauth", "H27": "h27_wasm", "H28": "h28_a2a",
 			"H31": "h31_tenant", "H33": "h33_passkey", "H34": "h34_mobile",
 			"H35": "h35_ci", "H20": "h20_iac", "H32": "h32_dns",
 			"H42": "h42_specdrift", "H43": "h43_egress", "H56": "h56_liveuser",
-			"H57": "h57_lite",
+			"H57": "h57_lite", "H58": "h58_census",
 		}, out, skips)
 	{
 		h43n := 0
@@ -647,7 +659,6 @@ func RunInventory(c *core.Client, inv discovery.Inventory, scope *core.Scope) ([
 			}
 		}
 		emitHunter("H54", 0, true, 0, "shares H43 egress block - rows counted once under H43, not double-counted here (phase374 H54)")
-		emitHunter("H58", 0, false, 0, "h58: census/key-custody probe not wired in pack-inventory (census/key-custody ka inventory source hi nahi hai) — not covered")
 	}
 	return out, skips
 }

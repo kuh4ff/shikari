@@ -18,7 +18,7 @@ import (
 // client; identity values are hashed before any storage.
 type IdentityProbeFunc func(url string, headers map[string]string) (status int, body string, err error)
 
-var identityFieldRe = regexp.MustCompile(`(?i)"(id|user_id|uid|email|username|account_id)"\s*:\s*"?([^",}\s]+)"?`)
+var identityFieldRe = regexp.MustCompile(`(?i)"(id|user_id|uid|email|username|user|account_id)"\s*:\s*"?([^",}\s]+)"?`)
 
 // ExtractIdentityHash pulls a stable identity value (id /
 // email / username) from a JSON-ish body and hashes it.
@@ -44,7 +44,7 @@ func findIdentity(v any, depth int) string {
 	}
 	switch t := v.(type) {
 	case map[string]any:
-		for _, k := range []string{"id", "user_id", "uid", "email", "username", "account_id"} {
+		for _, k := range []string{"id", "user_id", "uid", "email", "username", "user", "account_id"} {
 			if raw, ok := t[k]; ok {
 				switch x := raw.(type) {
 				case string:

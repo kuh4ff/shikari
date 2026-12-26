@@ -121,6 +121,12 @@ func leaseNext2Rate(tool string, argv []string) bool {
 			"--format", "--output", "--keyboard") {
 			return false
 		}
+		// NEXT18: bundle -rp popularity bhi hai
+		// (Ruby bundle), exact -p check use dekhta
+		// hi nahi tha.
+		if argvBundledShortHas(argv, "p") {
+			return false
+		}
 		positional := 0
 		for i := 1; i < len(argv); i++ {
 			a := argv[i]
@@ -159,6 +165,13 @@ func leaseNext2Rate(tool string, argv []string) bool {
 			}
 		}
 		if header != 1 || succURLTokens(argv) != 1 {
+			return false
+		}
+		// NEXT18: bundle/attached widening check
+		// flag (-ep, -p443) exact-naam refusal
+		// list se bach jata tha.
+		if argvBundledShortHas(argv, "eEsSpPgGxXcUHICTRBWALFJD") ||
+			argvAttachedShortHas(argv, "eEsSpPgGxXcUHICTRBWALFJD") {
 			return false
 		}
 		return !argvHasFlag(argv,

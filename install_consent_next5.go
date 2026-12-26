@@ -58,7 +58,10 @@ type installConsentRecord struct {
 	Failed    map[string]string    `json:"failed,omitempty"`
 	Skipped   []installConsentSkip `json:"skipped,omitempty"`
 	Downloads int                  `json:"downloads_started"`
-	Note      string               `json:"note"`
+	// Preflight is the NEXT21 quota-aware writable-space verdict
+	// taken before consent (nil on old records).
+	Preflight *tools.InstallPreflight `json:"preflight,omitempty"`
+	Note      string                  `json:"note"`
 }
 
 type installConsentSkip struct {
@@ -147,7 +150,35 @@ func runInstallConsentFlow(args []string, runDir string, in io.Reader, out io.Wr
 	fmt.Fprintf(out, "install-consent: %d tool(s) to install, ~%s estimated download+disk (estimate, actual varies): %s%s\n",
 		installable, tools.HumanBytes(plan.EstBytes), strings.Join(shown, ", "), more)
 	fmt.Fprintf(out, "install-consent: destination %s (per-user, no admin/sudo); checksum-verified install routes; interrupted downloads resume from .part\n", plan.Bundled)
+	// NEXT21 quota-aware preflight: statfs free is quota-blind
+	// (42 GB free, EDQUOT at MB headroom, NEXT20 live), so probe
+	// real writable space BEFORE the consent question. Short
+	// space = named warning + fitting subset suggestion up
+	// front, smallest-first install order, never a 25-minute
+	// grind discovering it tool by tool.
+	preflight := tools.PreflightInstall(append(append([]tools.ConsentTool{}, plan.Native...), plan.WSL...), plan.EstBytes)
+	rec.Preflight = &preflight
+	if preflight.Probe.Short() {
+		fmt.Fprintf(out, "install-consent: WARNING space short - %s; plan estimate ~%s for %d tool(s)\n",
+			preflight.Probe.Reason, tools.HumanBytes(plan.EstBytes), installable)
+		fmt.Fprintf(out, "install-consent: %s\n", preflight.Suggestion)
+		fmt.Fprintln(out, "install-consent: Yes karne par smallest-first install hoga, space khatam hote hi baaki named-abort (grind nahi); gates unchanged")
+	} else if preflight.Probe.Kind == "unknown" {
+		fmt.Fprintf(out, "install-consent: space check: %s\n", preflight.Probe.Reason)
+	}
 
+	// NEXT21 saved install consent (install_consent_persist_next21.go):
+	// explicit Yes persists for exactly the consented tool names.
+	if hasFlag(args, "--forget-install-consent") {
+		if removed := forgetSavedInstallConsent(runDir); len(removed) > 0 {
+			fmt.Fprintf(out, "install-consent: saved consent forgotten (%s) - consent will be asked again\n", strings.Join(removed, ", "))
+		} else {
+			fmt.Fprintln(out, "install-consent: no saved consent to forget")
+		}
+	}
+	saved, savedPath := loadSavedInstallConsent(runDir)
+	covered, remainder := savedCoverage(saved, names)
+	consentNames := names // tools this run's consent covers
 	decision := ""
 	switch {
 	case noInstall:
@@ -156,6 +187,24 @@ func runInstallConsentFlow(args []string, runDir string, in io.Reader, out io.Wr
 		decision = "env-off"
 	case yes:
 		decision = "yes-flag"
+	case saved != nil && len(remainder) == 0:
+		decision = "saved-consent"
+		fmt.Fprintf(out, "install-consent: saved consent applied from %s (%d tool(s) consented %s; revoke: --forget-install-consent; --no-install overrides)\n",
+			savedPath, len(covered), saved.SavedAt)
+	case saved != nil && len(covered) > 0 && !interactive:
+		decision = "saved-consent-partial"
+		consentNames = covered
+		fmt.Fprintf(out, "install-consent: saved consent covers %d/%d tool(s) (%s); %d never-consented tool(s) named-skip (consent is never assumed for new names): %s\n",
+			len(covered), installable, savedPath, len(remainder), strings.Join(remainder, ", "))
+	case saved != nil && len(covered) > 0 && interactive:
+		fmt.Fprintf(out, "install-consent: saved consent covers %d/%d tool(s); %d naye tool(s) ke liye alag consent chahiye: %s\n",
+			len(covered), installable, len(remainder), strings.Join(remainder, ", "))
+		if askInstallConsent(in, out, len(remainder), plan.EstBytes) == "prompt-yes" {
+			decision = "prompt-yes"
+		} else {
+			decision = "saved-consent-partial"
+			consentNames = covered
+		}
 	case !interactive:
 		if huntSource == "tui" {
 			decision = "not-asked-tui"
@@ -166,8 +215,23 @@ func runInstallConsentFlow(args []string, runDir string, in io.Reader, out io.Wr
 		decision = askInstallConsent(in, out, installable, plan.EstBytes)
 	}
 	rec.Decision = decision
+	// Persist ONLY an explicit interactive Yes (prompt, or the
+	// TUI card which arrives as --yes + tuiInstallConsent=yes,
+	// or --install-consent yes from a detached TUI child,
+	// NEXT22). A typed --yes alone never persists.
+	cardYes := tuiInstallConsent == "yes" || flagVal(args, "--install-consent", "") == "yes"
+	if decision == "prompt-yes" || (decision == "yes-flag" && cardYes) {
+		via := "prompt-yes"
+		if cardYes {
+			via = "card-yes"
+		}
+		if p := saveInstallConsent(runDir, via, names, plan.EstBytes); p != "" {
+			fmt.Fprintf(out, "install-consent: Yes saved for %d tool name(s) in %s - next hunt same tools ke liye dobara nahi puchega (naya tool = naya consent; revoke --forget-install-consent)\n", len(names), p)
+		}
+	}
 
-	if decision != "yes-flag" && decision != "prompt-yes" {
+	if decision != "yes-flag" && decision != "prompt-yes" &&
+		decision != "saved-consent" && decision != "saved-consent-partial" {
 		// Bina consent download 0. Every installable tool gets
 		// a named skip reason in the record + missing-tools
 		// aggregate the report already ships.
@@ -193,19 +257,45 @@ func runInstallConsentFlow(args []string, runDir string, in io.Reader, out io.Wr
 	// fallbacks an install may need (pinned, checksum-verified,
 	// no sudo) — same rule as `tools install --yes`.
 	tools.SetGoBootstrapConsent(true)
+	if decision == "saved-consent-partial" {
+		for _, n := range remainder {
+			reason := "install-consent-not-covered: saved consent does not cover this tool name and no consent was given this run"
+			rec.Skipped = append(rec.Skipped, installConsentSkip{Tool: n, Reason: reason})
+			recordConsentMissing(runDir, n, reason)
+		}
+	}
+	consentSet := map[string]bool{}
+	for _, n := range consentNames {
+		consentSet[n] = true
+	}
 	fmt.Fprintf(out, "install-consent: consent clear (%s) - installing %d tool(s), then hunt. Approve gates unchanged: --yes grants no payload/exploit approval.\n",
-		decision, installable)
+		decision, len(consentNames))
+	// NEXT21: TUI hunt stdout goes to the scan log file, so
+	// card-Yes progress was invisible live. Mirror it into
+	// checkpoints.jsonl, which the live log tail renders.
+	appendInstallCheckpoint(runDir, fmt.Sprintf("consent clear (%s) - installing %d tool(s), then hunt", decision, len(consentNames)))
 	missingPlan := tools.MissingPlan{Manual: map[string]string{}, Unknown: map[string]string{}}
 	byName := map[string]tools.ConsentTool{}
+	// NEXT21: space-short plans install smallest-first (native
+	// lane); consent scope unchanged, every consented tool is
+	// attempted or named-aborted by the disk-full abort.
+	nativeOrder := tools.OrderForSpace(plan.Native, preflight)
+	for _, name := range nativeOrder {
+		if consentSet[name] {
+			missingPlan.Windows = append(missingPlan.Windows, name)
+		}
+	}
 	for _, r := range plan.Native {
-		missingPlan.Windows = append(missingPlan.Windows, r.Name)
 		byName[r.Name] = r
 	}
 	for _, r := range plan.WSL {
-		missingPlan.WSL = append(missingPlan.WSL, r.Name)
+		if consentSet[r.Name] {
+			missingPlan.WSL = append(missingPlan.WSL, r.Name)
+		}
 		byName[r.Name] = r
 	}
-	rec.Downloads = installable
+	rec.Downloads = len(consentNames)
+	installable = len(consentNames) // progress denominator = consented set
 	idx := 0
 	res := tools.InstallMissingProgress(context.Background(), missingPlan, installOne, installWSL,
 		func(name, status, detail string) {
@@ -213,13 +303,23 @@ func runInstallConsentFlow(args []string, runDir string, in io.Reader, out io.Wr
 			case "start":
 				idx++
 				r := byName[name]
-				fmt.Fprintf(out, "install-consent: [%d/%d] %s (%s, ~%s est) ...\n",
-					idx, installable, name, r.Method, tools.HumanBytes(r.EstBytes))
+				pct := 0
+				if installable > 0 {
+					pct = (idx - 1) * 100 / installable
+				}
+				fmt.Fprintf(out, "install-consent: [%d/%d] %d%% %s (%s, ~%s est) ...\n",
+					idx, installable, pct, name, r.Method, tools.HumanBytes(r.EstBytes))
+				appendInstallCheckpoint(runDir, fmt.Sprintf("[%d/%d] %d%% installing %s (~%s est)", idx, installable, pct, name, tools.HumanBytes(r.EstBytes)))
+			case "retry":
+				fmt.Fprintf(out, "install-consent: retry %s once (transient failure, download resumes)\n", name)
+				appendInstallCheckpoint(runDir, "retry "+name+" once (transient failure, download resumes)")
 			case "ok":
 				fmt.Fprintf(out, "install-consent: ok %s\n", name)
+				appendInstallCheckpoint(runDir, "ok "+name)
 			case "fail":
 				fmt.Fprintf(out, "install-consent: FAIL %s: %s (named skip, hunt continues; retry resumes)\n",
 					name, core.Redact(detail))
+				appendInstallCheckpoint(runDir, "FAIL "+name+": "+core.Redact(detail)+" (named skip, hunt continues)")
 			}
 		})
 	rec.Installed = res.Installed
@@ -235,6 +335,12 @@ func runInstallConsentFlow(args []string, runDir string, in io.Reader, out io.Wr
 	}
 	fmt.Fprintf(out, "install-consent: done - %d installed, %d failed (distinct, of %d consented); hunt ab shuru\n",
 		len(rec.Installed), len(res.Failed), installable)
+	appendInstallCheckpoint(runDir, fmt.Sprintf("done - %d installed, %d failed (distinct, of %d consented); hunt starting", len(rec.Installed), len(res.Failed), installable))
+	if len(rec.Installed) > 0 {
+		if g := toolsPathGuidance(); g != "" {
+			fmt.Fprintln(out, "install-consent: "+g)
+		}
+	}
 	writeInstallConsentRecord(runDir, rec)
 	return rec, nil
 }
@@ -280,7 +386,36 @@ func writeInstallConsentRecord(runDir string, rec installConsentRecord) {
 	sort.Slice(rec.Skipped, func(i, j int) bool { return rec.Skipped[i].Tool < rec.Skipped[j].Tool })
 	data, err := json.MarshalIndent(rec, "", "  ")
 	if err != nil {
+		fmt.Fprintf(os.Stderr, "install-consent: WARNING record marshal failed: %s\n", core.Redact(err.Error()))
 		return
 	}
-	_ = os.WriteFile(filepath.Join(runDir, "install-consent.json"), append(data, '\n'), 0o644)
+	if err := os.WriteFile(filepath.Join(runDir, "install-consent.json"), append(data, '\n'), 0o644); err != nil {
+		// NEXT20 live: quota-full silently ate this record, so
+		// the run had no install audit trail and nothing said
+		// so. Named, never silent.
+		fmt.Fprintf(os.Stderr, "install-consent: WARNING install-consent.json not written (%s) - install outcome above is the record\n", core.Redact(err.Error()))
+	}
+}
+
+// appendInstallCheckpoint mirrors one install-progress line
+// into runDir/checkpoints.jsonl (step install-consent) so the
+// live TUI log tail shows card-Yes download progress while it
+// happens. Best-effort: failure never blocks install/hunt.
+func appendInstallCheckpoint(runDir, detail string) {
+	if runDir == "" {
+		return
+	}
+	data, err := json.Marshal(map[string]any{
+		"ts": time.Now().UTC().Format(time.RFC3339), "step": "install-consent",
+		"item": "tools", "status": "running", "detail": detail,
+	})
+	if err != nil {
+		return
+	}
+	f, err := os.OpenFile(filepath.Join(runDir, "checkpoints.jsonl"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
+	if err != nil {
+		return
+	}
+	defer f.Close()
+	_, _ = f.Write(append(data, '\n'))
 }

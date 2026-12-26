@@ -49,6 +49,189 @@ type aiSummary struct {
 	Cards     int
 }
 
+// oastSummary is the NEXT20 OAST hisaab: distinct correlation
+// tokens by status (latest row per token), self-test canaries
+// counted separately and never as findings, plus the hunt
+// interactsh-client.json channel verdict when recorded.
+type oastSummary struct {
+	Recorded    bool
+	Distinct    int
+	Pending     int
+	Hit         int
+	LateHit     int
+	SelfTest    int
+	Rungs       map[string]int
+	Protocols   map[string]int
+	PendingRows []string
+	Channel     string
+	Degraded    bool
+	ChannelNote string
+	Callbacks   int
+}
+
+// authIDORSummary is the NEXT21 auth/IDOR hisaab: live
+// session count + banner/blocked from auth-surface.json,
+// extracted/tested/leaked + selection + expired roles from
+// idor-report.json. Before, report.md had no auth/IDOR
+// section at all -- a pair-live hunt and a dead-test-b hunt
+// differed only in a coverage-line clause.
+type authIDORSummary struct {
+	Recorded       bool
+	LiveSessions   int
+	Banner         string
+	Blocked        string
+	RawUnauth      int
+	DistinctPats   int
+	IDORRecorded   bool
+	Extracted      int
+	Tested         int
+	Leaked         int
+	Selection      string
+	Mode           string
+	SkippedExpired []string
+	LiveStates     []string // "role=state" hash-only safe
+}
+
+func loadAuthIDORSummary(runDir string) authIDORSummary {
+	var s authIDORSummary
+	if data, err := os.ReadFile(filepath.Join(runDir, "auth-surface.json")); err == nil {
+		var rec struct {
+			LiveSessions     int    `json:"live_sessions"`
+			RawUnauth        int    `json:"raw_unauth_401_403"`
+			DistinctPatterns int    `json:"distinct_patterns"`
+			Banner           string `json:"banner"`
+			Blocked          string `json:"blocked"`
+		}
+		if json.Unmarshal(data, &rec) == nil {
+			s.Recorded = true
+			s.LiveSessions = rec.LiveSessions
+			s.RawUnauth = rec.RawUnauth
+			s.DistinctPats = rec.DistinctPatterns
+			s.Banner = rec.Banner
+			s.Blocked = rec.Blocked
+		}
+	}
+	if data, err := os.ReadFile(filepath.Join(runDir, "idor-report.json")); err == nil {
+		var rep struct {
+			Extracted      int      `json:"extracted"`
+			Tested         int      `json:"tested"`
+			Leaked         int      `json:"leaked"`
+			Selection      string   `json:"selection"`
+			Mode           string   `json:"mode"`
+			SkippedExpired []string `json:"skipped_expired"`
+			Live           []struct {
+				Role  string `json:"role"`
+				State string `json:"state"`
+			} `json:"live_check"`
+		}
+		if json.Unmarshal(data, &rep) == nil {
+			s.IDORRecorded = true
+			s.Extracted, s.Tested, s.Leaked = rep.Extracted, rep.Tested, rep.Leaked
+			s.Selection, s.Mode = rep.Selection, rep.Mode
+			s.SkippedExpired = rep.SkippedExpired
+			for _, l := range rep.Live {
+				s.LiveStates = append(s.LiveStates, l.Role+"="+l.State)
+			}
+		}
+	}
+	return s
+}
+
+func loadOASTSummary(runDir string) oastSummary {
+	s := oastSummary{Rungs: map[string]int{}, Protocols: map[string]int{}}
+	// Correlation store lives in the home config; the run dir
+	// may be the home, runs/<id> or sessions/<id>/runs/<id>.
+	var data []byte
+	for _, cand := range []string{
+		filepath.Join(runDir, "config", "oast-correlations.jsonl"),
+		filepath.Join(runDir, "..", "config", "oast-correlations.jsonl"),
+		filepath.Join(runDir, "..", "..", "config", "oast-correlations.jsonl"),
+		filepath.Join(runDir, "..", "..", "..", "config", "oast-correlations.jsonl"),
+		filepath.Join(runDir, "oast-correlations.jsonl"),
+	} {
+		if b, err := os.ReadFile(cand); err == nil && len(b) > 0 {
+			data = b
+			break
+		}
+	}
+	type rec struct {
+		Token    string `json:"token"`
+		Class    string `json:"class"`
+		Hunter   string `json:"hunter"`
+		Method   string `json:"method"`
+		Endpoint string `json:"endpoint"`
+		Param    string `json:"param"`
+		Status   string `json:"status"`
+		Rung     string `json:"rung"`
+		Protocol string `json:"protocol"`
+	}
+	latest := map[string]rec{}
+	var order []string
+	for _, line := range strings.Split(string(data), "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+		var r rec
+		if json.Unmarshal([]byte(line), &r) != nil || r.Token == "" {
+			continue
+		}
+		if _, seen := latest[r.Token]; !seen {
+			order = append(order, r.Token)
+		}
+		latest[r.Token] = r
+	}
+	for _, tok := range order {
+		r := latest[tok]
+		if r.Class == "self-test" || strings.HasPrefix(tok, "shikari-setup-") {
+			s.SelfTest++
+			continue
+		}
+		s.Distinct++
+		switch r.Status {
+		case "hit":
+			s.Hit++
+		case "late-hit":
+			s.LateHit++
+		default:
+			s.Pending++
+			if len(s.PendingRows) < 20 {
+				s.PendingRows = append(s.PendingRows, fmt.Sprintf("%s %s param=%s hunter=%s class=%s (pending: no callback observed yet, late-poll on next run)", r.Method, r.Endpoint, r.Param, r.Hunter, r.Class))
+			}
+		}
+		if r.Rung != "" {
+			s.Rungs[r.Rung]++
+		}
+		if r.Protocol != "" {
+			s.Protocols[strings.ToLower(r.Protocol)]++
+		}
+	}
+	s.Recorded = s.Distinct > 0 || s.SelfTest > 0
+	// Hunt channel verdict (interactsh-client.json).
+	for _, cand := range []string{
+		filepath.Join(runDir, "interactsh-client.json"),
+		filepath.Join(runDir, "discovery", "interactsh-client.json"),
+	} {
+		b, err := os.ReadFile(cand)
+		if err != nil {
+			continue
+		}
+		var st struct {
+			Channel   string   `json:"channel"`
+			Degraded  bool     `json:"degraded"`
+			Reason    string   `json:"reason"`
+			Callbacks []string `json:"callbacks"`
+		}
+		if json.Unmarshal(b, &st) == nil {
+			s.Channel, s.Degraded, s.ChannelNote = st.Channel, st.Degraded, st.Reason
+			s.Callbacks = len(st.Callbacks)
+			s.Recorded = true
+		}
+		break
+	}
+	return s
+}
+
 // loadReportSections folds multiflow-jobs.jsonl,
 // manual-tasks.jsonl, ai-decisions/ai-cards.jsonl and the
 // manual seed census into the model.
@@ -59,6 +242,8 @@ func loadReportSections(m *bundleModel, runDir string) {
 		Decisions: countJSONLLines(filepath.Join(runDir, "ai-decisions.jsonl")),
 		Cards:     countJSONLLines(filepath.Join(runDir, "ai-cards.jsonl")),
 	}
+	m.OAST = loadOASTSummary(runDir)
+	m.AuthIDOR = loadAuthIDORSummary(runDir)
 }
 
 func loadMultiflowSummary(runDir string) multiflowSummary {
@@ -228,6 +413,53 @@ func reportSectionsMD(m *bundleModel) string {
 		fmt.Fprintf(&b, "- AI note: %s\n", redactBundleText(m.AINote))
 	}
 	b.WriteString("\n")
+
+	b.WriteString("## Auth / IDOR coverage\n\n")
+	au := m.AuthIDOR
+	if !au.Recorded && !au.IDORRecorded {
+		b.WriteString("- Auth/IDOR: not-recorded -- no auth-surface.json / idor-report.json in run dir (hunt did not reach the auth lane or pre-dates it); authenticated coverage unproven, never read as tested. Capture test-a/test-b (`shikari auth capture --role test-a --target <host> --own-account`, then test-b), verify `shikari auth test`, re-run hunt.\n\n")
+	} else {
+		verdict := "pair live+distinct recorded - IDOR swap lane testable"
+		if au.LiveSessions == 0 {
+			verdict = "BLOCKED - no live session, authenticated surface NOT tested, IDOR coverage 0"
+		} else if au.LiveSessions == 1 {
+			verdict = "DEGRADED - only 1 live session, IDOR swap NOT tested (needs test-a AND test-b live+distinct)"
+		}
+		fmt.Fprintf(&b, "- Auth sessions: %d live (live-check at hunt start, expired excluded; states: %s). Verdict: %s. Unauthenticated 401/403: %d across %d distinct auth-surface pattern(s). Session values never recorded (roles/states/hashes only).\n",
+			au.LiveSessions, strings.Join(au.LiveStates, ", "), verdict, au.RawUnauth, au.DistinctPats)
+		if au.Banner != "" {
+			fmt.Fprintf(&b, "- Coverage hole: %s\n", redactBundleText(au.Banner))
+		}
+		if au.Blocked != "" {
+			fmt.Fprintf(&b, "- Blocked/degraded record: %s\n", redactBundleText(au.Blocked))
+		}
+		if au.IDORRecorded {
+			fmt.Fprintf(&b, "- IDOR swap (hunt auto-use of stored sessions, own objects only): extracted %d candidate endpoint(s), tested %d, leaked %d distinct endpoint(s). Selection: %s. Leaked = candidate evidence for validate, payable 0 claimed until confirmed.\n",
+				au.Extracted, au.Tested, au.Leaked, redactBundleText(au.Selection))
+			if len(au.SkippedExpired) > 0 {
+				fmt.Fprintf(&b, "- Expired session(s) skipped: %s - re-capture each (`shikari auth capture --role <role> --target <host> --own-account`), verify `shikari auth test`, re-run.\n", strings.Join(au.SkippedExpired, ", "))
+			}
+		} else {
+			b.WriteString("- IDOR swap: not-recorded -- idor-report.json missing (a01 module not scheduled this run); swap coverage unproven.\n")
+		}
+		b.WriteString("\n")
+	}
+
+	b.WriteString("## OAST callbacks\n\n")
+	oa := m.OAST
+	if !oa.Recorded {
+		b.WriteString("- OAST: not-recorded -- no correlation store (config/oast-correlations.jsonl) and no interactsh-client.json for this run; blind-callback proof unavailable, which is not proof no callback happened. Enable with `shikari setup --only oast --oast-managed --probe`.\n\n")
+	} else {
+		fmt.Fprintf(&b, "- OAST correlation: %d distinct probe token(s) (latest row per token; self-test canaries %d counted separately, never findings): hit %d, late-hit %d, pending %d. Rungs: %s. Protocols: %s. A callback alone is one signal (candidate/needs-review), never a confirmed finding by itself; payable 0 claimed.\n",
+			oa.Distinct, oa.SelfTest, oa.Hit, oa.LateHit, oa.Pending, sortedCountPairs(oa.Rungs), sortedCountPairs(oa.Protocols))
+		if oa.Channel != "" || oa.ChannelNote != "" {
+			fmt.Fprintf(&b, "- OAST channel: %s degraded=%v callbacks harvested %d. %s\n", oa.Channel, oa.Degraded, oa.Callbacks, redactBundleText(oa.ChannelNote))
+		}
+		for _, row := range oa.PendingRows {
+			fmt.Fprintf(&b, "- OAST pending: %s\n", redactBundleText(row))
+		}
+		b.WriteString("\n")
+	}
 
 	man := m.Manual
 	if man.Flows == 0 {

@@ -187,8 +187,14 @@ func BuildScanArgv(flowID, target string, attrs map[string]string, rate int) ([]
 		if !strings.Contains(u, "FUZZ") {
 			u = strings.TrimSuffix(u, "/") + "/FUZZ"
 		}
+		// NEXT22: -noninteractive + -maxtime bound, parity
+		// with flowargv/wave9/orchestrate ffuf argv. This
+		// multiflow hunt path was the one ffuf argv left
+		// unbounded: a silent run could only end by
+		// toolwatch/watchdog kill at 0 bytes.
 		argv := []string{"ffuf", "-u", u, "-w", wl, "-mc", "200,301,302,403",
-			"-s", "-json", "-rate", r, "-t", "2", "-ac", "-timeout", "5"}
+			"-s", "-json", "-rate", r, "-t", "2", "-ac", "-timeout", "5",
+			"-noninteractive", "-maxtime", "300"}
 		if hdr, herr := scanHeaderOptional(flowID, attrs); herr != nil {
 			return nil, herr
 		} else if hdr != "" {
@@ -235,7 +241,7 @@ func BuildScanArgv(flowID, target string, attrs map[string]string, rate int) ([]
 		}
 		return []string{"ffuf", "-u", base, "-H", "Host: FUZZ." + domain,
 			"-w", wl, "-mc", "200,301,302,403", "-s", "-json", "-rate", r,
-			"-t", "2", "-ac", "-timeout", "5"}, nil
+			"-t", "2", "-ac", "-timeout", "5", "-noninteractive", "-maxtime", "300"}, nil
 
 	case "ffuf.param-fuzz":
 		raw, err := scanURL(flowID, target, attrs, "url")
@@ -259,7 +265,7 @@ func BuildScanArgv(flowID, target string, attrs map[string]string, rate int) ([]
 		// NEXT10.md). -json NDJSON parser ke liye.
 		return []string{"ffuf", "-u", u.String(), "-w", wl,
 			"-mc", "200,301,302,403", "-s", "-json", "-rate", r, "-t", "2",
-			"-timeout", "5"}, nil
+			"-timeout", "5", "-noninteractive", "-maxtime", "300"}, nil
 
 	// ---- arjun ------------------------------------------
 	case "arjun.hidden-params", "arjun.json-body-params", "arjun.f3-import-mode",

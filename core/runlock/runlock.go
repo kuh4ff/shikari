@@ -127,6 +127,16 @@ func (l *Lock) Release() {
 // Path returns the lock file path.
 func (l *Lock) Path() string { return l.path }
 
+// PidAlive reports whether pid is a live process on this
+// machine (NEXT22: the TUI report-auto lock uses it so a
+// marker left by a killed TUI is replaced immediately
+// instead of blocking report generation for the stale
+// window). Conservative: unknown means alive.
+func PidAlive(pid int) bool { return pidAlive(pid) }
+
+// LockFilePID parses "pid N ..." from a lock/marker file.
+func LockFilePID(path string) (int, bool) { return lockFilePID(path) }
+
 // lockFilePID parses "pid N ..." from a lock file.
 func lockFilePID(path string) (int, bool) {
 	data, err := os.ReadFile(path)

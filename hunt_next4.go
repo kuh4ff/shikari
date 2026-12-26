@@ -18,7 +18,9 @@ import (
 )
 
 func huntBasesFromInventory(inv discovery.Inventory, s *core.Scope) []string {
-	if s == nil || len(s.Bases) > 0 {
+	if s == nil || len(s.Bases) > 0 || s.SeedOrigin != "" {
+		// NEXT21: --base-url (Bases) and the user-typed seed
+		// origin both outrank inventory-derived bases.
 		return nil
 	}
 	seen := map[string]bool{}

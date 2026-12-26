@@ -272,6 +272,13 @@ func (m AppModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 		}
 		// fall through to lane hover handling for motion
+		if _, isWheel := msg.(tea.MouseWheelMsg); isWheel {
+			// Wheel over nav/header/footer used to be a
+			// silent no-op (NEXT18 live): name where the
+			// wheel does scroll.
+			m.Lane.Note = "wheel: nothing to scroll there - wheel over the main pane or inspector, pgup/pgdn scrolls main, shift+pgup/pgdn inspector"
+			return m, nil
+		}
 		if _, isMotion := msg.(tea.MouseMotionMsg); !isMotion {
 			return m, nil
 		}
@@ -291,7 +298,11 @@ func (m AppModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					} else {
 						m.inspOffset = p.Offset
 					}
-					if p.Offset == before && !p.Scrollable() {
+					if p.Offset == before {
+						// Track click at the edge (or
+						// content-fit) used to be
+						// silent when scrollable
+						// (NEXT18 live).
 						m.Lane.Note = scrollNote("scrollbar", p, before)
 					}
 					return m, nil
@@ -307,6 +318,36 @@ func (m AppModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			(m.Lane.Screen == "lanea" && m.Lane.LaneAFrame == 56)
 		typingSurface = typing
 		switch msg.String() {
+		case "shift+pgdn", "shift+pgdown", "ctrl+pgdn", "ctrl+pgdown",
+			"shift+pgup", "shift+pageup", "ctrl+pgup", "ctrl+pageup",
+			"shift+home", "shift+end":
+			// Inspector keyboard scroll (NEXT18): the
+			// inspector pane was wheel/track-only, so a
+			// keyboard-only user could never read past
+			// its first window. Shift/ctrl+page keys
+			// scroll it; typing surfaces keep the key
+			// (their default note names it).
+			if !typing {
+				m.refreshPanes()
+				if len(m.panes) > 1 && m.panes[1] != nil {
+					p := m.panes[1]
+					before := p.Offset
+					plain := map[string]string{
+						"shift+pgdn": "pgdn", "shift+pgdown": "pgdn",
+						"ctrl+pgdn": "pgdn", "ctrl+pgdown": "pgdn",
+						"shift+pgup": "pgup", "shift+pageup": "pgup",
+						"ctrl+pgup": "pgup", "ctrl+pageup": "pgup",
+						"shift+home": "home", "shift+end": "end",
+					}[msg.String()]
+					if p.HandleKey(plain) {
+						m.inspOffset = p.Offset
+						m.Lane.Note = "inspector " + scrollNote(msg.String(), p, before)
+						return m, nil
+					}
+				}
+				m.Lane.Note = "inspector: not shown at this size - widen the terminal, pgup/pgdn scrolls the main pane"
+				return m, nil
+			}
 		case "pgdn", "pgdown", "pagedown", "pgup", "pageup", "ctrl+d", "ctrl+u", "home", "end":
 			// Typing surfaces own every scroll key, not just
 			// ctrl+u clear (NEXT16B): pgdn/home/end/ctrl+d
@@ -436,7 +477,7 @@ func RunAppShell(data Lane2Data) (string, error) {
 		fmt.Printf("run bare `shikari` in a terminal for the interactive shell; `shikari tui` session screen, `shikari doctor` health\n")
 		return "summary", nil
 	}
-	prog := tea.NewProgram(WrapObserver(NewAppModel(data)))
+	prog := tea.NewProgram(WrapObserver(NewAppModel(data)), ProgramOptions()...)
 	final, err := prog.Run()
 	if err != nil {
 		return "", err

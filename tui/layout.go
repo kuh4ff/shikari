@@ -149,6 +149,27 @@ func truncate(s string, w int) string {
 	return string(r[:w-1]) + "…"
 }
 
+// truncateWords cuts s to w runes at a word boundary with …
+// (footer feedback notes used to cut mid-word: "nothing to
+// valid" for "nothing to validate", NEXT21 live journey).
+func truncateWords(s string, w int) string {
+	if w <= 0 {
+		return ""
+	}
+	r := []rune(s)
+	if len(r) <= w {
+		return s
+	}
+	if w <= 1 {
+		return "…"
+	}
+	cut := string(r[:w-1])
+	if i := strings.LastIndex(cut, " "); i > w/2 {
+		cut = cut[:i]
+	}
+	return strings.TrimRight(cut, " ,;—-") + "…"
+}
+
 // truncateMiddle cuts s to w runes keeping the head and the tail
 // with … in the middle (brief §5: URLs truncate middle, e.g.
 // "…/cdn-cgi/…/chl_page/v1?ray=…") — the host and the query tail
@@ -243,11 +264,18 @@ func fitLines(lines []string, w int) []string {
 	}
 	out := make([]string, 0, len(lines))
 	for _, ln := range lines {
-		if lipgloss.Width(ln) <= w {
-			out = append(out, ln)
-			continue
+		// NEXT19 human: an embedded newline in one content
+		// line rendered as two panel rows, pushing the live
+		// footer band (feedback note included) off the bottom
+		// on the finished/results screens. Split first so a
+		// panel is always exactly its declared height.
+		for _, part := range strings.Split(ln, "\n") {
+			if lipgloss.Width(part) <= w {
+				out = append(out, part)
+				continue
+			}
+			out = append(out, wrapLine(stripANSI(part), w)...)
 		}
-		out = append(out, wrapLine(stripANSI(ln), w)...)
 	}
 	return out
 }

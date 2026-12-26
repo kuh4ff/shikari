@@ -75,7 +75,11 @@ func pacingDelayMs(tool, name, val string) (float64, bool) {
 		}{{"ms", 1}, {"s", 1000}, {"m", 60000}} {
 			if strings.HasSuffix(raw, suf.s) {
 				f, err := strconv.ParseFloat(strings.TrimSuffix(raw, suf.s), 64)
-				if err != nil || f <= 0 {
+				// NEXT19: NaN par f<=0 false hai --
+				// finite check bina NaN/Inf delay
+				// rate=1 fake lease deta tha.
+				if err != nil || f <= 0 ||
+					math.IsNaN(f) || math.IsInf(f, 0) {
 					return 0, false
 				}
 				return f * suf.mult, true
@@ -85,7 +89,17 @@ func pacingDelayMs(tool, name, val string) (float64, bool) {
 	}
 	v := strings.TrimSpace(strings.TrimSuffix(raw, "ms"))
 	f, err := strconv.ParseFloat(v, 64)
-	if err != nil || f <= 0 {
+	if err != nil || f <= 0 ||
+		math.IsNaN(f) || math.IsInf(f, 0) {
+		return 0, false
+	}
+	// NEXT19: seconds-tool par ms suffix strip karke
+	// *1000 unit jhooth tha (sqlmap --delay=10ms).
+	if strings.HasSuffix(raw, "ms") &&
+		(laneLPacingSeconds[tool][name] ||
+			(name == "--delay" || name == "-delay") &&
+				delaySecondsTools[tool] ||
+			name == "-Pause") {
 		return 0, false
 	}
 	if laneLPacingSeconds[tool][name] {
@@ -100,7 +114,12 @@ func pacingDelayMs(tool, name, val string) (float64, bool) {
 			return f * 1000, true
 		}
 		return f, true
-	case "--throttle", "--sleep":
+	case "--throttle", "-throttle", "--sleep", "-sleep":
+		// NEXT18: exact single-dash roop bhi wahi ms
+		// pacing hai; pehle derivation use ignore
+		// karti thi, --sleep 1000 ke baad -sleep 1
+		// duplicate pin se bach jata tha (Perl
+		// single-dash lab proof, next18 file).
 		return f, true
 	case "-Pause":
 		return f * 1000, true
@@ -133,10 +152,39 @@ func isPacingFlag(tool, name string) bool {
 		return true
 	}
 	switch name {
-	case "--delay", "-delay", "--throttle", "--sleep", "-Pause":
+	case "--delay", "-delay", "--throttle", "-throttle",
+		"--sleep", "-sleep", "-Pause":
 		return true
 	}
 	return false
+}
+
+// attachedPacingFlag splits an attached pacing token
+// (-d0.01, -s1, -k1, -W1, -pi5) into flag + value, but
+// only where that short flag is a proven laneL pacing
+// flag for the tool. NEXT18: duplicate attached pacing
+// pin spaced pin ke peeche chhup jata tha. Unproven tool
+// par -d domain jaisa aam flag hai, attached roop pacing
+// nahi mana jata.
+func attachedPacingFlag(tool, name string) (string, string, bool) {
+	for _, flag := range []string{"-pi", "-d", "-s", "-k", "-W"} {
+		if !strings.HasPrefix(name, flag) ||
+			len(name) <= len(flag) {
+			continue
+		}
+		if !(laneLPacingSeconds[tool][flag] ||
+			laneLPacingMs[tool][flag] ||
+			laneLPacingDuration[tool][flag]) {
+			continue
+		}
+		val := name[len(flag):]
+		if _, err := strconv.ParseFloat(
+			strings.TrimSuffix(val, "ms"), 64); err != nil {
+			return "", "", false
+		}
+		return flag, val, true
+	}
+	return "", "", false
 }
 
 // laneLParFlags: per-tool concurrency flags jinka matlab
@@ -180,10 +228,75 @@ func argvParallelism(tool string, argv []string) (int, bool) {
 		if !hasVal && i+1 < len(argv) {
 			val = argv[i+1]
 		}
+		// NEXT18: attached numeric parallelism
+		// (-t50/-c50) proven laneL tool par count
+		// hota hai; unproven -t/-c attached bhi
+		// ambiguous refuse hai, spaced wala hi
+		// hisaab. Pehle -t50 derivation ko dikhta
+		// hi nahi tha, par=1 fake lease banta tha.
+		if len(name) > 2 && name[0] == '-' && name[1] != '-' &&
+			!hasVal {
+			// NEXT19: attached tail digit/sign/dot se
+			// shuru lekin clean int nahi (-t0/-t-5/
+			// -t1e2) proven/ambiguous short par refuse.
+			if short := name[:2]; (short == "-t" ||
+				short == "-c" || short == "-W" ||
+				short == "-x" || short == "-j") &&
+				(laneLParFlags[tool][short] ||
+					short == "-t" || short == "-c") &&
+				(name[2] >= '0' && name[2] <= '9' ||
+					name[2] == '+' || name[2] == '-' ||
+					name[2] == '.') &&
+				!next19CleanPosInt(name[2:]) {
+				return 0, false
+			}
+			if n, err := strconv.Atoi(name[2:]); err == nil &&
+				n > 0 {
+				short := name[:2]
+				switch short {
+				case "-t", "-c", "-W", "-x", "-j":
+					if !laneLParFlags[tool][short] {
+						if short == "-t" || short == "-c" {
+							return 0, false
+						}
+						continue
+					}
+					if seen {
+						// NEXT19: product overflow
+						// saturate -- bada par rate
+						// clamp 5 par hi rukta hai,
+						// negative overflow fake nahi.
+						if par > 1000000/n {
+							par = 1000000
+						} else {
+							par *= n
+						}
+					} else {
+						par = n
+						seen = true
+					}
+					continue
+				}
+			}
+		}
 		switch name {
-		case "--threads", "-threads", "--worker", "--workers",
-			"--concurrency", "-concurrency", "--max-threads":
-			if n, err := strconv.Atoi(strings.TrimSpace(val)); err == nil && n > 0 {
+		case "--threads", "-threads", "--worker", "-worker",
+			"--workers", "-workers",
+			"--concurrency", "-concurrency",
+			"--max-threads", "-max-threads":
+			// NEXT18: -worker/-workers/-max-threads
+			// exact single-dash (Go-style) parallelism
+			// bhi gin-ta hai; pehle -worker 50 pacing
+			// hisaab se bahar tha (webanalyze -worker
+			// pin pehle se census me hai).
+			// NEXT19: invalid long parallelism value
+			// (--threads 0/NaN/1e2/0x32/empty/missing)
+			// ignore hoke par=1 fake lease deta tha.
+			if !hasVal && i+1 >= len(argv) {
+				return 0, false
+			}
+			if n, err := strconv.Atoi(val); err == nil && n > 0 &&
+				next19PosIntRe.MatchString(val) {
 				// NEXT16B: duplicate long flag ka max
 				// (--threads 50 --threads 1 pehle par=1
 				// deta tha); short flag product pehle
@@ -192,21 +305,45 @@ func argvParallelism(tool string, argv []string) (int, bool) {
 					par = n
 				}
 				seen = true
+			} else {
+				return 0, false
 			}
 		case "-t", "-c", "-W", "-x", "-j":
-			n, err := strconv.Atoi(strings.TrimSpace(val))
-			if err != nil {
-				continue // non-numeric value: not a count
+			// NEXT19: pacing context me invalid short
+			// parallelism value (-t 0/NaN/1e2/missing)
+			// refuse hai; pehle non-numeric continue
+			// hoke par=1 fake lease banta tha. Hydra
+			// -W pacing hai, parallelism nahi.
+			if name == "-W" && laneLPacingSeconds[tool][name] {
+				continue
+			}
+			if next19ShortNonParExempt[tool][name] {
+				continue // secretz -t org hai, par nahi
+			}
+			if !laneLParFlags[tool][name] &&
+				name != "-t" && name != "-c" {
+				continue
+			}
+			if !hasVal && i+1 >= len(argv) {
+				return 0, false
+			}
+			n, err := strconv.Atoi(val)
+			if err != nil || n <= 0 ||
+				!next19PosIntRe.MatchString(val) {
+				return 0, false
 			}
 			if !laneLParFlags[tool][name] {
-				if name == "-t" || name == "-c" {
-					return 0, false
-				}
-				continue
+				// Ambiguous -t/-c numeric bhi refuse
+				// hai (gaps lane asal hisaab).
+				return 0, false
 			}
 			if n > 0 {
 				if seen {
-					par *= n
+					if par > 1000000/n {
+						par = 1000000
+					} else {
+						par *= n
+					}
 				} else {
 					par = n
 					seen = true
@@ -229,6 +366,11 @@ func pacingRateFromArgv(tool string, argv []string) (int, bool) {
 	if argvHasNoRateOrPacingTool(argv) {
 		return 0, false
 	}
+	if argvNext19Trap(argv) {
+		// NEXT19: invalid pin value / synonym / config
+		// shape pacing bound jhootha banata hai.
+		return 0, false
+	}
 	if ratePacingAbbrevTrap(argv) {
 		// NEXT17: --thr 50 / --del 0.01 abbreviation
 		// tool asal flag padhta hai, pacing hisaab
@@ -245,9 +387,19 @@ func pacingRateFromArgv(tool string, argv []string) (int, bool) {
 			name, val, hasVal = a[:eq], a[eq+1:], true
 		}
 		if !isPacingFlag(tool, name) {
-			continue
-		}
-		if !hasVal {
+			// NEXT18: attached pacing value (-d0.01
+			// xsstrike, -s wfuzz, -k gospider, -W
+			// hydra, -pi interactsh) proven laneL
+			// pacing flag par gin-ta hai; pehle
+			// -d 1 ke baad -d0.01 duplicate pin se
+			// bach jata tha. Unproven tool par -d
+			// domain jaisa aam flag hai, ignore.
+			if an, av, aok := attachedPacingFlag(tool, name); aok {
+				name, val = an, av
+			} else {
+				continue
+			}
+		} else if !hasVal {
 			if i+1 >= len(argv) {
 				return 0, false
 			}
@@ -343,10 +495,18 @@ func rewritePacingForGrant(tool string, argv []string, grant int) []string {
 		if eq := strings.Index(a, "="); eq > 0 && strings.HasPrefix(a, "-") {
 			name, val, hasVal = a[:eq], a[eq+1:], true
 		}
+		attached := false
 		if !isPacingFlag(tool, name) {
-			continue
+			// NEXT18: attached pacing token bhi
+			// grant par badhega, warna partial
+			// grant use outrun karega.
+			an, av, aok := attachedPacingFlag(tool, name)
+			if !aok {
+				continue
+			}
+			name, val, attached = an, av, true
 		}
-		if !hasVal && i+1 < len(out) {
+		if !hasVal && !attached && i+1 < len(out) {
 			val = out[i+1]
 		}
 		curMs, ok := pacingDelayMs(tool, name, val)
@@ -370,7 +530,9 @@ func rewritePacingForGrant(tool string, argv []string, grant int) []string {
 		} else {
 			rendered = strconv.Itoa(int(math.Ceil(wantMs)))
 		}
-		if hasVal {
+		if attached {
+			out[i] = name + rendered
+		} else if hasVal {
 			out[i] = name + "=" + rendered
 		} else if i+1 < len(out) {
 			out[i+1] = rendered

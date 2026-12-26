@@ -295,6 +295,14 @@ func (q *ToastQueue) toastLines(t Toast, width int) []string {
 // screen bounds for hover/click routing. It returns the block
 // and its placed rect. An empty queue returns ("", zero Rect).
 func (q *ToastQueue) Render(width, height int) (string, Rect) {
+	return q.renderReserve(width, height, 0)
+}
+
+// renderReserve is Render with bottomReserve rows kept clear
+// at the bottom edge (the live footer band lives there: a
+// toast spliced over it mangled both texts at 140 cols,
+// NEXT21 live journey).
+func (q *ToastQueue) renderReserve(width, height, bottomReserve int) (string, Rect) {
 	visible, overflow := q.Visible()
 	if len(visible) == 0 && overflow == 0 {
 		return "", Rect{}
@@ -341,7 +349,7 @@ func (q *ToastQueue) Render(width, height int) (string, Rect) {
 	if x < 0 {
 		x = 0
 	}
-	y := height - blockH
+	y := height - bottomReserve - blockH
 	if y < 0 {
 		y = 0
 	}
@@ -381,6 +389,17 @@ func (q *ToastQueue) Render(width, height int) (string, Rect) {
 // view. With no queued toasts it returns the base unchanged.
 func (q *ToastQueue) Overlay(base string, width, height int) string {
 	block, rect := q.Render(width, height)
+	if block == "" {
+		return base
+	}
+	return overlayAt(base, strings.Split(block, "\n"), rect.X, rect.Y, width, height)
+}
+
+// OverlayAboveFooter composites the toast block bottom-right
+// but keeps the last row (the footer band) untouched, so the
+// footer hints and the toast both stay readable.
+func (q *ToastQueue) OverlayAboveFooter(base string, width, height int) string {
+	block, rect := q.renderReserve(width, height, 1)
 	if block == "" {
 		return base
 	}

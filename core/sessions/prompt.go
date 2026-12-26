@@ -30,7 +30,21 @@ func (e *ErrPromptNeeded) Error() string {
 // recovery command for the CLI; the TUI/web/IDE surfaces show
 // their own prompt and this text as the fallback.
 func ExpiredMessage(role string) string {
-	return fmt.Sprintf("run `shikari auth add --role %s --paste` and paste a fresh cookie for %s (or upload its JSON in the dashboard / TUI / IDE cookie editor)", role, role)
+	return RecaptureMessage(role, "")
+}
+
+// RecaptureMessage is the exact re-capture step for an expired
+// session (NEXT21). The old text named only the paste path:
+// a browser-captured session's owner was sent to DevTools
+// cookie-copying when the one-step fix is re-running capture
+// (login + Enter, same role, same target). Capture first,
+// paste fallback second, then the live-check that proves it.
+func RecaptureMessage(role, target string) string {
+	target = NormalizeTarget(target)
+	if target != "" {
+		return fmt.Sprintf("degraded: %s session expired - re-capture it: `shikari auth capture --role %s --target %s --own-account` (browser login + Enter, same own account), then `shikari auth test`; paste fallback: `shikari auth add --role %s --target %s --paste`", role, role, target, role, target)
+	}
+	return fmt.Sprintf("degraded: %s session expired - re-capture it: `shikari auth capture --role %s --target <host> --own-account` (browser login + Enter, same own account), then `shikari auth test`; paste fallback: `shikari auth add --role %s --paste`", role, role, role)
 }
 
 // Prompter is the per-surface expiry prompter: given an expired

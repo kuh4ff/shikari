@@ -314,10 +314,25 @@ func IsInteractshPayloadURL(raw string) bool {
 	return false
 }
 
+// ContainsToken reports whether text carries token, ASCII
+// case-insensitively. NEXT20 live proof (fresh HOME, public
+// oast.fun): the setup callback DID land in the managed log,
+// but DNS 0x20 case randomisation rewrote the token label
+// (sHIkarI-sETUP-...), so an exact-case search reported FAIL
+// on a working channel. DNS names are case-insensitive and
+// our tokens are lowercase hex/labels, so folding case can
+// only recover the same token, never invent one.
+func ContainsToken(text, token string) bool {
+	if token == "" {
+		return false
+	}
+	return strings.Contains(strings.ToLower(text), strings.ToLower(token))
+}
+
 // parseInteractionLine extracts an Interaction from one JSONL
 // line (interactsh -json shape) when it carries token.
 func parseInteractionLine(line, token string) (Interaction, bool) {
-	if token == "" || !strings.Contains(line, token) {
+	if !ContainsToken(line, token) {
 		return Interaction{}, false
 	}
 	var raw struct {
@@ -328,17 +343,19 @@ func parseInteractionLine(line, token string) (Interaction, bool) {
 		RemoteAddress string `json:"remote-address"`
 		Timestamp     string `json:"timestamp"`
 	}
-	if json.Unmarshal([]byte(strings.TrimSpace(line)), &raw) != nil {
+	if json.Unmarshal([]byte(strings.TrimSpace(line)), &raw) != nil || raw.Protocol == "" {
 		// Non-JSON log line carrying the token (managed client
-		// verbose log): still an observed callback, protocol
-		// unknown rather than invented.
-		return Interaction{Protocol: "http", FirstLine: truncate(strings.TrimSpace(line), 160)}, true
+		// verbose log, pre-NEXT20 shape): still an observed
+		// callback. Parse the verbose banner when present --
+		// "[<full-id>] Received DNS interaction (A) from
+		// <ip> at <time>" / "Received HTTP interaction from
+		// ..." -- otherwise protocol stays unknown. NEXT20:
+		// the old code invented Protocol "http" here, grading
+		// a DNS-only callback as an HTTP rung.
+		return parseVerboseInteractionLine(line), true
 	}
 	it := Interaction{Protocol: raw.Protocol, QType: raw.QType, FullID: raw.FullID,
 		RemoteAddress: raw.RemoteAddress, Timestamp: raw.Timestamp, RawRequest: raw.RawRequest}
-	if it.Protocol == "" {
-		it.Protocol = "http"
-	}
 	for _, l := range strings.Split(raw.RawRequest, "\n") {
 		l = strings.TrimSpace(l)
 		if it.FirstLine == "" && l != "" {
@@ -349,6 +366,45 @@ func parseInteractionLine(line, token string) (Interaction, bool) {
 		}
 	}
 	return it, true
+}
+
+// parseVerboseInteractionLine extracts protocol/qtype/source/
+// time from an interactsh-client -v banner line. Anything it
+// cannot read stays empty (rung "unknown"), never invented.
+func parseVerboseInteractionLine(line string) Interaction {
+	it := Interaction{FirstLine: truncate(strings.TrimSpace(line), 160)}
+	low := strings.ToLower(line)
+	switch {
+	case strings.Contains(low, "received dns interaction"):
+		it.Protocol = "dns"
+		if i := strings.Index(low, "interaction ("); i >= 0 {
+			rest := line[i+len("interaction ("):]
+			if j := strings.Index(rest, ")"); j > 0 {
+				it.QType = strings.ToUpper(strings.TrimSpace(rest[:j]))
+			}
+		}
+	case strings.Contains(low, "received http interaction"):
+		it.Protocol = "http"
+	case strings.Contains(low, "received https interaction"):
+		it.Protocol = "https"
+	}
+	if i := strings.Index(low, " from "); i >= 0 {
+		rest := strings.TrimSpace(line[i+len(" from "):])
+		fields := strings.Fields(rest)
+		if len(fields) > 0 {
+			it.RemoteAddress = fields[0]
+		}
+		if j := strings.Index(strings.ToLower(rest), " at "); j >= 0 {
+			it.Timestamp = strings.TrimSpace(rest[j+len(" at "):])
+		}
+	}
+	// Full-id is the bracketed label before the banner.
+	if strings.HasPrefix(strings.TrimSpace(line), "[") {
+		if j := strings.Index(line, "]"); j > 1 {
+			it.FullID = strings.TrimSpace(line[strings.Index(line, "[")+1 : j])
+		}
+	}
+	return it
 }
 
 func truncate(s string, n int) string {
@@ -365,7 +421,7 @@ func FindInLogs(logPaths []string, token string) *Interaction {
 			continue
 		}
 		data := readTail(p, 8<<20)
-		if data == "" || !strings.Contains(data, token) {
+		if data == "" || !ContainsToken(data, token) {
 			continue
 		}
 		for _, line := range strings.Split(data, "\n") {
@@ -412,6 +468,14 @@ func WaitForHitCtx(ctx context.Context, collaborator, token string, logPaths []s
 	}
 	deadline := time.Now().Add(window)
 	checkable := collaborator != "" && !IsInteractshPayloadURL(collaborator)
+	if !checkable && len(logPaths) == 0 {
+		// NEXT20 named degraded: no observable channel at all
+		// (managed payload URL with no client log, or no
+		// collaborator). The old loop burned the whole window
+		// and returned nil/nil -- read downstream as evidence
+		// AGAINST the probe when nothing was ever checked.
+		return nil, fmt.Errorf("oast degraded: no observable callback channel (collaborator %q has no /oast-check and no interactsh log is readable) -- callback unchecked, record stays pending for late-poll; fix: `shikari setup --only oast --oast-restart --probe`", collaborator)
+	}
 	for {
 		if hit := FindInLogs(logPaths, token); hit != nil {
 			return hit, nil
@@ -495,7 +559,9 @@ func CollapseInteractions(its []Interaction) []InteractionGroup {
 	groups := map[string]*InteractionGroup{}
 	var order []string
 	for _, it := range its {
-		key := it.Protocol + "|" + it.RemoteAddress + "|" + it.FullID
+		// NEXT20: DNS full-id case is randomised per query
+		// (0x20); fold it or one burst counts as many leads.
+		key := it.Protocol + "|" + it.RemoteAddress + "|" + strings.ToLower(it.FullID)
 		if !strings.EqualFold(it.Protocol, "dns") {
 			key = it.Protocol + "|" + it.RemoteAddress + "|" + it.FirstLine
 		}

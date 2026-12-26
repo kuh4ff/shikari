@@ -764,7 +764,15 @@ func buildCoreArgv(tool string, f ToolFlow, in FlowArgvInput, b DerivedFlowBudge
 		if suffix != "param-fuzz" {
 			argv = append(argv, "-ac")
 		}
-		return append(argv, "-timeout", "5"), "", nil
+		// NEXT21 stall fix: -noninteractive (no stdin console
+		// wait class) + -maxtime inside the flow budget so a
+		// long silent run stops itself with findings instead
+		// of a watchdog stall-kill at 0 bytes.
+		maxtime := b.TimeoutS
+		if maxtime <= 0 {
+			maxtime = 300
+		}
+		return append(argv, "-timeout", "5", "-noninteractive", "-maxtime", strconv.Itoa(maxtime)), "", nil
 	case "arjun.paramMine":
 		if err := need(f, "output_file", in.OutputFile); err != nil {
 			return nil, "", err

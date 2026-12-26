@@ -155,14 +155,62 @@ func InstallMissingProgress(ctx context.Context, plan MissingPlan,
 			onEvent(name, status, detail)
 		}
 	}
-	for _, name := range plan.Windows {
+	diskFullStreak := 0
+	for i, name := range plan.Windows {
 		emit(name, "start", "")
 		if err := installOne(name); err != nil {
 			res.Failed[name] = err.Error()
 			emit(name, "fail", err.Error())
+			if IsDiskFullError(err) {
+				diskFullStreak++
+			} else {
+				diskFullStreak = 0
+			}
+			// NEXT20 live evidence: quota filled mid-install
+			// and the loop ground through 65 sequential
+			// doomed installs (apt closures, go fallbacks,
+			// pip) for ~25 minutes, each failing the same
+			// named way. Three consecutive disk-full
+			// failures prove the destination cannot accept
+			// bytes: abort the rest named, immediately.
+			// Partial downloads/.deb caches stay, so freeing
+			// space and re-running resumes where this stopped.
+			if diskFullStreak >= 3 && i+1 < len(plan.Windows) {
+				for _, rest := range plan.Windows[i+1:] {
+					emit(rest, "start", "")
+					res.Failed[rest] = "install-aborted-disk-full: destination full/quota after 3 consecutive disk-full failures; free space and re-run (partial downloads resume)"
+					emit(rest, "fail", res.Failed[rest])
+				}
+				break
+			}
 		} else {
+			diskFullStreak = 0
 			res.Installed = append(res.Installed, name)
 			emit(name, "ok", "")
+		}
+	}
+	// NEXT20: one retry pass for transient-shaped failures
+	// only (network reset / 5xx / timeout — see
+	// IsTransientInstallError). A fresh-HOME Yes install runs
+	// ~95 sequential installs; one network blip used to leave
+	// that tool missing for the whole hunt even though the
+	// same install succeeds seconds later (downloads resume
+	// from .part). Deterministic failures (checksum, verify,
+	// disk-full, catalog) are never retried: identical input,
+	// identical outcome, named once.
+	for _, name := range plan.Windows {
+		why, failed := res.Failed[name]
+		if !failed || !IsTransientInstallError(fmt.Errorf("%s", why)) {
+			continue
+		}
+		emit(name, "retry", why)
+		if err := installOne(name); err != nil {
+			res.Failed[name] = err.Error() + " (after 1 transient retry)"
+			emit(name, "fail", res.Failed[name])
+		} else {
+			delete(res.Failed, name)
+			res.Installed = append(res.Installed, name)
+			emit(name, "ok", "after transient retry")
 		}
 	}
 	if len(plan.WSL) > 0 {

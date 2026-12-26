@@ -47,8 +47,10 @@ func coverageTruthSuffix(runDir string) string {
 		if ev.Type == events.TypeAuthCoverage {
 			if ev.Verdict == "coverage-hole" {
 				sessions = 0
+			} else if ev.Verdict == "degraded-single-session" {
+				sessions = 1 // NEXT21: swap hole, not authenticated
 			} else if sessions == 0 || sessions == -1 {
-				sessions = 1 // authenticated verdict: >=1 live
+				sessions = 2 // authenticated verdict: pair live
 			}
 			if m := authRawRe.FindStringSubmatch(ev.Detail); m != nil {
 				if n, err := strconv.Atoi(m[1]); err == nil {
@@ -64,6 +66,8 @@ func coverageTruthSuffix(runDir string) string {
 	}
 	if sessions == 0 {
 		parts = append(parts, "auth: "+events.AuthCoverageBanner(0, raw, len(patterns)))
+	} else if sessions == 1 {
+		parts = append(parts, "auth: "+events.AuthCoverageBanner(1, raw, len(patterns)))
 	} else if raw > 0 {
 		parts = append(parts, fmt.Sprintf("auth: %d unauthenticated 401/403 across %d distinct pattern(s)", raw, len(patterns)))
 	}

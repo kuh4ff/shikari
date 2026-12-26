@@ -15,6 +15,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -183,15 +184,15 @@ func caSignal(home string, probe bool) setupSignal {
 	fix := ""
 	switch {
 	case known && trusted:
-		detail += "; trusted in CurrentUser Trusted Root"
+		detail += "; trusted in the user trust store"
 	case known && !trusted:
 		status = "WARN"
-		detail += "; NOT trusted in CurrentUser Trusted Root - browser rejects in-scope MITM leafs"
-		fix = "run `shikari ca install` in your own interactive terminal (consent UI; undo: `shikari ca remove`)"
+		detail += "; NOT trusted in the user trust store - " + caConsequence
+		fix = caTrustGuidance(runtime.GOOS, info)
 	default:
 		status = "WARN"
-		detail += "; trust state unknown on " + runtime.GOOS
-		fix = "import " + info.PEMPath + " into your browser/OS trust store (undo: remove thumbprint " + info.Thumbprint + ")"
+		detail += "; trust state unknown on " + runtime.GOOS + " - " + caConsequence
+		fix = caTrustGuidance(runtime.GOOS, info)
 	}
 	// Revocation note (wave3c, live-proven): the local CA has
 	// no CRL/OCSP endpoint, so curl.exe/schannel hard-fails the
@@ -226,7 +227,7 @@ func setupStepCA(home string, opts setupOpts, sio *setupIO) setupSignal {
 			return setupSignal{"ca", "FAIL", core.Redact(err.Error()),
 				"run `shikari ca remove` in your interactive terminal"}
 		}
-		return setupSignal{"ca", "WARN", "CA removed from CurrentUser Trusted Root - in-scope HTTPS MITM will be rejected by the browser",
+		return setupSignal{"ca", "WARN", "CA removed from the user trust store - " + caConsequence,
 			"re-install any time with `shikari ca install`"}
 	}
 	// Ensure the CA exists so subject/thumbprint can be shown
@@ -239,9 +240,13 @@ func setupStepCA(home string, opts setupOpts, sio *setupIO) setupSignal {
 	sio.printf("  CA subject: %s\n  CA thumbprint: %s\n  CA cert: %s (DER %s)\n", info.Subject, info.Thumbprint, info.PEMPath, info.CERPath)
 	trusted, known, _ := caTrustStatus(info)
 	wantInstall := opts.caInstall
-	if known && !trusted && sio.interactive && !wantInstall {
-		sio.printf("  Installing adds this CA to YOUR CurrentUser Trusted Root store only. Undo any time: `shikari ca remove`.\n")
-		wantInstall = sio.askYesNo("  install CA trust now (consent UI will appear)? [y/N]: ", false)
+	// NEXT21: unknown trust (Linux without certutil, macOS)
+	// used to skip the offer entirely -- Yes at the step gate
+	// silently did nothing. Offer whenever not proven trusted;
+	// a failed install returns the exact manual step.
+	if !(known && trusted) && sio.interactive && !wantInstall {
+		sio.printf("  Installing adds this CA to YOUR user trust store only (Windows CurrentUser Root / Linux Chrome NSS DB). %s. Undo any time: `shikari ca remove`.\n", caConsequence)
+		wantInstall = sio.askYesNo("  install CA trust now? [y/N]: ", false)
 	}
 	if wantInstall && !(known && trusted) {
 		if sio.bridge != nil {
@@ -299,6 +304,11 @@ type oastClientState struct {
 	URL     string `json:"url"`
 	LogPath string `json:"log_path"`
 	Started string `json:"started"`
+	// InteractionsPath is the structured -json -o file
+	// (NEXT20). It is append-only across restarts, so late
+	// callbacks survive the stdout-log truncation a restart
+	// needs for fresh payload parsing.
+	InteractionsPath string `json:"interactions_path,omitempty"`
 	// Stopped records a deliberate --oast-stop (wave4): the
 	// auto-restart hook honours it until an explicit
 	// --oast-managed/--oast-restart. The state file is kept
@@ -388,12 +398,35 @@ func stopOASTClient(home string) (bool, error) {
 	return true, nil
 }
 
+// managedOASTArgv is the one managed-client argv (NEXT20):
+// -auth=false pinned (interactive PDCP prompt otherwise),
+// -duc, structured -json interactions to the append-only
+// file, 5s poll, -v banner for payload parsing.
+func managedOASTArgv(binary, interactionsPath string) []string {
+	return []string{binary, "-v", "-n", "1", "-json", "-o", interactionsPath,
+		"-pi", "5", "-duc", "-auth=false"}
+}
+
 // startManagedOAST spawns interactsh-client detached (survives
 // the wizard/shell exiting: stdout to a log file, process
 // released, PID+URL persisted), parses its URL from the log,
 // and rewrites config/oast.yaml - the same survive-and-rewrite
 // pattern the live WMI launcher proved (W2b: callback in 9s,
 // URL dies on stop, restart rewrites yaml).
+// oastInteractionsMaxBytes is the one effective rotation
+// bound: SHIKARI_OAST_INTERACTIONS_MAX_BYTES override (lab
+// proof / small-disk users) else the package default. Doctor,
+// setup and the pre-spawn rotation all read this, so the
+// named bound can never drift from the enforced bound.
+func oastInteractionsMaxBytes() int64 {
+	if v := strings.TrimSpace(os.Getenv("SHIKARI_OAST_INTERACTIONS_MAX_BYTES")); v != "" {
+		if n, err := strconv.ParseInt(v, 10, 64); err == nil && n > 0 {
+			return n
+		}
+	}
+	return oast.InteractionsMaxBytes
+}
+
 func startManagedOAST(home, binary string) (oastClientState, error) {
 	return startManagedOASTTimeout(home, binary, 45*time.Second)
 }
@@ -404,11 +437,31 @@ func startManagedOAST(home, binary string) (oastClientState, error) {
 // timeout leaves an adoptable client, never an orphan duplicate.
 func startManagedOASTTimeout(home, binary string, timeout time.Duration) (oastClientState, error) {
 	logPath := filepath.Join(home, "config", "oast-client.log")
+	interactionsPath := filepath.Join(home, "config", "oast-interactions.jsonl")
+	// NEXT21: bound the append-only interactions JSONL. This
+	// is the one safe moment -- the previous client is dead
+	// or stopped, so no live fd points at the renamed inode.
+	// Rotated files stay in oastInteractionsLogs, so harvest
+	// and late-poll still resolve pre-rotation callbacks.
+	rotateOpts := oast.RotateOpts{MaxBytes: oastInteractionsMaxBytes()}
+	if note, err := oast.RotateInteractions(interactionsPath, rotateOpts); err == nil && note != "" {
+		fmt.Println("OAST " + note)
+	}
 	logFile, err := os.OpenFile(logPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
 	if err != nil {
 		return oastClientState{}, err
 	}
-	cmd := exec.Command(binary, "-v")
+	// NEXT20: the managed spawn was bare "-v" while every
+	// other interactsh argv in the tree pins -auth=false
+	// (default true = interactive PDCP prompt on a detached
+	// stdin), -duc (update check), -json -o (structured
+	// interactions with protocol/qtype/source) and -pi 5.
+	// Bare -v left only the verbose banner log, whose DNS
+	// lines carry 0x20-case-mangled tokens. Same argv shape
+	// as modules/external interactshClientArgv, plus -v so
+	// the payload banner still lands in the stdout log.
+	argv := managedOASTArgv(binary, interactionsPath)
+	cmd := exec.Command(argv[0], argv[1:]...)
 	cmd.Stdout = logFile
 	cmd.Stderr = logFile
 	cmd.Stdin = nil
@@ -420,7 +473,7 @@ func startManagedOASTTimeout(home, binary string, timeout time.Duration) (oastCl
 	pid := cmd.Process.Pid
 	_ = cmd.Process.Release()
 	_ = logFile.Close()
-	pending := oastClientState{PID: pid, LogPath: logPath, Started: time.Now().Format(time.RFC3339)}
+	pending := oastClientState{PID: pid, LogPath: logPath, InteractionsPath: interactionsPath, Started: time.Now().Format(time.RFC3339)}
 	_ = saveOASTClientState(home, pending)
 	// Lane C helper registry (pid+cmdline+start) beside the
 	// OAST state: if the state file is lost, the next run
@@ -432,12 +485,12 @@ func startManagedOASTTimeout(home, binary string, timeout time.Duration) (oastCl
 	// it is NOT put in a kill-on-close job.
 	_ = procguard.RegisterHelper(filepath.Join(home, "config"), procguard.HelperRecord{
 		PID: pid, Name: "interactsh-client",
-		Cmdline: binary + " -v", Started: pending.Started})
+		Cmdline: strings.Join(argv, " "), Started: pending.Started})
 	deadline := time.Now().Add(timeout)
 	for time.Now().Before(deadline) {
 		data, _ := os.ReadFile(logPath)
 		if u := parseInteractshURL(string(data)); u != "" {
-			st := oastClientState{PID: pid, URL: u, LogPath: logPath, Started: pending.Started}
+			st := oastClientState{PID: pid, URL: u, LogPath: logPath, InteractionsPath: interactionsPath, Started: pending.Started}
 			if err := saveOASTClientState(home, st); err != nil {
 				return st, err
 			}
@@ -490,7 +543,19 @@ func oastInteractionsLogs(home string, managed *oastClientState) []string {
 		}
 	}
 	if managed != nil {
+		add(managed.InteractionsPath)
 		add(managed.LogPath)
+	}
+	add(filepath.Join(home, "config", "oast-interactions.jsonl"))
+	// NEXT21: rotated siblings stay harvestable (a callback
+	// that landed before rotation must still resolve).
+	for _, rp := range oast.RotatedPaths(filepath.Join(home, "config", "oast-interactions.jsonl"), oast.InteractionsKeep) {
+		add(rp)
+	}
+	if managed != nil && managed.InteractionsPath != "" {
+		for _, rp := range oast.RotatedPaths(managed.InteractionsPath, oast.InteractionsKeep) {
+			add(rp)
+		}
 	}
 	add(filepath.Join(home, "config", "oast-client.log"))
 	for _, pat := range []string{
@@ -518,26 +583,41 @@ func oastLogContainsToken(path, token string) bool {
 		_, _ = f.Seek(fi.Size()-(8<<20), 0)
 	}
 	data, err := io.ReadAll(io.LimitReader(f, 8<<20))
-	return err == nil && strings.Contains(string(data), token)
+	// NEXT20: DNS 0x20 case randomisation -- exact-case
+	// search missed a landed callback (fresh-user FAIL).
+	return err == nil && oast.ContainsToken(string(data), token)
 }
 
-// oastMarkerURL picks the probe trigger URL. Managed: a
-// unique subdomain (the DNS callback lands in the managed
-// client's log even though the wildcard cert cannot cover
-// token.<label>.oast.online, so that fetch error is ignored
-// there). Unmanaged interactsh-style: the token goes in the
-// PATH on the collaborator host itself - the exact trigger
-// proven live 2026-12-15 (HTTP 200, http+1 in the
-// interactions log, token visible in raw-request) - because
-// a subdomain fetch would die on TLS verification before
-// proving reachability. Manual twin-style: same path marker.
+// oastMarkerURL picks the probe trigger URL: the token in
+// the PATH on the collaborator host itself, managed or not.
+// NEXT20 live proof: the old managed shape fetched
+// https://token.<payload>/, which (a) dies on TLS (wildcard
+// cert cannot cover the extra label) and (b) leaves only a
+// DNS callback whose token label some resolvers strip and
+// authoritative answers case-mangle -- a working channel
+// reported FAIL. The path marker on the payload host is
+// covered by the wildcard cert, returns 200, and lands an
+// HTTP interaction with the exact token in raw-request.
+// The DNS leg is triggered separately (oastDNSTrigger) so
+// both channels are proven, either one PASSes.
 func oastMarkerURL(collaborator, token string, managed *oastClientState) string {
-	if managed != nil {
-		if u, err := url.Parse(collaborator); err == nil && u.Hostname() != "" {
-			return "https://" + token + "." + u.Hostname() + "/"
-		}
-	}
+	_ = managed
 	return oast.MarkerURL(collaborator, token)
+}
+
+// oastDNSTrigger resolves token.<payload-host> so a DNS
+// interaction lands even if the HTTP leg is egress-blocked.
+// Best-effort: the error is returned for naming, never a
+// PASS/FAIL by itself.
+func oastDNSTrigger(collaborator, token string) error {
+	u, err := url.Parse(collaborator)
+	if err != nil || u.Hostname() == "" {
+		return fmt.Errorf("no collaborator host for DNS trigger")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	_, err = net.DefaultResolver.LookupHost(ctx, token+"."+u.Hostname())
+	return err
 }
 
 // oastCallbackTest fetches a unique marker and PASSes only
@@ -561,6 +641,14 @@ func oastCallbackTest(home, collaborator string, managed *oastClientState) oastP
 			"marker fetch failed (collaborator unreachable): " + tailLine(fetchErr.Error(), 160),
 			"check the collaborator is reachable/alive, or restart managed: `shikari setup --only oast --oast-restart --probe`"}
 	}
+	// NEXT20: also fire the DNS leg for a managed payload
+	// host, so an HTTP-egress-blocked network can still
+	// prove the channel (and vice versa). Either observed
+	// interaction PASSes; neither trigger alone does.
+	var dnsErr error
+	if managed != nil {
+		dnsErr = oastDNSTrigger(collaborator, token)
+	}
 	logs := oastInteractionsLogs(home, managed)
 	window := 12 * time.Second
 	if managed != nil {
@@ -572,8 +660,11 @@ func oastCallbackTest(home, collaborator string, managed *oastClientState) oastP
 	for i := 0; ; i++ {
 		for _, p := range logs {
 			if oastLogContainsToken(p, token) {
-				return oastProbeResult{"PASS",
-					"callback observed in interactions log " + filepath.Base(p) + " for the probe token", ""}
+				detail := "callback observed in interactions log " + filepath.Base(p) + " for the probe token"
+				if hit := oast.FindInLogs([]string{p}, token); hit != nil && hit.Protocol != "" {
+					detail += " (protocol=" + hit.Protocol + " rung=" + oast.RungFor(hit.Protocol, "self-test") + ")"
+				}
+				return oastProbeResult{"PASS", detail, ""}
 			}
 		}
 		if managed == nil && i%2 == 0 {
@@ -593,9 +684,12 @@ func oastCallbackTest(home, collaborator string, managed *oastClientState) oastP
 		time.Sleep(1 * time.Second)
 	}
 	if managed != nil {
-		detail := "no callback in interactsh-client log within 25s (fetch sent to a unique subdomain; PASS requires the observed callback)"
+		detail := "no callback in interactsh-client log within 25s (HTTP path marker + DNS subdomain trigger both sent; PASS requires the observed callback) -- degraded: blind callbacks unavailable until this passes"
 		if fetchErr != nil {
 			detail += "; marker fetch also failed: " + tailLine(fetchErr.Error(), 120)
+		}
+		if dnsErr != nil {
+			detail += "; DNS trigger also failed: " + tailLine(dnsErr.Error(), 120)
 		}
 		return oastProbeResult{"FAIL", detail,
 			"restart managed (rewrites config/oast.yaml with the new URL): `shikari setup --only oast --oast-restart --probe`"}
@@ -628,6 +722,19 @@ func oastSignal(home string, probe bool) setupSignal {
 	}
 	collaborator, source := core.ResolveOASTURLAt(home, scopeVal)
 	if collaborator == "" {
+		// NEXT20: a pending/dead managed spawn (client exited
+		// before printing a URL, or is still registering)
+		// left state but no yaml -- name it instead of the
+		// generic "not configured", or the user re-runs setup
+		// blind to the half-started client.
+		if st, ok := loadOASTClientState(home); ok && !st.Stopped {
+			if oastProcessAlive(st.PID) {
+				return setupSignal{"oast", "WARN", fmt.Sprintf("managed interactsh-client (pid %d) is running but has printed no collaborator URL yet -- degraded: blind callbacks unavailable until registration lands", st.PID),
+					"wait a few seconds and re-run `shikari doctor --probe`, or restart: `shikari setup --only oast --oast-restart --probe`"}
+			}
+			return setupSignal{"oast", "FAIL", fmt.Sprintf("managed interactsh-client (pid %d) died before registering a collaborator URL -- degraded: blind callbacks unavailable (log: %s)", st.PID, st.LogPath),
+				"check network egress to the interactsh server, then `shikari setup --only oast --oast-restart --probe`"}
+		}
 		return setupSignal{"oast", "WARN", "no OAST collaborator configured - blind findings stay needs-review, SSRF ceiling Medium",
 			"run `shikari setup --only oast --oast-managed --oast-install --probe` (managed interactsh, callback-tested) or `--oast-url <your-collaborator>`; resolver: SHIKARI_OAST_URL env > config/oast.yaml > scope oast_url (legacy)"}
 	}
@@ -647,6 +754,17 @@ func oastSignal(home string, probe bool) setupSignal {
 	if orphanNote := oastOrphanNote(home); orphanNote != "" {
 		detail += "; " + orphanNote
 	}
+	// NEXT21: a live client holds the interactions file, so an
+	// oversized one cannot rotate until restart -- name it
+	// instead of letting it grow silently. NEXT22: the note
+	// must use the SAME effective bound the restart rotation
+	// uses (env override included) and exact bytes -- before,
+	// a file over a small env cap rotated on restart with
+	// doctor never naming it, and MiB rounding printed
+	// "0 MiB over the 8 MiB bound" for sub-MiB files.
+	if fi, err := os.Stat(filepath.Join(home, "config", "oast-interactions.jsonl")); err == nil && fi.Size() > oastInteractionsMaxBytes() {
+		detail += fmt.Sprintf("; interactions log %d bytes over the %d byte bound - rotates on next managed restart (rotated files stay harvestable, keep %d; restart now: `shikari setup --only oast --oast-restart --probe`)", fi.Size(), oastInteractionsMaxBytes(), oast.InteractionsKeep)
+	}
 	var managed *oastClientState
 	if st, ok := loadOASTClientState(home); ok {
 		stHost := ""
@@ -663,7 +781,10 @@ func oastSignal(home string, probe bool) setupSignal {
 			// configured one: its log/death says nothing about
 			// this probe (wave3c).
 			detail += "; managed interactsh-client state names a different collaborator - ignored for this probe"
-		case processAlive(st.PID):
+		case oastProcessAlive(st.PID):
+			// NEXT20: name-checked liveness -- a recycled PID
+			// belonging to another program read as "managed
+			// running" and the probe then failed mysteriously.
 			managed = &st
 			detail += fmt.Sprintf("; managed interactsh-client running (pid %d, survives shell exit; stop: `shikari setup --only oast --oast-stop`)", st.PID)
 		default:
@@ -720,12 +841,32 @@ func setupStepOAST(home string, opts setupOpts, sio *setupIO) setupSignal {
 	}
 	wantManaged := opts.oastManaged || opts.oastRestart
 	if !wantManaged && sio.interactive {
-		if _, ok := loadOASTClientState(home); !ok {
+		st, ok := loadOASTClientState(home)
+		switch {
+		case !ok:
 			wantManaged = sio.askYesNo("  start a managed interactsh collaborator now (detached, survives shell exit)? [y/N]: ", false)
+		case st.Stopped:
+			// NEXT20: a stopped/dead managed client was never
+			// offered a restart in the wizard -- Yes at the
+			// step gate landed on a FAIL fix line instead.
+			wantManaged = sio.askYesNo("  managed OAST is stopped - restart it now (new collaborator URL, auto-restart back on)? [y/N]: ", false)
+			opts.oastRestart = wantManaged
+		case !oastProcessAlive(st.PID):
+			wantManaged = sio.askYesNo("  managed OAST client is dead - restart it now (new collaborator URL)? [y/N]: ", false)
+			opts.oastRestart = wantManaged
 		}
 	}
 	if wantManaged {
 		if opts.oastRestart {
+			// Late-poll before the restart truncates the
+			// stdout log: callbacks that landed while the
+			// tool was closed resolve first (interactions
+			// JSONL is append-only and survives regardless).
+			if st, ok := loadOASTClientState(home); ok {
+				if late, _ := oast.ScanLateHits(home, oastInteractionsLogs(home, &st)); len(late) > 0 {
+					sio.printf("  OAST late callback(s) resolved before restart: %d (see config/oast-correlations.jsonl)\n", len(late))
+				}
+			}
 			_, _ = stopOASTClient(home)
 		} else if st, ok := loadOASTClientState(home); ok && !st.Stopped && oastProcessAlive(st.PID) {
 			sio.printf("  managed interactsh-client already running (pid %d) - reusing it\n", st.PID)

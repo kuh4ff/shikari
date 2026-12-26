@@ -519,7 +519,21 @@ func LiveInScopeBases(results []SubdomainResult, s *core.Scope) []string {
 		}
 		base := strings.TrimSuffix(r.URL, "/")
 		if base == "" {
-			base = "https://" + r.Name
+			// NEXT22: fabricated base carries the seed
+			// origin scheme+port, never bina-port default.
+			base = s.OriginForHost(r.Name)
+		} else if s.SeedOrigin != "" {
+			// NEXT22: a probed row for the SEED host on a
+			// default port (http://host / https://host) is
+			// the bina-port secondary base beside the pinned
+			// seed base; the user named the port, so that
+			// row collapses onto the seed origin. Evidence
+			// bases for other hosts / explicit ports stay.
+			if u, perr := url.Parse(base); perr == nil &&
+				strings.EqualFold(u.Hostname(), s.Target) &&
+				(u.Port() == "" || u.Port() == "80" || u.Port() == "443") {
+				base = s.SeedOrigin
+			}
 		}
 		u, err := url.Parse(base)
 		if err != nil || !s.HostAllowed(u.Hostname()) {

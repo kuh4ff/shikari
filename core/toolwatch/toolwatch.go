@@ -46,6 +46,7 @@
 package toolwatch
 
 import (
+	"bufio"
 	"context"
 	"os"
 	"path/filepath"
@@ -184,6 +185,17 @@ func SilentByDesign(tool string, argv []string) bool {
 			return true
 		}
 	}
+	// NEXT21: ffuf/gobuster -s is silent mode (findings only);
+	// per-tool because -s means server/source for other tools
+	// (interactsh-client -s <server> must never read silent).
+	switch BaseName(tool) {
+	case "ffuf", "gobuster":
+		for _, a := range argv {
+			if a == "-s" || a == "--silent" {
+				return true
+			}
+		}
+	}
 	switch BaseName(tool) {
 	case "nmap", "naabu", "sigsubs":
 		return true
@@ -191,11 +203,71 @@ func SilentByDesign(tool string, argv []string) bool {
 	return false
 }
 
+// ffufHealthySilent derives ffuf's healthy silent duration
+// from argv: wordlist lines / rate (+ calibration headroom).
+// A 45-word corpus at rate 5 is ~9s; a provisioned 4000-word
+// list at rate 5 is ~13min of legitimate findings-only
+// silence. Fixed 60s called the second a stall and killed it
+// at 0 bytes (NEXT21). Returns 0 when wordlist/rate are not
+// both readable from argv (caller keeps the profile value).
+func ffufHealthySilent(argv []string) time.Duration {
+	var wordlist string
+	rate := 0
+	for i := 0; i+1 < len(argv); i++ {
+		switch argv[i] {
+		case "-w":
+			wordlist = argv[i+1]
+		case "-rate":
+			rate, _ = strconv.Atoi(argv[i+1])
+		}
+	}
+	if wordlist == "" || wordlist == "-" || rate <= 0 {
+		return 0
+	}
+	lines, err := countWordlistLines(wordlist, 200000)
+	if err != nil || lines == 0 {
+		return 0
+	}
+	secs := lines/rate + 15 // calibration + startup headroom
+	if secs < 30 {
+		secs = 30
+	}
+	return time.Duration(secs) * time.Second
+}
+
+// countWordlistLines counts non-empty lines, bounded.
+func countWordlistLines(path string, cap int) (int, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return 0, err
+	}
+	defer f.Close()
+	n := 0
+	sc := bufio.NewScanner(f)
+	sc.Buffer(make([]byte, 64*1024), 1024*1024)
+	for sc.Scan() {
+		if strings.TrimSpace(sc.Text()) != "" {
+			n++
+			if n >= cap {
+				break
+			}
+		}
+	}
+	return n, sc.Err()
+}
+
 // NormalSilentFor resolves the healthy silent duration.
 // Profile value above soft is kept ("silent until done,
 // judge at soft/hard", amass). Silent argv + no profile =
 // soft. Otherwise soft/2.
 func NormalSilentFor(name string, argv []string, soft time.Duration) time.Duration {
+	// NEXT21: ffuf healthy silence is wordlist/rate-shaped,
+	// not a fixed 60s (see ffufHealthySilent).
+	if BaseName(name) == "ffuf" {
+		if d := ffufHealthySilent(argv); d > 0 {
+			return d
+		}
+	}
 	if d, ok := normalDuration[BaseName(name)]; ok {
 		return d
 	}

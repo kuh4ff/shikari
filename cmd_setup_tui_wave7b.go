@@ -168,6 +168,12 @@ type setupTUIModel struct {
 	start    time.Time
 	w, h     int
 	inspect  int // clicked card index, -1 none
+	// enterGuardUntil: after a single-key answer (y/n/s/q)
+	// the Enter a user habitually presses after typing "y"
+	// must not silently answer the NEXT prompt (NEXT21:
+	// OAST managed y + Enter ate the install ask as No).
+	enterGuardUntil time.Time
+	lastKey         string
 }
 
 func newSetupTUIModel(home string, bridge *setupBridge, st *setupState) setupTUIModel {
@@ -312,20 +318,50 @@ func (m setupTUIModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 	case tea.MouseWheelMsg:
+		before := m.scroll
 		if msg.Button == tea.MouseWheelDown && m.scroll < len(m.log) {
 			m.scroll++
 		} else if msg.Button == tea.MouseWheelUp && m.scroll > 0 {
 			m.scroll--
 		}
+		if m.scroll == before {
+			m.note = "wheel: log already at the edge - up/down keys scroll, gate keys decide"
+		}
 		return m, nil
 	case tea.MouseClickMsg:
+		if msg.Button != tea.MouseLeft {
+			m.note = "click: left click a step card to inspect it - gate keys decide, click never skips/runs"
+			return m, nil
+		}
 		if m.w >= 110 {
 			headerRows := 4 // title, stepper, progress, home
 			if idx := tui.SetupCardAtY(msg.Y, headerRows, len(m.steps)); idx >= 0 && msg.X < 44 {
 				m.inspect = idx
 				s := m.steps[idx]
 				m.note = fmt.Sprintf("inspect %s [%s] %s — click never skips/runs; gate keys decide", s.ID, s.Status, s.Title)
+				return m, nil
 			}
+		}
+		// Click outside a step card used to be silent.
+		m.note = "click: nothing actionable there - left click a step card (left column) to inspect it; gate keys decide, click never skips/runs"
+		return m, nil
+	case tea.PasteMsg:
+		// Paste had no case at all: silent at every prompt.
+		if m.prompt != nil && (m.prompt.kind == "text" || m.prompt.kind == "secret") {
+			clean := strings.Join(strings.Fields(strings.Map(func(r rune) rune {
+				if r < 32 || r == 127 {
+					return ' '
+				}
+				return r
+			}, msg.Content)), " ")
+			if clean == "" {
+				m.note = "paste: nothing to insert - clipboard text was empty or whitespace/control only"
+			} else {
+				m.input += clean
+				m.note = "pasted into the field (flattened to one line) - enter confirms, esc cancels"
+			}
+		} else {
+			m.note = "paste ignored here - this gate is enter do / s skip / q save+quit; paste works in a text field"
 		}
 		return m, nil
 	case tea.KeyPressMsg:
@@ -335,6 +371,9 @@ func (m setupTUIModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (m setupTUIModel) answer(text string) (tea.Model, tea.Cmd) {
+	if m.prompt != nil && m.lastKey != "enter" {
+		m.enterGuardUntil = time.Now().Add(700 * time.Millisecond)
+	}
 	if m.prompt != nil {
 		m.prompt.reply <- text
 		m.prompt = nil
@@ -353,18 +392,34 @@ func (m setupTUIModel) handleKey(key string) (tea.Model, tea.Cmd) {
 		case "up":
 			if m.palSel > 0 {
 				m.palSel--
+			} else {
+				m.note = "setup palette: already at the first command - type to filter, enter runs, esc closes"
 			}
 		case "down":
 			if m.palSel < len(m.paletteRows())-1 {
 				m.palSel++
+			} else {
+				m.note = "setup palette: already at the last command - enter runs it, esc closes"
 			}
 		case "backspace":
 			if len(m.palQ) > 0 {
-				m.palQ = m.palQ[:len(m.palQ)-1]
+				r := []rune(m.palQ)
+				m.palQ = string(r[:len(r)-1])
+			} else {
+				m.note = "backspace: setup palette filter is already empty - type to filter, esc closes"
 			}
+			m.palSel = 0
+		case "space":
+			m.palQ += " "
 			m.palSel = 0
 		case "enter":
 			rows := m.paletteRows()
+			if m.palSel >= len(rows) || !rows[m.palSel].Enabled {
+				// Enter on a disabled/no-match row used
+				// to close the palette silently.
+				m.note = "setup palette: that command is BLOCKED here - backspace clears the filter, esc closes"
+				return m, nil
+			}
 			m.overlay = ""
 			if m.palSel < len(rows) && rows[m.palSel].Enabled {
 				switch rows[m.palSel].ID {
@@ -387,9 +442,11 @@ func (m setupTUIModel) handleKey(key string) (tea.Model, tea.Cmd) {
 				}
 			}
 		default:
-			if len(key) == 1 {
+			if len([]rune(key)) == 1 {
 				m.palQ += key
 				m.palSel = 0
+			} else {
+				m.note = "key " + key + ": setup palette is type to filter / up/down select / enter run / esc close"
 			}
 		}
 		return m, nil
@@ -401,20 +458,28 @@ func (m setupTUIModel) handleKey(key string) (tea.Model, tea.Cmd) {
 		case "up", "k":
 			if m.themeIx > 0 {
 				m.themeIx--
+			} else {
+				m.note = "theme: already at the first theme - down/j moves, enter applies, esc closes"
 			}
 		case "down", "j":
 			if m.themeIx < len(tui.ThemeNames)-1 {
 				m.themeIx++
+			} else {
+				m.note = "theme: already at the last theme - up/k moves, enter applies, esc closes"
 			}
 		case "enter":
 			m.note = "theme applied: " + tui.ApplyTheme(tui.ThemeNames[m.themeIx])
 			m.overlay = ""
+		default:
+			m.note = "key " + key + ": theme is up/down select / enter apply / esc close"
 		}
 		return m, nil
 	}
 	if m.overlay == "help" {
 		if key == "esc" || key == "?" || key == "q" {
 			m.overlay = ""
+		} else {
+			m.note = "key " + key + ": help overlay - esc/?/q closes it"
 		}
 		return m, nil
 	}
@@ -432,11 +497,19 @@ func (m setupTUIModel) handleKey(key string) (tea.Model, tea.Cmd) {
 		}
 		if key == "?" {
 			m.overlay = "help"
+			return m, nil
 		}
+		m.note = "key " + key + ": setup summary - enter/q/esc exits, ? help, ctrl+y copy fix/cmd"
 		return m, nil
 	}
+	m.lastKey = key
 	// Prompt input.
 	if m.prompt != nil {
+		if key == "enter" && (m.prompt.kind == "gate" || m.prompt.kind == "yesno") && !m.enterGuardUntil.IsZero() && time.Now().Before(m.enterGuardUntil) {
+			m.enterGuardUntil = time.Time{}
+			m.note = "enter ignored - your previous key already answered; this is a new question (press y/n, or enter again for the default)"
+			return m, nil
+		}
 		switch m.prompt.kind {
 		case "gate":
 			switch key {
@@ -453,6 +526,11 @@ func (m setupTUIModel) handleKey(key string) (tea.Model, tea.Cmd) {
 			case "ctrl+y":
 				m.note = tui.CopyToast + " (fix/command)"
 				return m, tui.CopyCmd(m.copyTarget())
+			default:
+				// NEXT18 live: tab/F1/z/esc at a step
+				// gate were silent. Esc is NOT a skip
+				// or quit here - name the real keys.
+				m.note = "key " + key + ": step gate is enter do / s skip / q save+quit - esc does not skip or quit"
 			}
 			return m, nil
 		case "yesno":
@@ -463,6 +541,8 @@ func (m setupTUIModel) handleKey(key string) (tea.Model, tea.Cmd) {
 				return m.answer("n")
 			case "enter":
 				return m.answer("")
+			default:
+				m.note = "key " + key + ": answer y / n / enter (default) / esc = n"
 			}
 			return m, nil
 		case "choice":
@@ -473,6 +553,8 @@ func (m setupTUIModel) handleKey(key string) (tea.Model, tea.Cmd) {
 				return m.answer("p")
 			case "s", "n", "esc":
 				return m.answer("s")
+			default:
+				m.note = "key " + key + ": answer enter/y / p / s/n/esc"
 			}
 			return m, nil
 		default: // text | secret
@@ -485,14 +567,24 @@ func (m setupTUIModel) handleKey(key string) (tea.Model, tea.Cmd) {
 				r := []rune(m.input)
 				if len(r) > 0 {
 					m.input = string(r[:len(r)-1])
+				} else {
+					m.note = "backspace: input is already empty - type, enter confirms, esc cancels"
 				}
 			case "ctrl+c":
 				return m.answer("")
+			case "ctrl+u":
+				if m.input == "" {
+					m.note = "ctrl+u: input is already empty - type, enter confirms, esc cancels"
+				} else {
+					m.input = ""
+				}
 			default:
 				if len([]rune(key)) == 1 {
 					m.input += key
 				} else if key == "space" {
 					m.input += " "
+				} else {
+					m.note = "key " + key + ": typing here - backspace delete, ctrl+u clear, enter confirms, esc cancels"
 				}
 			}
 			return m, nil
@@ -510,13 +602,19 @@ func (m setupTUIModel) handleKey(key string) (tea.Model, tea.Cmd) {
 	case "up", "k":
 		if m.scroll > 0 {
 			m.scroll--
+		} else {
+			m.note = "already at the newest log line - down/j scrolls back"
 		}
 	case "down", "j":
 		if m.scroll < len(m.log) {
 			m.scroll++
+		} else {
+			m.note = "already at the oldest log line - up/k scrolls forward"
 		}
 	case "q", "ctrl+c":
 		m.note = "live check running — it is not killed mid-flight; q works at the next step gate"
+	default:
+		m.note = "key " + key + ": live check running - up/down scroll log, ? help, t theme, q works at the next step gate"
 	}
 	return m, nil
 }
@@ -537,6 +635,9 @@ func (m setupTUIModel) View() tea.View {
 		st.Input = ""
 	} else if m.prompt != nil {
 		st.Prompt = m.prompt.text
+		if m.prompt.kind == "yesno" {
+			st.Prompt += "  (press y or n - no Enter needed; Enter = default)"
+		}
 		st.Input = m.input
 		st.Secret = m.prompt.kind == "secret"
 	}
@@ -574,7 +675,7 @@ func runSetupWizardTUI(home string, opts setupOpts) error {
 		resultCh <- res
 	}()
 	model := newSetupTUIModel(home, bridge, st)
-	final, err := tea.NewProgram(tui.WrapObserver(model)).Run()
+	final, err := tea.NewProgram(tui.WrapObserver(model), tui.ProgramOptions()...).Run()
 	if err != nil {
 		return fmt.Errorf("setup tui: %w (plain fallback: `shikari setup --plain`)", err)
 	}

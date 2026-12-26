@@ -498,17 +498,84 @@ func manualReconcileLine(m *bundleModel) string {
 
 var hunterIDPrefixRe = regexp.MustCompile(`(?i)^(h\d+|bc\d+|psw\d+)[_-]`)
 
+// injClassRow is the registry row owning each payload-step
+// injection class module (inj_<class> / post_inj_<class> /
+// ws_inj_<class>). The deep payload runners are not hunters
+// themselves; their candidates belong to the bug-class row
+// the same way bc_<slug>/psw_<slug> candidates do. NEXT19:
+// without this, baseline lab findings inj_sqli/inj_nosql/
+// inj_ldap/inj_ssi/inj_xpath (5 confirmed rows) attributed
+// to NO registry row and registry confirmed summed 10
+// against 17 finding rows in the same bundle.
+var injClassRow = map[string]string{
+	"sqli":  "PSW01", // only SQLi row (sql-injection-blind)
+	"ssti":  "PSW10", // ssti-variants
+	"ldap":  "BC28",  // ldap-injection
+	"nosql": "BC31",  // nosql-injection
+	"ssi":   "BC37",  // server-side-include-injection
+	"xpath": "BC42",  // xpath-injection
+	"hpp":   "BC20",  // http-parameter-pollution
+}
+
 // candidateRowKey maps a candidate module to its registry row
 // ID: h42_specdrift -> H42, bc_<slug> -> BCxx, tools_x -> x.
+// NEXT19 aliases (each proven unattributed in the NEXT18 lab
+// bundle): transport prefixes post_/ws_ strip first
+// (post_inj_sqli, ws_h16_payload), a01_access -> H01 (the
+// BOLA module's candidate name; registry slug is a01),
+// inj_<class> -> class row above, psw_<slug> -> PSWxx via
+// canonical slug lookup (psw_information-disclosure never
+// matched, so PSW rows kept pre-truth counts whose
+// candidates semantics differed from truth-pass rows).
+// A module with no row (a05_config: no hunter row exists)
+// returns itself; registryTruthPass names it unmapped
+// instead of silently dropping its candidates.
 func candidateRowKey(module string) string {
-	if m := hunterIDPrefixRe.FindStringSubmatch(strings.TrimSpace(module)); m != nil {
+	mod := strings.TrimSpace(module)
+	low := strings.ToLower(mod)
+	for strings.HasPrefix(low, "post_") || strings.HasPrefix(low, "ws_") {
+		mod = mod[strings.Index(mod, "_")+1:]
+		low = strings.ToLower(mod)
+	}
+	if low == "a01_access" {
+		return "H01"
+	}
+	if strings.HasPrefix(low, "inj_") {
+		if row, ok := injClassRow[strings.TrimPrefix(low, "inj_")]; ok {
+			return row
+		}
+		return mod
+	}
+	if m := hunterIDPrefixRe.FindStringSubmatch(mod); m != nil {
 		return strings.ToUpper(m[1])
 	}
-	canon := canonicalModuleIdentity(module)
+	canon := canonicalModuleIdentity(mod)
 	if strings.HasPrefix(canon, "tools_") {
 		return strings.TrimPrefix(canon, "tools_")
 	}
 	return canon
+}
+
+// unmappedCandidateNote renders the NEXT19 unattributed
+// candidate modules (distinct candidate IDs per module,
+// deduped in registryTruthPass) for the coverage line.
+// Empty when every candidate module maps to a registry row.
+func unmappedCandidateNote(m *bundleModel) string {
+	if m == nil || len(m.UnmappedCandidateModules) == 0 {
+		return ""
+	}
+	mods := make([]string, 0, len(m.UnmappedCandidateModules))
+	total := 0
+	for mod, n := range m.UnmappedCandidateModules {
+		mods = append(mods, mod)
+		total += n
+	}
+	sort.Strings(mods)
+	parts := make([]string, 0, len(mods))
+	for _, mod := range mods {
+		parts = append(parts, fmt.Sprintf("%s %d", mod, m.UnmappedCandidateModules[mod]))
+	}
+	return fmt.Sprintf(" | registry-unmapped candidates: %d distinct candidate(s) from module(s) with no registry row (%s) -- counted in candidate universe, attributed to no row, not coverage for any hunter/tool", total, strings.Join(parts, ", "))
 }
 
 // registryTruthPass fixes row labels the journal rank system
@@ -525,6 +592,16 @@ func registryTruthPass(m *bundleModel) {
 	type counts struct{ total, confirmed, rejected int }
 	byKey := map[string]*counts{}
 	seen := map[string]bool{}
+	// NEXT19: candidate modules mapping to no registry row
+	// (a05_config has no hunter row) were silently dropped
+	// from every row count. Name them on the model so the
+	// coverage line + counts carry the unattributed total;
+	// inventing an owner row would be a fake attribution.
+	rowIDs := map[string]bool{}
+	for _, r := range m.Registry {
+		rowIDs[strings.ToLower(r.ID)] = true
+	}
+	unmapped := map[string]int{}
 	add := func(rows []bundleFinding, kind string) {
 		for _, r := range rows {
 			key := strings.ToLower(candidateRowKey(r.Module))
@@ -533,6 +610,10 @@ func registryTruthPass(m *bundleModel) {
 				continue
 			}
 			seen[idKey] = true
+			if !rowIDs[key] {
+				unmapped[r.Module]++
+				continue
+			}
 			c := byKey[key]
 			if c == nil {
 				c = &counts{}
@@ -551,6 +632,7 @@ func registryTruthPass(m *bundleModel) {
 	add(m.Candidates, "candidate")
 	add(m.NeedsReview, "needs-review")
 	add(m.Rejected, "rejected")
+	m.UnmappedCandidateModules = unmapped
 
 	// Auth truth: live sessions 0 => auth-dependent hunters
 	// with runs=0 / generic reason are blocked:session, never

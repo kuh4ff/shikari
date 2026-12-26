@@ -399,9 +399,14 @@ Commands:
   ai        status | --off | --plan | correlate --dir <dir>
             AI layer (OFF by default; status probes live; --plan needs
             config/ai.yaml enabled: true; writes ai-draft.md, advisory)
-  auth      add --role <role> --paste | import <file.json> | list |
+  auth      capture --role test-a --target <host> --own-account |
+            add --role <role> --paste | import <file.json> | list |
             test | identify | remove <role> | --jwt <token>
-            cookie editor (plan/56): paste a Cookie header or a JSON
+            capture = browser login (headed Chrome opens, you log
+            in with YOUR OWN test account, press Enter; HttpOnly
+            cookie + storage token are read via CDP, values never
+            shown; needs Chrome - shikari setup --only chrome
+            --probe checks it). cookie editor (plan/56): paste a Cookie header or a JSON
             cookie file for one test account (0600 store, values
             never printed); list/test show masked views only;
             --jwt decodes a JWT read-only (signature redacted)
@@ -751,6 +756,13 @@ NOT findings — run validate next).
              nothing, download nothing, and named-skip.
   --no-install never ask, never download missing tools this
              run; skips named in install-consent.json/report.
+             An explicit Yes (prompt/card) is saved for exactly
+             those tool names (config/install-consent-saved.json)
+             so the same tools are not re-asked; new tool names
+             always need fresh consent. --no-install and
+             SHIKARI_INSTALL_CONSENT=off override it per run;
+             --forget-install-consent revokes it. Typed --yes
+             alone never persists.
   --install-tools core|<name,name>
              limit the install-consent plan to the core six
              or the named catalog tools.
@@ -2190,7 +2202,7 @@ func applyTargetOverride(s *core.Scope, args []string) error {
 	if raw == "" {
 		return nil
 	}
-	host, err := core.NormalizeTargetInput(raw)
+	origin, host, err := core.ParseSeedOrigin(raw)
 	if err != nil {
 		return fmt.Errorf("--target: %w", err)
 	}
@@ -2198,6 +2210,17 @@ func applyTargetOverride(s *core.Scope, args []string) error {
 		return fmt.Errorf("--target %q is not in scope.yaml (target/in_scope) — refusing to run", host)
 	}
 	s.Target = host
+	// NEXT21: the port/scheme the user typed is the crawl base
+	// (lab custom port), scope matching stays bare-host. A
+	// bare --target clears any scope.yaml seed origin for a
+	// different host so a stale port never follows a new target.
+	if origin != "" {
+		s.SeedOrigin = origin
+	} else if s.SeedOrigin != "" {
+		if _, oh, oerr := core.ParseSeedOrigin(s.SeedOrigin); oerr != nil || oh != host {
+			s.SeedOrigin = ""
+		}
+	}
 	return nil
 }
 
@@ -2255,6 +2278,18 @@ func openRunStore(dir string) *store.Store {
 		return nil
 	}
 	return st
+}
+
+// storeWriteWarn names a failed best-effort store write instead of
+// swallowing it (NEXT22 Lane C): on a full disk/quota the hunt used
+// to die in the WAL index (SIGBUS) or silently lose every candidate
+// row. Now the failure is one named degraded line on stderr (the
+// scan log the live screen tails); JSON outputs stay authoritative
+// and the scan itself is not failed after the fact.
+func storeWriteWarn(what string, err error) {
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "store warning: %s not recorded (degraded, JSON outputs unaffected): %s\n", what, core.Redact(err.Error()))
+	}
 }
 
 // recordStoreRun records one pipeline run row, best-effort: a
@@ -2348,9 +2383,16 @@ func cmdInit(args []string) error {
 	// command then rejected as invalid — a fresh user could never
 	// get past init. The port is a twin-serve concern, not a scope
 	// concern (auto strips it the same way).
-	if norm := normalizeScopeTarget(target); norm != target {
-		fmt.Printf("note: scope target is the bare host %q (scheme/path/port stripped from %q)\n", norm, target)
-		target = norm
+	seedOrigin, seedHost, seedErr := core.ParseSeedOrigin(target)
+	if seedErr != nil {
+		return fmt.Errorf("init --target: %w", seedErr)
+	}
+	if seedHost != target {
+		// NEXT21: bare host stays the scope target, but the
+		// typed scheme+port is preserved as seed_origin so
+		// the hunt crawls the port the user named.
+		fmt.Printf("note: scope target is the bare host %q (from %q); seed origin %q preserved for the crawl base\n", seedHost, target, seedOrigin)
+		target = seedHost
 	}
 	if err := os.MkdirAll("config", 0o755); err != nil {
 		return err
@@ -2359,9 +2401,13 @@ func cmdInit(args []string) error {
 		fmt.Println("config/scope.yaml already exists; edit it (use --force to overwrite). target:", target)
 		return nil
 	}
+	seedLine := ""
+	if seedOrigin != "" {
+		seedLine = "seed_origin: " + seedOrigin + "\n"
+	}
 	content := "# SHIKARI scope.yaml — OWN WEBSITES ONLY.\n" +
 		"# Accounts are NAMES ONLY. Never put a password, token or secret here.\n" +
-		"target: " + target + "\n" +
+		"target: " + target + "\n" + seedLine +
 		"in_scope:\n  - " + target + "\n" +
 		"out_of_scope:\n  - payments." + target + "\n" +
 		"rate_limit: 5\n" +
@@ -2562,6 +2608,14 @@ func cmdDiscover(args []string) error {
 	emitPhase("ports", "done", fmt.Sprintf("%d open port(s)", len(portResults)))
 	// Plan/90: the port scan feeds the crawl — one base per open
 	// web port — unless --base-url named the base explicitly.
+	// NEXT21: a user-named seed_origin (typed scheme+port) also
+	// wins over port-scan derivation; the scan still ran and is
+	// reported, it just does not move the crawl off the named
+	// port.
+	if len(s.Bases) == 0 && s.SeedOrigin != "" {
+		s.Bases = []string{s.SeedOrigin}
+		fmt.Printf("discover: seed origin %s named by target input - crawl base pinned there (port scan reported separately)\n", s.SeedOrigin)
+	}
 	if len(s.Bases) == 0 {
 		s.Bases = discovery.CrawlBases(s.Target, portResults)
 	}
@@ -3365,8 +3419,8 @@ func cmdDiscover(args []string) error {
 	// already wrote its JSON.
 	if st := openRunStore(out); st != nil {
 		defer st.Close()
-		_ = st.RecordTarget(inv.Target, currentStoreSource())
-		_ = st.RecordEndpoints(inv.Target, inv.Endpoints, currentStoreSource())
+		storeWriteWarn("discover target", st.RecordTarget(inv.Target, currentStoreSource()))
+		storeWriteWarn("discover endpoints", st.RecordEndpoints(inv.Target, inv.Endpoints, currentStoreSource()))
 		recordStoreRun(st, store.Run{Kind: "discover", Target: inv.Target, Status: "done",
 			Endpoints: len(inv.Endpoints), Source: currentStoreSource()})
 	}
@@ -4022,6 +4076,19 @@ func cmdHunt(args []string) error {
 	if strategyEng != nil {
 		defer strategyEng.Close()
 	}
+	// NEXT21: install consent runs BEFORE the inventory
+	// precondition. A card/CLI Yes used to be swallowed
+	// whole when inventory.json was missing: no download,
+	// no consent record, no named skip - the user said Yes
+	// and nothing happened. Consent now installs (progress
+	// named), then the hunt precondition still refuses by
+	// name and the tools are ready for the re-run. Scope +
+	// --safe + auto-approve flag checks above already ran;
+	// no target request happens here.
+	if err := huntInstallConsent(args, runDir); err != nil {
+		return err
+	}
+	printToolsRunPreflight(args) // post-consent truth, before any precondition refusal
 	inv, err := discovery.LoadInventory(runDir)
 	if err != nil {
 		return fmt.Errorf("run `shikari discover` first: %w", err)
@@ -4101,17 +4168,9 @@ func cmdHunt(args []string) error {
 	if _, err := runCredentialPreflight("hunt", args, runDir); err != nil {
 		return err
 	}
-	// NEXT5 install-consent: missing installable tools ginati +
-	// size estimate + EK consent (prompt / --yes), bina consent
-	// download 0 aur named skips, consent par progress/resume/
-	// checksum install — sab pehle target request se pehle.
-	// Flag conflict / unknown --install-tools hunt refuse karta
-	// hai; declined/not-asked/partial-fail par hunt named skips
-	// ke saath aage badhta hai.
-	if err := huntInstallConsent(args, runDir); err != nil {
-		return err
-	}
-	printToolsRunPreflight(args) // tools-run lane D: approve/missing/WSL queue up front (post-consent truth)
+	// NEXT5 install-consent already ran above (NEXT21 moved
+	// it before the inventory precondition); credential
+	// preflight above stays before the first target request.
 	c := huntClient(s)
 	// Resilience Phase A (A5): proxy pool from
 	// config/proxies.yaml. A missing file (or an empty
@@ -4509,7 +4568,7 @@ func cmdHunt(args []string) error {
 				_ = writeJSON(filepath.Join(runDir, "idor-report.json"), newIDORReport(liveResults, selReason, rep))
 				fmt.Printf("idor: extracted %d candidate endpoint(s), tested 0 — no session -> idor-report.json\n", rep.Extracted)
 			} else {
-				fmt.Printf("h01 replay skipped: only %d live session(s) after live-check (see above) — re-add fresh cookies with `shikari auth add --role <role> --paste`\n", len(liveSessions))
+				fmt.Printf("h01 replay skipped: degraded - only %d live session(s) after live-check, IDOR swap NOT tested (see expired role above) - re-capture: `shikari auth capture --role test-b --target %s --own-account`, verify `shikari auth test`, re-run hunt\n", len(liveSessions), s.Target)
 				if brainRegistry != nil {
 					fmt.Println(brainSkipLine(brainRegistry.ByID("H01"), "no-two-live-sessions"))
 				}
@@ -5638,7 +5697,7 @@ func cmdHunt(args []string) error {
 		oastHost = u.Hostname()
 	}
 	icStrat, icCtx := selectStrategy(strategyEng, strategyRunID, s.Target, "", "interactsh-client", "hunt", 0)
-	icStats, icSkips := external.RunInteractshClientLaneH2(oastHost, runDir, icStrat)
+	icStats, icSkips := external.RunInteractshClientLaneH2Logs(oastHost, runDir, icStrat, s.OASTLogPaths)
 	recordRunnerOutcome(runDir, strategyEng, icStrat, icCtx, statsOutcome(icStats.Skipped, icSkips), statsSkipReason(icSkips))
 	for _, sk := range icSkips {
 		fmt.Println("tools skip (interactsh-client):", sk)
@@ -6191,8 +6250,18 @@ func cmdHunt(args []string) error {
 	// JSON + evidence.
 	if st := openRunStore(runDir); st != nil {
 		defer st.Close()
+		failed := 0
+		var firstErr error
 		for _, cd := range cands {
-			_ = st.RecordCandidate(s.Target, cd, currentStoreSource())
+			if err := st.RecordCandidate(s.Target, cd, currentStoreSource()); err != nil {
+				failed++
+				if firstErr == nil {
+					firstErr = err
+				}
+			}
+		}
+		if failed > 0 {
+			storeWriteWarn(fmt.Sprintf("%d/%d hunt candidate(s)", failed, len(cands)), firstErr)
 		}
 		recordStoreRun(st, store.Run{Kind: "hunt", Target: s.Target, Status: "done",
 			Candidates: len(cands), Source: currentStoreSource()})
@@ -8013,6 +8082,18 @@ func runExternalTools(c *core.Client, inv discovery.Inventory, payloadMode bool,
 	}
 	if err != nil {
 		skips = append(skips, "nuclei: "+err.Error())
+		sched.Mark("nuclei", "partial", "error: "+err.Error())
+	} else if nskip != "" && len(nc) == 0 {
+		// NEXT21: a skip is not a run. Journal it (dalfox
+		// parity) so the registry folds THIS verdict, print it
+		// as a skip (never "0 finding(s)"), and mark the shard
+		// partial -- not done -- so the next hunt in this run
+		// dir retries after install/templates land instead of
+		// resume-skipping forever on a stale not-installed.
+		journalTailSkip("nuclei", nskip)
+		skips = append(skips, "nuclei: "+nskip)
+		fmt.Printf("tools skip: nuclei: %s\n", nskip)
+		sched.Mark("nuclei", "partial", nskip)
 	} else {
 		// phase374 reconcile: nskip may be a WARNING note returned
 		// WITH candidates (1-template coverage warning); candidates
@@ -9666,7 +9747,7 @@ func cmdValidate(args []string) error {
 			if notes, err := os.ReadFile(filepath.Join(runDir, "evidence", fd.ID, "notes.md")); err == nil {
 				ev.Diff = string(notes)
 			}
-			_ = st.RecordFinding(s.Target, fd, ev, currentStoreSource())
+			storeWriteWarn("validate finding "+fd.ID, st.RecordFinding(s.Target, fd, ev, currentStoreSource()))
 		}
 		recordStoreRun(st, store.Run{Kind: "validate", Target: s.Target, Status: "done",
 			Candidates: len(cands), Confirmed: len(findings), Rejected: len(rejects), Source: currentStoreSource()})

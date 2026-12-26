@@ -167,6 +167,16 @@ func leaseNext4Rate(tool string, argv []string, stdin string) bool {
 			"--json_out", "--sni") {
 			return false
 		}
+		// NEXT18: proven shape me single-dash
+		// token hai hi nahi; koi bhi aaye to
+		// named refuse (argparse short widening
+		// ka raasta band).
+		for _, a := range argv[1:] {
+			if strings.HasPrefix(a, "-") &&
+				!strings.HasPrefix(a, "--") {
+				return false
+			}
+		}
 		if argvHasFlag(argv,
 			"--targets_in", "--starttls", "--xmpp_to",
 			"--https_tunnel", "--cert", "--key", "--keyform",

@@ -29,7 +29,7 @@ func RunSessionScreen(base string) (SessionChoice, error) {
 		return SessionChoice{Kind: "summary"}, nil
 	}
 	m := NewSessionModel(base, AIProbingLine)
-	p := tea.NewProgram(WrapObserver(m))
+	p := tea.NewProgram(WrapObserver(m), ProgramOptions()...)
 	final, err := p.Run()
 	if err != nil {
 		return SessionChoice{}, err
@@ -48,7 +48,7 @@ func RunDashboard(dir string) error {
 		fmt.Print(PlainSummary(dir))
 		return nil
 	}
-	p := tea.NewProgram(WrapObserver(NewDashboardModel(dir)))
+	p := tea.NewProgram(WrapObserver(NewDashboardModel(dir)), ProgramOptions()...)
 	_, err := p.Run()
 	return err
 }
@@ -76,7 +76,7 @@ func RunLiveVerbose(dir string, doneCh <-chan error, verbose bool) error {
 		return nil
 	}
 	m := NewLiveModelVerbose(dir, doneCh, verbose)
-	p := tea.NewProgram(WrapObserver(m))
+	p := tea.NewProgram(WrapObserver(m), ProgramOptions()...)
 	final, err := p.Run()
 	if err != nil {
 		return err

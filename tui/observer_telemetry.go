@@ -433,6 +433,7 @@ func (w ObserverModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		w.state.flushWheel()
 	}
 	nm, cmd := w.Inner.Update(msg)
+	noteProgramQuit(cmd) // NEXT18 boundary: stale reader EOFs, next key preserved
 	after := observerScreenOf(nm)
 	if logIt {
 		if after != before {

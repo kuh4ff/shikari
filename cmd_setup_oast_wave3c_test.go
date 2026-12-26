@@ -111,11 +111,13 @@ func TestWave3CCASignalMentionsRevocationNote(t *testing.T) {
 	}
 }
 
-// Regression guard (wave3c): unmanaged interactsh-style
-// collaborator must get a path marker on its own host (valid
-// wildcard cert, token lands in raw-request), never a
-// token-subdomain fetch that dies on TLS verification.
-// Managed keeps the subdomain trigger (DNS callback).
+// Regression guard (wave3c + NEXT20): every collaborator
+// gets a path marker on its own host (valid wildcard cert,
+// token lands in raw-request), never a token-subdomain
+// fetch that dies on TLS verification. NEXT20 live proof:
+// the managed subdomain fetch failed x509 and its DNS
+// callback token was case-mangled, so a working channel
+// reported FAIL. The DNS leg is a separate lookup trigger.
 func TestWave3COASTMarkerURLSelection(t *testing.T) {
 	got := oastMarkerURL("https://abc123.oast.online", "shikari-deadbeef", nil)
 	if got != "https://abc123.oast.online/oast/shikari-deadbeef" {
@@ -123,7 +125,7 @@ func TestWave3COASTMarkerURLSelection(t *testing.T) {
 	}
 	managed := &oastClientState{PID: 1, URL: "https://abc123.oast.online", LogPath: "x.log"}
 	got = oastMarkerURL("https://abc123.oast.online", "shikari-deadbeef", managed)
-	if got != "https://shikari-deadbeef.abc123.oast.online/" {
-		t.Fatalf("managed marker = %q, want unique subdomain", got)
+	if got != "https://abc123.oast.online/oast/shikari-deadbeef" {
+		t.Fatalf("managed marker = %q, want path marker on payload host", got)
 	}
 }

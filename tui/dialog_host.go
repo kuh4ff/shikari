@@ -111,7 +111,7 @@ func RunKeysScreen(base string) error {
 	screen := NewKeysScreen(st, validator, nil, km)
 	host := dialogHostModel{store: st, validator: validator, keymap: km}
 	host.stack.Push(screen, nil)
-	p := tea.NewProgram(WrapObserver(host))
+	p := tea.NewProgram(WrapObserver(host), ProgramOptions()...)
 	_, err = p.Run()
 	return err
 }

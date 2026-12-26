@@ -115,6 +115,29 @@ func caStoreContains(output, thumbprint string) bool {
 	return thumbprint != "" && strings.Contains(normalize(output), normalize(thumbprint))
 }
 
+// caTrustGuidance is the exact per-OS trust step (NEXT21).
+// Before, Linux/macOS got "import into your browser/OS trust
+// store manually" -- no command, no store name, no undo --
+// and the setup wizard never even offered install there
+// (known=false skipped the prompt), so a Yes-everywhere user
+// still landed on a browser rejecting MITM leafs with no
+// named next step. Consequence is stated plainly: auth
+// capture itself does NOT need the CA (direct login, no
+// proxy); recorded-traffic browsing through the intercept
+// proxy does.
+func caTrustGuidance(goos string, info caInfo) string {
+	switch goos {
+	case "windows":
+		return "run `shikari ca install` in your own interactive terminal (CurrentUser Trusted Root, consent UI; undo: `shikari ca remove`)"
+	case "darwin":
+		return "run `security add-trusted-cert -r trustRoot -k ~/Library/Keychains/login.keychain-db " + info.PEMPath + "` and approve, then `shikari ca status` (undo: `security delete-certificate -Z " + info.Thumbprint + " ~/Library/Keychains/login.keychain-db`)"
+	default: // linux + other unix: Chrome/Chromium NSS DB
+		return "run `shikari ca install` (imports into your Chrome/Chromium NSS DB ~/.pki/nssdb via certutil; needs libnss3-tools/nss-tools; undo: `shikari ca remove`); Firefox uses its own store: Settings > Privacy & Security > Certificates > Import " + info.PEMPath
+	}
+}
+
+const caConsequence = "consequence: browser rejects in-scope HTTPS MITM leafs, so proxy-recorded browsing (R6/recorded traffic for IDOR replay) is degraded; auth capture login itself is direct and unaffected"
+
 // caTrustStatus is the platform seam: (trusted, known, detail).
 var caTrustStatus = platformCATrustStatus
 
@@ -158,14 +181,14 @@ func caStatus(home string) error {
 	trusted, known, detail := caTrustStatus(info)
 	switch {
 	case known && trusted:
-		fmt.Printf("[PASS] ca       trusted in CurrentUser Trusted Root (%s)\n", detail)
+		fmt.Printf("[PASS] ca       trusted in the user trust store (%s)\n", detail)
 		fmt.Println("       undo: `shikari ca remove` (explicit confirm; removes only this thumbprint)")
 	case known && !trusted:
-		fmt.Printf("[WARN] ca       NOT trusted in CurrentUser Trusted Root (%s) - browser will reject MITM leafs for in-scope HTTPS\n", detail)
-		fmt.Println("       fix: run `shikari ca install` in your own interactive terminal (consent UI), or import " + info.CERPath + " manually")
+		fmt.Printf("[WARN] ca       NOT trusted in the user trust store (%s) - %s\n", detail, caConsequence)
+		fmt.Println("       fix: " + caTrustGuidance(runtime.GOOS, info))
 	default:
-		fmt.Printf("[WARN] ca       trust state unknown on %s (%s)\n", runtime.GOOS, detail)
-		fmt.Println("       fix: import " + info.PEMPath + " into your browser/OS trust store manually; undo by removing thumbprint " + info.Thumbprint)
+		fmt.Printf("[WARN] ca       trust state unknown on %s (%s) - %s\n", runtime.GOOS, detail, caConsequence)
+		fmt.Println("       fix: " + caTrustGuidance(runtime.GOOS, info))
 	}
 	return nil
 }
@@ -183,7 +206,7 @@ func confirmCAAction(verb string, info caInfo, confirm bool, stdin *os.File) boo
 		fmt.Printf("ca %s: refusing without confirmation - re-run interactively or pass --confirm\n", verb)
 		return false
 	}
-	fmt.Printf("ca %s will %s this certificate in the CurrentUser Trusted Root store.\n", verb,
+	fmt.Printf("ca %s will %s this certificate in your user trust store (Windows CurrentUser Root / Linux Chrome NSS DB).\n", verb,
 		map[string]string{"install": "ADD", "remove": "REMOVE"}[verb])
 	return confirmTypedWord(bufio.NewReader(stdin), os.Stdout, verb)
 }
@@ -214,25 +237,25 @@ func caInstall(home string, confirm bool, stdin *os.File, stdout *os.File) error
 	}
 	if trusted, known, _ := caTrustStatus(info); known && trusted {
 		printCAInfo(info)
-		fmt.Println("[PASS] ca       already trusted in CurrentUser Trusted Root - nothing to do")
+		fmt.Println("[PASS] ca       already trusted in the user trust store - nothing to do")
 		fmt.Println("       undo: `shikari ca remove`")
 		return nil
 	}
-	if ok, why := interactiveSession(); !ok {
+	if ok, why := interactiveSession(); !ok && !confirm {
 		printCAInfo(info)
-		return fmt.Errorf("ca install: FAIL - %s; the CurrentUser Root add needs the interactive consent UI. Run this in your own terminal: `shikari ca install` (then confirm), or manually: Import-Certificate -FilePath \"%s\" -CertStoreLocation Cert:\\CurrentUser\\Root", why, info.CERPath)
+		return fmt.Errorf("ca install: FAIL - %s; run this in your own terminal: `shikari ca install` (then confirm). Exact step: %s", why, caTrustGuidance(runtime.GOOS, info))
 	}
 	if !confirmCAAction("install", info, confirm, stdin) {
 		return fmt.Errorf("ca install: not confirmed - nothing changed")
 	}
 	if err := platformCAInstall(info); err != nil {
-		return fmt.Errorf("ca install: FAIL - %v; exact manual command: Import-Certificate -FilePath \"%s\" -CertStoreLocation Cert:\\CurrentUser\\Root (run in your interactive terminal and accept the consent prompt)", err, info.CERPath)
+		return fmt.Errorf("ca install: FAIL - %v; exact step: %s", err, caTrustGuidance(runtime.GOOS, info))
 	}
 	trusted, known, detail := caTrustStatus(info)
 	if !known || !trusted {
 		return fmt.Errorf("ca install: FAIL - store does not show thumbprint %s after install (%s); do not trust a success claim - check `shikari ca status`", info.Thumbprint, detail)
 	}
-	fmt.Printf("[PASS] ca       trusted in CurrentUser Trusted Root, thumbprint %s verified in store\n", info.Thumbprint)
+	fmt.Printf("[PASS] ca       trusted in the user trust store, thumbprint %s verified in store\n", info.Thumbprint)
 	fmt.Println("       undo: `shikari ca remove` (removes only this thumbprint)")
 	return nil
 }
@@ -244,10 +267,10 @@ func caRemove(home string, confirm bool, stdin *os.File, stdout *os.File) error 
 	}
 	if trusted, known, _ := caTrustStatus(info); known && !trusted {
 		printCAInfo(info)
-		fmt.Println("[PASS] ca       not in CurrentUser Trusted Root - nothing to remove")
+		fmt.Println("[PASS] ca       not in the user trust store - nothing to remove")
 		return nil
 	}
-	if ok, why := interactiveSession(); !ok {
+	if ok, why := interactiveSession(); !ok && !confirm {
 		printCAInfo(info)
 		return fmt.Errorf("ca remove: FAIL - %s; run this in your own terminal: `shikari ca remove` (then confirm)", why)
 	}
@@ -255,12 +278,12 @@ func caRemove(home string, confirm bool, stdin *os.File, stdout *os.File) error 
 		return fmt.Errorf("ca remove: not confirmed - nothing changed")
 	}
 	if err := platformCARemove(info); err != nil {
-		return fmt.Errorf("ca remove: FAIL - %v; manual: Get-ChildItem Cert:\\CurrentUser\\Root | Where-Object Thumbprint -eq %s | Remove-Item", err, info.Thumbprint)
+		return fmt.Errorf("ca remove: FAIL - %v", err)
 	}
 	trusted, known, _ := caTrustStatus(info)
 	if known && trusted {
 		return fmt.Errorf("ca remove: FAIL - thumbprint %s still in store after remove; check `shikari ca status`", info.Thumbprint)
 	}
-	fmt.Printf("[PASS] ca       removed thumbprint %s from CurrentUser Trusted Root (cert files kept in config/)\n", info.Thumbprint)
+	fmt.Printf("[PASS] ca       removed thumbprint %s from the user trust store (cert files kept in config/)\n", info.Thumbprint)
 	return nil
 }

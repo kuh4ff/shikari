@@ -230,6 +230,11 @@ func RenderSetupFrame(st SetupFrameState, w, h int) string {
 		s := st.Steps[st.Current]
 		var d mdDoc
 		d.h2(s.Title)
+		// NEXT20-TUI: the detail pane showed only the skip
+		// cost — a fresh user could not tell what Enter would
+		// actually do, or that skipping is safe and reversible.
+		d.field("Enter", setupEnterDoes(s.ID))
+		d.field("s (skip)", "skip for now — you can redo this step anytime; the hunt still runs and names what was skipped")
 		if s.Consequence != "" {
 			d.field("skip costs", s.Consequence)
 		}
@@ -243,11 +248,21 @@ func RenderSetupFrame(st SetupFrameState, w, h int) string {
 	} else {
 		verdict := "INCOMPLETE — fix FAIL/PENDING, re-run `shikari setup`"
 		if st.Complete {
-			verdict = "COMPLETE — skips are your choices, consequences shown per card"
+			skipped := 0
+			for _, s := range st.Steps {
+				if s.Status == "SKIP" {
+					skipped++
+				}
+			}
+			if skipped > 0 {
+				verdict = fmt.Sprintf("Setup finished — %d of %d step(s) skipped by your choice (redo anytime); hunt still runs, skipped pieces are named in the report", skipped, len(st.Steps))
+			} else {
+				verdict = "Setup finished — every step decided, consequences shown per card"
+			}
 		}
 		var d mdDoc
 		d.h2(verdict)
-		d.paraMD("next: `shikari doctor --probe` | `shikari` (TUI) | `shikari proxy --account test-a`")
+		d.paraMD("next: press Enter for the main menu, then 'new hunt' | or `shikari doctor --probe`")
 		detail = append(detail, MarkdownComponentLines(d.String(), detailW, 1)...)
 	}
 	// Log tail.
@@ -262,11 +277,34 @@ func RenderSetupFrame(st SetupFrameState, w, h int) string {
 	if len(logLines) > 0 {
 		detail = append(detail, "", p.style(p.Muted, false).Render("— live log (raw) —"))
 	}
+	// NEXT21: log lines were truncated at the panel edge, so
+	// fix commands read "fix: insta…" and the user could not
+	// act on them. Wrap instead (continuation indented), and
+	// keep the newest wrapped lines within the log budget.
+	var wrapped []string
 	for _, l := range logLines {
-		detail = append(detail, p.style(p.Muted, false).Render(truncate(l, w-cardW-2)))
+		for i, wl := range wrapLine(l, detailW-2) {
+			if i > 0 {
+				wl = "  " + wl
+			}
+			wrapped = append(wrapped, wl)
+		}
+	}
+	if len(wrapped) > maxLog+6 {
+		wrapped = wrapped[len(wrapped)-(maxLog+6):]
+	}
+	for _, l := range wrapped {
+		detail = append(detail, p.style(p.Muted, false).Render(l))
 	}
 
 	bodyH := h - len(lines) - 4 // prompt(2) + note/footer(2)
+	if st.Overlay != "" && st.OverlayBody != "" {
+		// Overlay lines were not reserved, so clampFrame
+		// shed the note + footer whole while an overlay
+		// was open: palette/theme/help feedback was set
+		// but never seen (NEXT19 live).
+		bodyH -= 1 + len(strings.Split(st.OverlayBody, "\n"))
+	}
 	if bodyH < 4 {
 		bodyH = 4
 	}
@@ -289,6 +327,25 @@ func RenderSetupFrame(st SetupFrameState, w, h int) string {
 			}
 			show = show[lo:hi]
 		}
+		// NEXT22: compact detail+log was unbounded, so at
+		// 80x24 clampFrame shed the tail -- the prompt and
+		// footer. A yes/no question inside a step (CA trust
+		// install, OAST restart) rendered invisibly and the
+		// wizard looked hung. Bound detail to the rows left
+		// after header/cards/prompt/footer, keeping the
+		// detail head and the newest log tail.
+		reserve := 5 // prompt(<=3) + note/footer(2)
+		avail := h - len(lines) - len(show) - reserve
+		if avail < 4 {
+			avail = 4
+		}
+		if len(detail) > avail {
+			head := 2
+			if avail < head+1 {
+				head = avail - 1
+			}
+			detail = append(append([]string{}, detail[:head]...), detail[len(detail)-(avail-head):]...)
+		}
 		lines = append(lines, show...)
 		lines = append(lines, detail...)
 	}
@@ -301,7 +358,13 @@ func RenderSetupFrame(st SetupFrameState, w, h int) string {
 		if st.Secret {
 			shown = strings.Repeat("•", len([]rune(st.Input)))
 		}
-		lines = append(lines, p.style(p.Focus, true).Render("? ")+truncate(st.Prompt, w-4))
+		for i, pl := range wrapLine(st.Prompt, w-4) {
+			if i == 0 {
+				lines = append(lines, p.style(p.Focus, true).Render("? ")+pl)
+			} else {
+				lines = append(lines, "  "+pl)
+			}
+		}
 		lines = append(lines, "  > "+shown+"▌")
 	} else if st.Running {
 		lines = append(lines, SpinnerFrame(st.Tick)+" live check running — result lands on the card, nothing is faked")
@@ -684,5 +747,32 @@ func MouseAudit() []string {
 		"live: cell-motion + dialog clicks + footer hint segments clickable; sessions screen: sidebar/footer/rows/palette/theme clickable (delete confirm keyboard-only)",
 		"views: click tab row switches view, wheel scrolls; no destructive mouse action anywhere",
 		"all: mouse never confirms consent (CA trust, scope authorization, session capture stay typed/keyboard)",
+	}
+}
+
+// setupEnterDoes says, in one plain line, what pressing Enter
+// on a setup step actually does (NEXT20-TUI journey audit).
+func setupEnterDoes(id string) string {
+	switch id {
+	case "target":
+		return "type your target host and confirm scope — nothing is scanned in setup"
+	case "chrome":
+		return "look for a Chrome/Chromium browser on this machine (no download)"
+	case "ca":
+		return "generate the local intercept CA and show the trust step"
+	case "oast":
+		return "set up the blind-callback (OAST) collaborator"
+	case "keys":
+		return "add free API keys one by one (values are masked, never shown)"
+	case "ai":
+		return "pick an optional AI provider — the deterministic engine is the core either way"
+	case "wsl":
+		return "check WSL for linux-only tools (Windows only; not needed on Linux)"
+	case "tools":
+		return "show missing recon tools and ask before any download (default No)"
+	case "noskip":
+		return "review missing-tool / consent defaults so hunts stop re-asking"
+	default:
+		return "do this step now"
 	}
 }

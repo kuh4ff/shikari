@@ -296,6 +296,7 @@ func (s *KeysScreen) Update(msg tea.Msg) (Dialog, tea.Cmd) {
 			switch key {
 			case "tab", "shift+tab":
 				s.zone = 0
+				s.note = "rows focus - up/down move, enter add/edit, tab footer, esc close"
 				return s, nil
 			case "left", "right", "enter", " ", "space":
 				footer, activated, cmd := s.footer.Update(m)
@@ -316,6 +317,9 @@ func (s *KeysScreen) Update(msg tea.Msg) (Dialog, tea.Cmd) {
 				}
 				return s, cmd
 			}
+			// NEXT18: other keys in the footer zone were
+			// silent. Name the exits.
+			s.note = "key " + key + ": footer focus - left/right move, enter activates, tab back to rows, esc close"
 			return s, nil
 		}
 		if key != "x" {
@@ -327,23 +331,33 @@ func (s *KeysScreen) Update(msg tea.Msg) (Dialog, tea.Cmd) {
 			// move the body window; the footer stays put.
 			if s.scroll > 0 {
 				s.scroll--
+			} else {
+				s.note = "pgup: already at the top - pgdn scrolls, esc close"
 			}
 			return s, nil
 		case "pgdn", "pgdown":
 			s.scroll++
+			s.note = "pgdn: scrolled - pgup goes back, esc close"
 			return s, nil
 		case "up", "k":
 			if s.sel > 0 {
 				s.sel--
+			} else {
+				s.note = "already at the first key row - down/j move, enter add/edit, esc close"
 			}
 			return s, nil
 		case "down", "j":
 			if s.sel < len(s.rows)-1 {
 				s.sel++
+			} else {
+				s.note = "already at the last key row - up/k move, enter add/edit, esc close"
 			}
 			return s, nil
-		case "tab":
+		case "tab", "shift+tab":
 			s.zone = 1
+			// NEXT18 live: footer focus was ANSI-only,
+			// text capture identical. Name the zone.
+			s.note = "footer focus - left/right move, enter activates, tab back to rows, esc close"
 			return s, nil
 		case "t":
 			return s, s.testSelectedCmd()
@@ -356,6 +370,11 @@ func (s *KeysScreen) Update(msg tea.Msg) (Dialog, tea.Cmd) {
 		case "enter":
 			return s, s.openPopupCmd()
 		}
+		// NEXT18: tab/left/slash/unknown keys were silent
+		// here (live). esc/q close is DialogStack-owned;
+		// name every other key's exits. Never echo a
+		// credential-shaped key string.
+		s.note = "key " + key + ": no action on keys - up/down move, enter add/edit, t test, x remove, R rotate, i import, tab footer, esc close"
 		return s, nil
 	}
 	// Spinner ticks (none of this screen's buttons load, but

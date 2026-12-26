@@ -6,6 +6,7 @@ package tui
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -284,8 +285,10 @@ func TestReportAutoSkipsNamed(t *testing.T) {
 func TestReportAutoLockGuard(t *testing.T) {
 	fakeReportExe(t)
 	dir := reportAutoFixture(t)
+	// NEXT22: holder pid alive (own pid) — a dead-pid marker is
+	// stale and replaced, so the guard test needs a live holder.
 	if err := os.WriteFile(filepath.Join(dir, reportAutoLockName),
-		[]byte("pid 4242 started 2026-12-23T20:25:00Z\n"), 0o644); err != nil {
+		[]byte(fmt.Sprintf("pid %d started 2026-12-23T20:25:00Z\n", os.Getpid())), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	m := NewLiveModel(dir, make(chan error, 1))
@@ -295,7 +298,7 @@ func TestReportAutoLockGuard(t *testing.T) {
 	}
 	if m.reportAutoState != reportAutoFailed ||
 		!strings.Contains(m.reportAutoDetail, "double-generate guard") ||
-		!strings.Contains(m.reportAutoDetail, "pid 4242") {
+		!strings.Contains(m.reportAutoDetail, fmt.Sprintf("pid %d", os.Getpid())) {
 		t.Fatalf("state=%v detail=%q, want named lock refusal", m.reportAutoState, m.reportAutoDetail)
 	}
 }

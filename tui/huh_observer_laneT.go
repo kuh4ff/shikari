@@ -61,6 +61,13 @@ func runObservedForm(name string, form *huh.Form) error {
 	// is unaffected.
 	form.WithViewHook(formViewHook)
 	form.WithProgramOptions(tea.WithFilter(obs.filter))
+	// NEXT18: boundary-safe stdin (see input_boundary_next18.go)
+	// so a form can never read past its abort/submit key into
+	// the next screen's first key. WithInput appends, so it
+	// must come after WithProgramOptions above.
+	if in := formInput(); in != nil {
+		form.WithInput(in)
+	}
 	err := form.Run()
 	obs.flushWheel()
 	detail := "completed"

@@ -41,6 +41,8 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+
+	"shikari/core/runlock"
 )
 
 // reportAutoState is the auto validate->report state machine.
@@ -395,6 +397,14 @@ func acquireReportAutoLock(dir string) error {
 		}
 		if !os.IsExist(err) {
 			return fmt.Errorf("report-auto lock: %w", err)
+		}
+		// NEXT22: a marker whose holder pid is dead is stale
+		// NOW, not after the 2h window — a TUI quit/killed
+		// mid-generation left report FAILED with a 2h retry
+		// wait even though nothing was generating.
+		if pid, ok := runlock.LockFilePID(path); ok && pid != os.Getpid() && !runlock.PidAlive(pid) {
+			_ = os.Remove(path)
+			continue
 		}
 		info, statErr := os.Stat(path)
 		if statErr == nil && time.Since(info.ModTime()) > reportAutoLockStaleAfter {

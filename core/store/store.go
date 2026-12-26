@@ -2,9 +2,18 @@
 // shared by the CLI, TUI, web dashboard, IDE surface and auto mode.
 //
 // Backend: SQLite via modernc.org/sqlite (pure Go, no cgo) in a single
-// file, default <run-dir>/shikari.db. WAL mode + synchronous=FULL, so a
+// file, default <run-dir>/shikari.db. Rollback-journal (DELETE)
+// mode + synchronous=FULL + mmap_size=0, so a
 // committed write survives a process kill; one *sql.DB with
 // MaxOpenConns(1) plus a mutex makes concurrent writers safe.
+//
+// NEXT22 Lane C: WAL was removed on purpose. WAL keeps its index
+// in a memory-mapped -shm file; when the disk/quota filled during
+// a hunt, touching that mapping died with an unrecoverable SIGBUS
+// inside walIndexAppend (EXIT:2, no report) instead of returning
+// SQLITE_FULL. This store is single-connection + mutex, so WAL
+// reader concurrency bought nothing. DELETE journal + mmap_size=0
+// means a full disk is a named error (ErrDiskFull), never a crash.
 //
 // The JSON files (inventory.json, candidates.json, findings.json,
 // auto-summary.json, reports/) stay as the export format. The store is
@@ -234,20 +243,23 @@ func dsnForPath(abs string) string {
 	return (&url.URL{
 		Scheme: "file",
 		Path:   p,
-		RawQuery: "cache=shared&_pragma=journal_mode(WAL)" +
-			"&_pragma=synchronous(FULL)&_pragma=foreign_keys(ON)",
+		RawQuery: "cache=shared&_pragma=journal_mode(DELETE)" +
+			"&_pragma=synchronous(FULL)&_pragma=foreign_keys(ON)" +
+			"&_pragma=mmap_size(0)&_pragma=busy_timeout(5000)",
 	}).String()
 }
 
 // Open opens (creating parent dirs and the file if needed) the store at
-// path and applies the schema. WAL + synchronous=FULL: a write that has
-// returned is durable across a process kill.
+// path and applies the schema. DELETE journal + synchronous=FULL: a
+// write that has returned is durable across a process kill. A store
+// file created by an older WAL build is converted on open (the
+// journal_mode pragma checkpoints and drops -wal/-shm).
 func Open(path string) (*Store, error) {
 	if path == "" {
 		return nil, fmt.Errorf("store: empty path")
 	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return nil, err
+		return nil, wrapDiskFull("store: create store dir", err)
 	}
 	abs, err := filepath.Abs(path)
 	if err != nil {
@@ -260,15 +272,15 @@ func Open(path string) (*Store, error) {
 	db.SetMaxOpenConns(1)
 	if _, err := db.Exec(schema); err != nil {
 		_ = db.Close()
-		return nil, fmt.Errorf("store: schema: %w", err)
+		return nil, wrapDiskFull("store: schema", err)
 	}
 	if _, err := db.Exec(selfSolveSchema); err != nil {
 		_ = db.Close()
-		return nil, fmt.Errorf("store: selfsolve schema: %w", err)
+		return nil, wrapDiskFull("store: selfsolve schema", err)
 	}
 	if _, err := db.Exec(strategySchema); err != nil {
 		_ = db.Close()
-		return nil, fmt.Errorf("store: strategy schema: %w", err)
+		return nil, wrapDiskFull("store: strategy schema", err)
 	}
 	return &Store{db: db, path: abs}, nil
 }
@@ -339,10 +351,12 @@ func (s *Store) Targets() ([]string, error) {
 
 // RecordTarget upserts a target (host). Source is the writing surface:
 // cli | tui | web | ide | auto.
-func (s *Store) RecordTarget(host, source string) error {
+func (s *Store) RecordTarget(host, source string) (err error) {
+	defer func() { err = wrapDiskFull("store: RecordTarget", err) }()
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	tx, err := s.db.Begin()
+	var tx *sql.Tx
+	tx, err = s.db.Begin()
 	if err != nil {
 		return err
 	}
@@ -360,10 +374,12 @@ func (s *Store) RecordTarget(host, source string) error {
 // rows (discover output) and upserts the target. Endpoints are keyed by
 // (target, method, path); rows absent from this call are kept — a
 // partial discover must not delete endpoints it never saw.
-func (s *Store) RecordEndpoints(target string, eps []discovery.Endpoint, source string) error {
+func (s *Store) RecordEndpoints(target string, eps []discovery.Endpoint, source string) (err error) {
+	defer func() { err = wrapDiskFull("store: RecordEndpoints", err) }()
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	tx, err := s.db.Begin()
+	var tx *sql.Tx
+	tx, err = s.db.Begin()
 	if err != nil {
 		return err
 	}
@@ -401,10 +417,12 @@ func boolInt(b bool) int {
 
 // RecordCandidate stores one hunt candidate (NOT a finding until
 // validated). Proof is redacted before storage.
-func (s *Store) RecordCandidate(target string, c core.Candidate, source string) error {
+func (s *Store) RecordCandidate(target string, c core.Candidate, source string) (err error) {
+	defer func() { err = wrapDiskFull("store: RecordCandidate", err) }()
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	tx, err := s.db.Begin()
+	var tx *sql.Tx
+	tx, err = s.db.Begin()
 	if err != nil {
 		return err
 	}
@@ -435,13 +453,15 @@ func (s *Store) RecordCandidate(target string, c core.Candidate, source string) 
 // (core.IsLabelledCandidate, plan/81): a "(candidate)" row is not
 // a finding, and recording it would resurrect the Wave 6 H16
 // false positives in every surface that reads the store.
-func (s *Store) RecordFinding(target string, c core.Candidate, ev Evidence, source string) error {
+func (s *Store) RecordFinding(target string, c core.Candidate, ev Evidence, source string) (err error) {
+	defer func() { err = wrapDiskFull("store: RecordFinding", err) }()
 	if core.IsLabelledCandidate(c) {
 		return fmt.Errorf("store: refusing to record %s as a finding — it is labelled a candidate (%q)", c.ID, c.Title)
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	tx, err := s.db.Begin()
+	var tx *sql.Tx
+	tx, err = s.db.Begin()
 	if err != nil {
 		return err
 	}
@@ -532,7 +552,8 @@ func (s *Store) PurgeLabelledFindings() ([]string, error) {
 }
 
 // RecordRun stores one pipeline run. An empty ID is generated.
-func (s *Store) RecordRun(r Run) error {
+func (s *Store) RecordRun(r Run) (err error) {
+	defer func() { err = wrapDiskFull("store: RecordRun", err) }()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if r.ID == "" {
@@ -544,7 +565,8 @@ func (s *Store) RecordRun(r Run) error {
 	if r.Finished == "" {
 		r.Finished = nowUTC()
 	}
-	tx, err := s.db.Begin()
+	var tx *sql.Tx
+	tx, err = s.db.Begin()
 	if err != nil {
 		return err
 	}
@@ -572,7 +594,8 @@ func (s *Store) RecordRun(r Run) error {
 
 // RecordAIDraft stores one advisory AI draft. Content is redacted
 // before storage (drafts may quote tool output).
-func (s *Store) RecordAIDraft(d AIDraft) error {
+func (s *Store) RecordAIDraft(d AIDraft) (err error) {
+	defer func() { err = wrapDiskFull("store: RecordAIDraft", err) }()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if d.ID == "" {
@@ -581,7 +604,8 @@ func (s *Store) RecordAIDraft(d AIDraft) error {
 	if d.CreatedAt == "" {
 		d.CreatedAt = nowUTC()
 	}
-	tx, err := s.db.Begin()
+	var tx *sql.Tx
+	tx, err = s.db.Begin()
 	if err != nil {
 		return err
 	}

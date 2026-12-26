@@ -282,6 +282,13 @@ func leaseNext7Rate(tool string, argv []string, stdin string) bool {
 		if argvLongNotAllowed(argv, "--threads", "--iw") {
 			return false
 		}
+		// NEXT18: attached dictionary/domain
+		// duplicate (-D/tmp/words bada wordlist,
+		// -dother.example.com) stdin bound se
+		// bach jata tha.
+		if argvAttachedShortHas(argv, "dD") {
+			return false
+		}
 		words, wok := lease7StdinWords(stdin)
 		return wok && len(words) <= 9 && 1+2*len(words) <= lease7MaxNominal
 	case "subjack":

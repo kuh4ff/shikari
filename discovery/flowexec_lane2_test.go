@@ -390,7 +390,9 @@ func TestFlowExecAuditDimensions(t *testing.T) {
 	// lease-covered 281->278. Lease-uncovered 43 wahi.
 	// Next10: dnsrecon brt bounded-stdin built +1 distinct
 	// argv, lease-covered +1, lease-uncovered 41->40.
-	if cls.Built != 352 || len(argvSeen) != 186 || dupGroups != 80 || dupFlows != 246 ||
+	// NEXT21 ffuf -noninteractive: one argv split from its
+	// dup group (distinct 186->187, dup flows 246->245).
+	if cls.Built != 352 || len(argvSeen) != 187 || dupGroups != 80 || dupFlows != 245 ||
 		offlineBuilt != 72 || leaseBuilt != 281 || len(binaryMismatch) != 13 {
 		t.Fatalf("executor-built drift: built=%d distinctArgv=%d dup=%d/%d offline=%d lease=%d binaryMismatch=%d",
 			cls.Built, len(argvSeen), dupGroups, dupFlows, offlineBuilt, leaseBuilt, len(binaryMismatch))
@@ -404,7 +406,7 @@ func TestFlowExecAuditDimensions(t *testing.T) {
 	// Hunt-next7 merge: interactsh argv ab banta hi nahi
 	// (bina OAST missing-input) — builder distinct
 	// 213->212, dup 91/274->90/271.
-	if len(allArgv) != 212 || dg != 90 || df != 271 {
+	if len(allArgv) != 213 || dg != 90 || df != 270 { // NEXT21 ffuf split
 		t.Fatalf("builder collapse drift: distinctArgv=%d dupGroups=%d dupFlows=%d", len(allArgv), dg, df)
 	}
 	for _, e := range dupExamples {

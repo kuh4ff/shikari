@@ -106,6 +106,9 @@ func cmdTools(args []string) error {
 		return cmdToolsRepair()
 	case "dir":
 		fmt.Println(tools.BundledDir())
+		if g := toolsPathGuidance(); g != "" {
+			fmt.Println(g)
+		}
 		return nil
 	case "pipelines":
 		return cmdToolsPipelines(args[1:])

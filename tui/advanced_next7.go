@@ -14,7 +14,7 @@ import (
 	"fmt"
 	"strings"
 	"time"
-	"unicode/utf8"
+	"unicode"
 )
 
 // navEntry is one overlay return point.
@@ -107,17 +107,89 @@ func (m Lane2Model) screenTitleOf() string {
 // editText applies one editing key to a typing-surface string.
 // handled=false means the key is not an editor key. Backspace
 // deletes a RUNE (the old byte slice corrupted UTF-8 queries).
+// isPrintableKey reports whether a key string is one
+// printable rune. The old len(key)==1 byte check rejected
+// every multi-byte rune, so Hindi/emoji typing in cmd /
+// palette / search hit the default note instead of typing
+// (NEXT18 live). Named keys (enter, ctrl+a, f1) are more
+// than one rune or non-print, so they never type.
+func isPrintableKey(key string) bool {
+	r := []rune(key)
+	if len(r) == 0 {
+		return false
+	}
+	// Named keys are ASCII words (enter, ctrl+a, f1, space):
+	// never text. A multi-rune key whose runes are all
+	// printable / combining / ZWJ / variation selectors is a
+	// grapheme cluster from an IME or emoji keyboard (family
+	// ZWJ sequence, flag, keycap, e+combining acute) - the
+	// old single-rune check rejected the ZWJ itself with a
+	// dead-key note mid-typing (NEXT19 live).
+	if len(r) > 1 {
+		allASCII := true
+		for _, c := range r {
+			if c >= 128 {
+				allASCII = false
+			}
+		}
+		if allASCII {
+			return false // named key, never text
+		}
+	}
+	for _, c := range r {
+		if unicode.IsPrint(c) || unicode.Is(unicode.Mn, c) ||
+			unicode.Is(unicode.Me, c) || c == '\u200d' ||
+			(c >= '\ufe00' && c <= '\ufe0f') {
+			continue
+		}
+		return false
+	}
+	return true
+}
+
+// deleteLastCluster removes the last grapheme-ish cluster:
+// a base rune plus its combining marks / variation
+// selectors, and any ZWJ-joined chain before it, so one
+// backspace deletes one visible character (NEXT19: family
+// emoji backspace left half the family behind).
+func deleteLastCluster(s string) string {
+	r := []rune(s)
+	if len(r) == 0 {
+		return s
+	}
+	i := len(r)
+	for i > 0 {
+		i--
+		c := r[i]
+		if unicode.Is(unicode.Mn, c) || unicode.Is(unicode.Me, c) ||
+			(c >= '\ufe00' && c <= '\ufe0f') || c == '\u200d' {
+			continue
+		}
+		// Regional-indicator pair (flag) deletes together.
+		if c >= '\U0001F1E6' && c <= '\U0001F1FF' && i > 0 &&
+			r[i-1] >= '\U0001F1E6' && r[i-1] <= '\U0001F1FF' {
+			i--
+		}
+		break
+	}
+	// ZWJ chain: ... X ZWJ Y - deleting Y's cluster also
+	// removes the joiner and X's cluster, recursively.
+	for i >= 2 && r[i-1] == '\u200d' {
+		return deleteLastCluster(string(r[:i-1]))
+	}
+	if i < 0 {
+		i = 0
+	}
+	return string(r[:i])
+}
+
 func editText(s, key string) (string, bool) {
 	switch key {
 	case "backspace":
 		if s == "" {
 			return s, true
 		}
-		_, size := utf8.DecodeLastRuneInString(s)
-		if size <= 0 {
-			size = 1
-		}
-		return s[:len(s)-size], true
+		return deleteLastCluster(s), true
 	case "ctrl+u":
 		return "", true
 	case "ctrl+w":
@@ -135,9 +207,19 @@ func editText(s, key string) (string, bool) {
 // secret pasted into :command / palette / search must never
 // be echoed into the footer line or a screenshot.
 func sanitizePaste(s string) (clean string, refused bool) {
+	clean, refused, _ = sanitizePasteInfo(s)
+	return clean, refused
+}
+
+// sanitizePasteInfo also reports what was changed, so the
+// caller can name it instead of silently swallowing an
+// empty paste or truncating a large one (NEXT19 live:
+// whitespace-only paste and 400-char paste gave no note).
+func sanitizePasteInfo(s string) (clean string, refused bool, note string) {
 	if lane2SecretRe.MatchString(s) {
-		return "", true
+		return "", true, ""
 	}
+	orig := s
 	s = strings.Map(func(r rune) rune {
 		if r == '\n' || r == '\r' || r == '\t' {
 			return ' '
@@ -148,10 +230,16 @@ func sanitizePaste(s string) (clean string, refused bool) {
 		return r
 	}, s)
 	s = strings.Join(strings.Fields(s), " ")
-	if r := []rune(s); len(r) > 256 {
-		s = string(r[:256])
+	if s == "" {
+		return "", false, "paste: nothing to insert - the clipboard text was empty or whitespace/control only"
 	}
-	return s, false
+	if r := []rune(s); len(r) > 256 {
+		note = fmt.Sprintf("paste truncated: %d chars pasted, first 256 kept on this single-line surface - backspace/ctrl+u to clear", len(r))
+		s = string(r[:256])
+	} else if strings.ContainsAny(orig, "\n\r\t") {
+		note = "paste flattened to one line (newlines/tabs became spaces)"
+	}
+	return s, false, note
 }
 
 // searchTarget is one openable search result, in the exact

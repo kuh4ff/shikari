@@ -319,7 +319,7 @@ func statusSymbol(status string) string {
 
 func renderReadiness(st *readinessState) string {
 	var b strings.Builder
-	b.WriteString("SHIKARI readiness dashboard (local checks, no network)\n")
+	b.WriteString("SHIKARI — welcome (local setup checks, no network, nothing scanned yet)\n")
 	for i, r := range st.Rows {
 		fmt.Fprintf(&b, "%2d. %s %-22s (%s) %s\n", i+1, statusSymbol(r.Status), r.Title, r.Tier, r.Detail)
 		if r.Status != "PASS" {
@@ -344,8 +344,16 @@ func renderReadiness(st *readinessState) string {
 			unk++
 		}
 	}
-	fmt.Fprintf(&b, "readiness: %d pass, %d warn, %d fail, %d unknown, %d skipped; ready=%v (checked %s)\n",
-		pass, warn, fail, unk, skip, st.Ready, st.Updated)
+	// Start-here guidance sits at the BOTTOM, next to the
+	// prompt: at the top it scrolled off a 42-row terminal
+	// before the user ever saw it (NEXT20-TUI verify).
+	b.WriteString("Start here: press Enter for the main menu, then 'new hunt' and type your target — scope is confirmed before any scan. The items above are optional setup for now or later; WARN/FAIL never blocks the menu.\n")
+	readyWord := "setup incomplete (you can still open the menu and hunt; missing pieces skip with a named reason)"
+	if st.Ready {
+		readyWord = "all core setup done"
+	}
+	fmt.Fprintf(&b, "readiness: %d pass, %d warn, %d fail, %d unknown, %d skipped — %s (checked %s)\n",
+		pass, warn, fail, unk, skip, readyWord, st.Updated)
 	return b.String()
 }
 
@@ -570,6 +578,9 @@ func dashboardAction(home, id string, out io.Writer, interactive bool) string {
 		if err := runSetupWizard(home, opts, strings.NewReader(""), out); err != nil {
 			return "OAST setup: " + core.Redact(err.Error())
 		}
+		if _, _, ok := tools.Resolve("interactsh-client"); !ok {
+			return "OAST NOT configured: interactsh-client still missing (core tools install first, then re-approve oast)"
+		}
 		return "OAST managed setup done"
 	case "ca":
 		fmt.Fprintln(out, "CA: generate via setup; OS trust install is your explicit click (never approve-all).")
@@ -613,6 +624,28 @@ func dashboardAction(home, id string, out io.Writer, interactive bool) string {
 }
 
 var approveAllExcluded = map[string]bool{"ca": true, "scope": true}
+
+// approveAllOrder orders approve-all actions so dependencies
+// land first (NEXT20 live evidence): rows render setup, scope,
+// ca, chrome, oast, keys, tools — approve-all ran OAST managed
+// setup BEFORE the core-tools install, so interactsh-client
+// did not exist yet, OAST stayed WARN, and the summary still
+// said "OAST managed setup done". Tools first, then OAST;
+// every other row keeps its rendered order (stable).
+func approveAllOrder(rows []readinessRow) []readinessRow {
+	rank := func(id string) int {
+		switch id {
+		case "tools":
+			return 0
+		case "oast":
+			return 1
+		}
+		return 2
+	}
+	out := append([]readinessRow{}, rows...)
+	sort.SliceStable(out, func(i, j int) bool { return rank(out[i].ID) < rank(out[j].ID) })
+	return out
+}
 
 // runDashboard is `shikari dashboard [--json] [--approve-all]
 // [--approve <id>] [--skip <id>] [--plain]`. Interactive when TTY.
@@ -659,7 +692,7 @@ func runDashboard(home string, args []string, stdin io.Reader, stdout io.Writer)
 	fmt.Fprint(stdout, renderReadiness(st))
 	var summaries []string
 	if approveAll {
-		for _, r := range st.Rows {
+		for _, r := range approveAllOrder(st.Rows) {
 			if r.Status == "PASS" || r.Status == "SKIPPED" {
 				continue
 			}
@@ -706,12 +739,15 @@ func computeReadinessWithSkips(home string, skips map[string]string) *readinessS
 }
 
 func dashboardInteractive(home string, st *readinessState, stdin io.Reader, stdout io.Writer) error {
-	reader := bufio.NewReader(stdin)
+	reader := bufio.NewReaderSize(stdin, 1) // NEXT18: no typed-ahead over-read past the dashboard line into the shell's first key
 	for {
-		fmt.Fprintln(stdout, "approve: <number> per item | a = approve-all (CA/scope excluded) | s <number> = skip optional | r = re-check | Enter/q = main")
+		fmt.Fprintln(stdout, "Next: Enter = main menu (recommended) | <number> = set up that item | a = approve-all optional (CA/scope excluded) | s <number> = skip optional | r = re-check")
 		fmt.Fprint(stdout, "dashboard> ")
 		line, err := reader.ReadString('\n')
 		if err != nil && line == "" {
+			// Ctrl-D / EOF: say so instead of silently
+			// dropping into main (NEXT19).
+			fmt.Fprintln(stdout, "summary: dashboard closed (EOF); opening main")
 			return nil
 		}
 		line = strings.TrimSpace(strings.ToLower(line))
@@ -724,7 +760,7 @@ func dashboardInteractive(home string, st *readinessState, stdin io.Reader, stdo
 			_ = saveReadiness(home, st)
 			fmt.Fprint(stdout, renderReadiness(st))
 		case line == "a" || line == "approve-all":
-			for _, r := range st.Rows {
+			for _, r := range approveAllOrder(st.Rows) {
 				if r.Status == "PASS" || r.Status == "SKIPPED" || approveAllExcluded[r.ID] {
 					continue
 				}
@@ -734,23 +770,37 @@ func dashboardInteractive(home string, st *readinessState, stdin io.Reader, stdo
 			_ = saveReadiness(home, st)
 			fmt.Fprint(stdout, renderReadiness(st))
 		case strings.HasPrefix(line, "s "):
-			n, _ := strconv.Atoi(strings.TrimSpace(line[2:]))
-			if n >= 1 && n <= len(st.Rows) {
-				r := st.Rows[n-1]
-				if r.ID == "scope" {
-					fmt.Fprintln(stdout, "scope cannot be skipped")
-					continue
-				}
-				st.Skipped[r.ID] = time.Now().Format(time.RFC3339)
-				st = computeReadinessWithSkips(home, st.Skipped)
-				_ = saveReadiness(home, st)
-				fmt.Fprintf(stdout, "skipped %s - consequence recorded: %s\n", r.ID, r.Consequence)
-				fmt.Fprint(stdout, renderReadiness(st))
+			n, serr := strconv.Atoi(strings.TrimSpace(line[2:]))
+			if serr != nil || n < 1 || n > len(st.Rows) {
+				// "s 99" / "s x" used to reprint only the
+				// prompt - a silent dead input (NEXT19
+				// live; the NEXT18 s-99 step counted the
+				// prompt reprint as PASS).
+				fmt.Fprintf(stdout, "not recognised - skip needs s <number> between 1 and %d (or r re-check, Enter main)\n", len(st.Rows))
+				continue
 			}
+			r := st.Rows[n-1]
+			if r.ID == "scope" {
+				fmt.Fprintln(stdout, "scope cannot be skipped")
+				continue
+			}
+			if r.Status == "PASS" || r.Status == "SKIPPED" {
+				fmt.Fprintf(stdout, "%s is already %s - nothing to skip\n", r.ID, r.Status)
+				continue
+			}
+			st.Skipped[r.ID] = time.Now().Format(time.RFC3339)
+			st = computeReadinessWithSkips(home, st.Skipped)
+			_ = saveReadiness(home, st)
+			fmt.Fprintf(stdout, "skipped %s - consequence recorded: %s\n", r.ID, r.Consequence)
+			fmt.Fprint(stdout, renderReadiness(st))
 		default:
 			n, aerr := strconv.Atoi(line)
 			if aerr == nil && n >= 1 && n <= len(st.Rows) {
 				r := st.Rows[n-1]
+				if r.Status == "PASS" || r.Status == "SKIPPED" {
+					fmt.Fprintf(stdout, " %s is already %s - nothing to approve (r re-check, Enter main)\n", r.ID, r.Status)
+					continue
+				}
 				fmt.Fprintln(stdout, " ", r.ID+": "+dashboardAction(home, r.ID, stdout, true))
 				st = computeReadiness(home)
 				_ = saveReadiness(home, st)

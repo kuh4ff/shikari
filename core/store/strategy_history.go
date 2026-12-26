@@ -196,7 +196,8 @@ func StrategyHash(variants []string) string {
 // generated; an empty Strategy is computed from Variants; an
 // empty RecordedAt becomes now (UTC); Attempts <= 0 becomes 1.
 // Free text is redacted before storage.
-func (s *Store) RecordStrategy(r StrategyRecord) error {
+func (s *Store) RecordStrategy(r StrategyRecord) (err error) {
+	defer func() { err = wrapDiskFull("store: RecordStrategy", err) }()
 	if r.Tool == "" {
 		return fmt.Errorf("store: strategy record needs a tool")
 	}
@@ -227,7 +228,8 @@ func (s *Store) RecordStrategy(r StrategyRecord) error {
 	if err != nil {
 		return err
 	}
-	tx, err := s.db.Begin()
+	var tx *sql.Tx
+	tx, err = s.db.Begin()
 	if err != nil {
 		return err
 	}

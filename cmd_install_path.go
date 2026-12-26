@@ -17,6 +17,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"shikari/tools"
 )
 
 const installPathUsage = `Usage: shikari install-path [--write-ps1 [path]]
@@ -87,6 +89,21 @@ Write-Host "open a NEW terminal, then run: shikari version"
 `
 }
 
+// toolsPathGuidance returns the copy-paste lines that put the
+// bundled tools dir on the user's shell PATH, or "" when it is
+// already there. Print-only by design: SHIKARI never edits
+// shell rc files or the registry PATH itself.
+func toolsPathGuidance() string {
+	dir := tools.BundledDir()
+	if pathContainsDir(os.Getenv("PATH"), dir) {
+		return ""
+	}
+	return fmt.Sprintf("tools dir %s is not on your shell PATH (SHIKARI finds tools internally; your shell will not). To run tools directly:\n"+
+		"  Linux/macOS shell:  export PATH=\"%s:$PATH\"   (add to ~/.bashrc or ~/.zshrc to keep it)\n"+
+		"  Windows PowerShell: $env:Path += \";%s\"   (this session; user PATH via Settings > Environment Variables for keeps)\n"+
+		"  then check in a NEW terminal: ffuf -V", dir, dir, dir)
+}
+
 // cmdInstallPath prints the global-command setup steps.
 func cmdInstallPath(args []string) error {
 	if hasFlag(args, "--help") || hasFlag(args, "-h") {
@@ -120,6 +137,11 @@ func cmdInstallPath(args []string) error {
 	fmt.Println()
 	fmt.Printf("  # this binary: %s\n", exe)
 	fmt.Printf("  # windows folder: %s\n", installDir)
+	if g := toolsPathGuidance(); g != "" {
+		fmt.Println()
+		fmt.Println("== Bundled tools on PATH ==")
+		fmt.Println(g)
+	}
 
 	if hasFlag(args, "--write-ps1") {
 		out := flagVal(args, "--write-ps1", "install-path.ps1")

@@ -182,8 +182,13 @@ func (s *SessionsScreen) testSelectedCmd() tea.Cmd {
 		return nil
 	}
 	c := core.NewClient(scope)
-	probe := func(u, header string) (int, error) {
-		res, err := c.GetWithCookie(u, header)
+	// NEXT21: header-aware probe. The cookie-only probe read
+	// a Bearer-token session (browser capture stores both, but
+	// token-only logins exist) as expired/unknown in the TUI
+	// while CLI auth test said live -- same session, two
+	// verdicts. Guest arm sends no headers (control).
+	probe := func(u string, headers map[string]string) (int, error) {
+		res, err := c.GetWithHeaders(u, headers)
 		if err != nil {
 			return 0, err
 		}
@@ -193,7 +198,7 @@ func (s *SessionsScreen) testSelectedCmd() tea.Cmd {
 	s.testing = role
 	s.note = "testing " + role + "…"
 	return func() tea.Msg {
-		res := sessions.LiveCheck(probe, sessions.BaseURLFor(target), sess)
+		res := sessions.LiveCheckHeadersWithRoutes(probe, sessions.BaseURLFor(target), sess, nil)
 		return sessionTestDoneMsg{Role: role, Result: res}
 	}
 }
@@ -210,6 +215,9 @@ func (s *SessionsScreen) applyTestDone(m sessionTestDoneMsg) {
 	}
 	s.live[m.Role] = m.Result
 	s.note = fmt.Sprintf("%s: %s (probe HTTP %d)", m.Role, m.Result.State, m.Result.StatusCode)
+	if m.Result.State == sessions.Expired {
+		s.note += " - " + sessions.RecaptureMessage(m.Role, s.target) + " (or press enter on the role to paste fresh cookies here)"
+	}
 	// Keep the readiness verdict visible after the live-test
 	// lands too: the probe result alone does not say whether
 	// the required pair is complete.
@@ -428,10 +436,18 @@ func (s *SessionsScreen) bodyLines() []string {
 		roles = append(roles, r.Role)
 	}
 	next := NextSessionRole(roles)
+	// NEXT21: pair complete used to still say "next to
+	// capture: test-c" -- the enter-enter bekar loop. Next
+	// step after capture is proof + hunt, optional roles are
+	// one explicit press, never the headline.
+	nextLine := "next to capture: " + next + " — press a (skip test-b = IDOR blocked; skip test-c/admin = narrower matrix)"
+	if s.nextRequiredMissing() == "" {
+		nextLine = "next: press t to live-test the selected role (`shikari auth test`), then start the hunt - sessions auto-use, IDOR swap runs in hunt (optional test-c/test-admin: press a)"
+	}
 	lines := []string{
 		"IDOR accounts for " + s.target + ": test-a + test-b required (distinct), test-c + test-admin optional",
 		s.idorReadinessLine(),
-		"next to capture: " + next + " — press a (skip test-b = IDOR blocked; skip test-c/admin = narrower matrix)",
+		nextLine,
 		"",
 	}
 	if len(s.rows) == 0 {

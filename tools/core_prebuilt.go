@@ -158,6 +158,16 @@ func installPrebuiltTool(ctx context.Context, entry *Tool) (*InstallResult, erro
 	if err == nil {
 		return res, nil
 	}
+	if IsDiskFullError(err) {
+		// NEXT20 live evidence: nuclei's 44 MB asset died on
+		// disk quota at 41 MB, then the go-install fallback
+		// tried to build from source — needing far MORE disk
+		// than the download that just failed for lack of it,
+		// and burying the real cause. Disk-full never
+		// escalates: the .part is kept, freeing space and
+		// re-running resumes the pinned asset.
+		return nil, fmt.Errorf("%w (disk full: go-install fallback skipped — a source build needs more disk than the asset download; free space and re-run, the partial download resumes)", err)
+	}
 	if _, goErr := findGo(); goErr != nil && goBootstrapState() != "consented" {
 		// No Go and no bootstrap consent: the prebuilt error
 		// plus the exact consent re-run is the honest,

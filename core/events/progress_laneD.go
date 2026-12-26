@@ -390,12 +390,22 @@ func FoldAuthSurface(evs []Event) (patterns []AuthPattern, rawTotal int) {
 // live session exists (authenticated surface was testable); never
 // invents a session. sessions is the LIVE session count.
 func AuthCoverageBanner(sessions, raw401 int, distinctPatterns int) string {
-	if sessions > 0 {
+	if sessions >= 2 {
 		return ""
+	}
+	if sessions == 1 {
+		// NEXT21: one live session was read as "authenticated"
+		// everywhere (hunt prompt, coverage line, report) while
+		// the IDOR swap -- the whole point of test-a/test-b --
+		// cannot run on one account. That is degraded, named.
+		return fmt.Sprintf("Authenticated IDOR swap NOT tested - degraded: only 1 live test-account session, cross-account IDOR/access-control coverage 0 "+
+			"(single-account surface testable, swap needs test-a AND test-b live+distinct; %d unauthenticated 401/403 response(s) across %d distinct auth-surface pattern(s); "+
+			"capture or re-capture the missing/expired role with `shikari auth capture --role test-b --target <host> --own-account`, verify `shikari auth test`, and re-run)",
+			raw401, distinctPatterns)
 	}
 	return fmt.Sprintf("Authenticated surface NOT tested - IDOR/access-control coverage 0 "+
 		"(no live test-account session; %d unauthenticated 401/403 response(s) across %d distinct auth-surface pattern(s); "+
-		"capture test-a/test-b with `shikari auth add --role test-a --paste` and re-run)",
+		"capture test-a/test-b with `shikari auth capture --role test-a --target <host> --own-account` then test-b, and re-run)",
 		raw401, distinctPatterns)
 }
 
@@ -468,6 +478,9 @@ func AuthCoverage(sessions, raw401, distinctPatterns int) Event {
 	if sessions == 0 {
 		verdict = "coverage-hole"
 		detail = AuthCoverageBanner(0, raw401, distinctPatterns)
+	} else if sessions == 1 {
+		verdict = "degraded-single-session"
+		detail = AuthCoverageBanner(1, raw401, distinctPatterns)
 	}
 	return Event{Type: TypeAuthCoverage, Step: currentStep(), Item: "auth-surface",
 		Detail: detail, Probes: raw401, Verdict: verdict}

@@ -205,15 +205,25 @@ func StartMenuState(in StartInput) ShellState {
 	if in.Sessions <= 0 {
 		resumeLabel, resumeOK = LabelBlocked, false
 	}
+	// NEXT20-TUI: guided setup and API keys are OPTIONAL —
+	// 0 passing gates / 0 keys must never read BLOCKED (a fresh
+	// user read it as "tool cannot run"). DEGRADED + the plain
+	// consequence; only resume-with-nothing is truly blocked.
 	setupLabel, setupNote := LabelDegraded, "setup state not checked yet - open setup to verify each gate"
 	if in.SetupSummary != "" {
 		setupLabel = startCountLabel(in.SetupPass, in.SetupTotal, in.SetupSummary)
-		setupNote = in.SetupSummary
+		if setupLabel == LabelBlocked {
+			setupLabel = LabelDegraded
+		}
+		setupNote = in.SetupSummary + " - optional, hunt still runs; finish gates anytime with s"
 	}
 	keysLabel, keysNote := LabelDegraded, "keys not checked yet - key-gated hunters may skip"
 	if in.KeysSummary != "" {
 		keysLabel = startCountLabel(in.KeysOK, in.KeysTotal, in.KeysSummary)
-		keysNote = in.KeysSummary
+		if keysLabel == LabelBlocked {
+			keysLabel = LabelDegraded
+		}
+		keysNote = in.KeysSummary + " - optional, key-gated hunters skip with a reason"
 	}
 	aiLabel, aiNote := LabelDegraded, "AI not probed yet - deterministic engine runs either way"
 	if in.AILine != "" {
@@ -901,6 +911,11 @@ type Lane2Data struct {
 	Book        BookInput
 	LaneA       LaneAData
 	Targets     MultiTargetInput // frame 34 tabs; empty = BLOCKED
+	// InitialNote is shown as the shell note on entry: host
+	// guidance printed between shell exits used to be hidden
+	// by the alt-screen re-entry, so luna.edit / lane-A
+	// guidance clicks looked dead (NEXT19 live).
+	InitialNote string
 }
 
 type Lane2Model struct {
@@ -930,6 +945,7 @@ type Lane2Model struct {
 	phaseSel      int  // flow node last clicked (graphs/flows)
 	phaseSelSet   bool
 	blurred       bool // terminal unfocused: animation tick paused
+	shellTab      int  // clicked tab on screens without own tab state
 }
 
 // shellTickMsg is the shell animation clock. Before this the
@@ -947,7 +963,7 @@ func shellTickCmd() tea.Cmd {
 }
 
 func NewLane2Model(data Lane2Data) Lane2Model {
-	return Lane2Model{Data: data, Screen: "start",
+	return Lane2Model{Data: data, Screen: "start", Note: data.InitialNote,
 		width: defaultWidth, height: defaultHeight, hits: &HitRegistry{}}
 }
 
@@ -997,6 +1013,16 @@ func (m Lane2Model) State() ShellState {
 			st.ScreenTitle = def.Title
 		} else {
 			st.ScreenTitle = "All screens"
+		}
+	}
+	// Screens whose builder does not own tab state (start,
+	// keys, luna, setup, sessions, windows, palette, book):
+	// the clicked tab still selects visually. Before this,
+	// tab clicks there were silent and the marker never
+	// moved (NEXT19 live).
+	if m.Screen != "graphs" && m.Screen != "targets" && m.Screen != "lanea" {
+		if m.shellTab >= 0 && m.shellTab < len(st.Tabs) {
+			st.ActiveTab = m.shellTab
 		}
 	}
 	if m.Screen == "graphs" && m.GraphTab == 1 && m.phaseSelSet &&
@@ -1060,12 +1086,19 @@ func (m Lane2Model) View() tea.View {
 }
 
 func (m Lane2Model) gotoScreen(id string) Lane2Model {
+	already := m.Screen == id && !m.CmdMode
 	if id == "palette" && m.Screen != "palette" {
 		m.pushReturn() // esc returns to the origin screen
 	} else if id != "palette" {
 		m.returnStack = nil // top-level jump: q means start/quit again
 	}
-	m.Screen, m.Sel, m.Note = id, 0, ""
+	m.Screen, m.Sel, m.Note, m.shellTab = id, 0, "", 0
+	if already {
+		// Digit/:command jump to the screen already
+		// showing used to be a silent no-op (NEXT18
+		// live: 1 on start). Selection still resets.
+		m.Note = "already on " + m.screenTitleOf() + " - selection reset to the top row, q back, ? help"
+	}
 	m.PalQuery, m.CmdMode, m.CmdInput = "", false, ""
 	if id == "lanea" {
 		m.LaneAFrame, m.LaneATab, m.Query = 0, 0, ""
@@ -1135,10 +1168,30 @@ func (m Lane2Model) rowClickAction(idx int) (action, note string) {
 // here, and unknown names list what does work.
 func (m Lane2Model) runShellCommand(raw string) Lane2Model {
 	name := strings.ToLower(strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(raw), ":")))
+	args := ""
 	if fields := strings.Fields(name); len(fields) > 0 {
 		name = fields[0] // args belong to the live screen
+		if len(fields) > 1 {
+			args = strings.Join(fields[1:], " ")
+		}
 	}
 	m.CmdMode, m.CmdInput = false, ""
+	out := m.runShellCommandName(name)
+	if args != "" && out.LastAction == "" && !out.Quit {
+		// An arg the shell command does not take used to be
+		// dropped silently (":keys foo" opened keys, foo
+		// lost - NEXT19 live). Name it on the landing
+		// screen; live-screen args stay live-screen args.
+		note := ":" + name + " takes no argument here - \"" + args + "\" ignored in the shell (args belong to the live hunt screen)"
+		if out.Note != "" {
+			note += " · " + out.Note
+		}
+		out.Note = note
+	}
+	return out
+}
+
+func (m Lane2Model) runShellCommandName(name string) Lane2Model {
 	switch name {
 	case "":
 		m.Note = "empty command - try :new :keys :setup :help"
@@ -1203,10 +1256,26 @@ func (m Lane2Model) runShellCommand(raw string) Lane2Model {
 		m.Note = "refresh BLOCKED here - no data root loaded in this shell"
 	case "quit", "q":
 		return m.Dispatch("back")
-	case "validate", "reject", "export", "copy", "stop", "pause",
-		"mouse", "hunter", "tool", "finding", "payloads", "waf",
-		"stuck", "scope", "proxy", "endpoints", "manual",
-		"oast", "reportgen":
+	case "mouse":
+		// m toggles the mouse in the shell, so :mouse must
+		// too - it used to claim live-only (NEXT19 live).
+		return m.Dispatch("mouse.toggle")
+	case "scope", "oast", "export", "hunter":
+		// A dedicated shell frame exists for each: open it
+		// (feed/BLOCKED state is real there) and name where
+		// the action itself runs, instead of a dead note.
+		frame := map[string]int{"scope": 20, "oast": 42, "export": 53, "hunter": 41}[name]
+		m.pushReturn()
+		m.Screen, m.LaneAFrame, m.LaneATab, m.Sel = "lanea", frame, 0, 0
+		m.Note = ":" + name + " detail below - the action itself runs on the live hunt screen (enter on new hunt)"
+		return m
+	case "reportgen":
+		m = m.gotoScreen("book")
+		m.Note = ":reportgen generates on a finished hunt (R on the live screen) - session book state below, nothing generated here"
+		return m
+	case "validate", "reject", "copy", "stop", "pause",
+		"tool", "finding", "payloads", "waf",
+		"stuck", "proxy", "endpoints", "manual":
 		m.Note = ":" + name + " runs on the live hunt screen - start or resume a hunt first (enter on new hunt)"
 	default:
 		m.Note = "unknown command :" + name + " - try :new :keys :setup :sessions :help (ctrl+k lists every command)"
@@ -1334,15 +1403,32 @@ func (m Lane2Model) Dispatch(action string) Lane2Model {
 	case action == "targets.tab":
 		if n := len(m.Data.Targets.Rows); n > 0 {
 			m.TargetTab = (m.TargetTab + 1) % n
+			m.Note = "target tab changed (tab)"
+		} else {
+			// NEXT18 live: tab with 0 target tabs was
+			// silent (left/right already noted).
+			m.Note = "no target tabs loaded - start or resume a hunt first"
 		}
 	case action == "lanea.hub":
 		m.Screen, m.LaneAFrame, m.LaneATab, m.Sel, m.Note = "lanea", 0, 0, 0, ""
-	case action == "lanea.tab":
+	case action == "lanea.tab" || action == "lanea.tabPrev":
+		dir := 1
+		if action == "lanea.tabPrev" {
+			dir = -1
+		}
 		if m.LaneAFrame == 0 {
-			m.LaneATab = (m.LaneATab + 1) % len(LaneAHubTabs)
+			m.LaneATab = (m.LaneATab + dir + len(LaneAHubTabs)) % len(LaneAHubTabs)
 			m.Sel = 0
+			m.Note = "group: " + LaneAHubTabs[m.LaneATab] + " (tab/right next, shift+tab/left previous, enter opens)"
 		} else {
-			m.LaneATab = (m.LaneATab + 1) % 2
+			m.LaneATab = (m.LaneATab + dir + 2) % 2
+			if def, ok := LaneADef(m.LaneAFrame); ok {
+				tabName := def.Tab
+				if m.LaneATab == 1 {
+					tabName = "next steps"
+				}
+				m.Note = "tab: " + tabName + " (tab/left/right switches, q back)"
+			}
 		}
 	case strings.HasPrefix(action, "lanea:"):
 		var num int
@@ -1376,18 +1462,30 @@ func (m Lane2Model) Dispatch(action string) Lane2Model {
 	case strings.HasPrefix(action, "tab:"):
 		var idx int
 		fmt.Sscanf(strings.TrimPrefix(action, "tab:"), "%d", &idx)
-		if m.Screen == "graphs" && idx >= 0 && idx <= 5 {
+		tabs := m.State().Tabs
+		switch {
+		case m.Screen == "graphs" && idx >= 0 && idx <= 5:
 			m.GraphTab = idx
-		}
-		if m.Screen == "targets" && idx >= 0 && idx < len(m.Data.Targets.Rows) {
+			m.Note = "graphs tab " + tabs[idx] + " (tab/left/right switches)"
+		case m.Screen == "targets" && idx >= 0 && idx < len(m.Data.Targets.Rows):
 			m.TargetTab = idx
-		}
-		if m.Screen == "lanea" {
-			if m.LaneAFrame == 0 && idx >= 0 && idx < len(LaneAHubTabs) {
-				m.LaneATab, m.Sel = idx, 0
-			} else if m.LaneAFrame != 0 && idx >= 0 && idx <= 1 {
-				m.LaneATab = idx
-			}
+			m.Note = "target tab changed (click)"
+		case m.Screen == "lanea" && m.LaneAFrame == 0 && idx >= 0 && idx < len(LaneAHubTabs):
+			m.LaneATab, m.Sel = idx, 0
+			m.Note = "group: " + LaneAHubTabs[idx] + " (tab/right next, shift+tab/left previous, enter opens)"
+		case m.Screen == "lanea" && m.LaneAFrame != 0 && idx >= 0 && idx <= 1:
+			m.LaneATab = idx
+			m.Note = "tab: " + tabs[idx] + " (tab/left/right switches, q back)"
+		case idx >= 0 && idx < len(tabs):
+			// Start/keys/luna/setup/sessions/windows/
+			// palette/book tabs used to be silent clicks
+			// with a marker that never moved (NEXT19
+			// live). Select the tab and say plainly that
+			// this screen carries both views' rows.
+			m.shellTab = idx
+			m.Note = "tab: " + tabs[idx] + " selected on " + m.screenTitleOf() + " - this screen shows its rows below; tab/shift+tab cycles screens, q back"
+		default:
+			m.Note = "tab click: no such tab on " + m.screenTitleOf() + " - ? help, q back"
 		}
 	case strings.HasPrefix(action, "row:"):
 		var idx int
@@ -1472,6 +1570,14 @@ func (m Lane2Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.width, m.height = msg.Width, msg.Height
 	case tea.MouseClickMsg:
 		if msg.Button != tea.MouseLeft {
+			// Right/middle click used to be silent
+			// (NEXT18 live): left click is the only
+			// activating button here.
+			btn := "right"
+			if msg.Button == tea.MouseMiddle {
+				btn = "middle"
+			}
+			m.Note = "click " + btn + ": no action - left click activates rows/buttons, wheel scrolls, m toggles mouse"
 			return m, nil
 		}
 		ensureHits(&m.hits)
@@ -1497,18 +1603,24 @@ func (m Lane2Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.PasteMsg:
 		// Paste into a typing surface (was lost entirely).
 		// Credential-shaped paste is refused, never echoed.
-		clean, refused := sanitizePaste(msg.Content)
+		clean, refused, pasteNote := sanitizePasteInfo(msg.Content)
 		switch {
 		case refused:
 			m.Note = "paste refused: credential-shaped text is never echoed here - use the masked keys/auth screens"
+		case clean == "":
+			// Empty/whitespace paste used to be silent.
+			m.Note = pasteNote
 		case m.CmdMode:
 			m.CmdInput += clean
+			m.Note = pasteNote
 		case m.Screen == "palette":
 			m.PalQuery += clean
 			m.Sel = 0
+			m.Note = pasteNote
 		case m.Screen == "lanea" && m.LaneAFrame == 56:
 			m.Query += clean
 			m.Sel = 2
+			m.Note = pasteNote
 		default:
 			m.Note = "paste ignored on " + m.screenTitleOf() + " - open : command, ctrl+k palette or / search to paste text"
 		}
@@ -1540,7 +1652,7 @@ func (m Lane2Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				}
 			case key == "space":
 				m.CmdInput += " "
-			case len(key) == 1 && key[0] >= 32 && key[0] < 127:
+			case isPrintableKey(key):
 				m.CmdInput += key
 			default:
 				m.Note = "key " + key + ": editing is backspace / ctrl+w word / ctrl+u clear, enter runs, esc cancels"
@@ -1633,7 +1745,7 @@ func (m Lane2Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			case key == "space":
 				m.PalQuery += " "
 				m.Sel = 0
-			case len(key) == 1 && key[0] >= 32 && key[0] < 127:
+			case isPrintableKey(key):
 				m.PalQuery += key
 				m.Sel = 0
 			default:
@@ -1707,7 +1819,7 @@ func (m Lane2Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			case key == "space":
 				m.Query += " "
 				m.Sel = 2
-			case len(key) == 1 && key[0] >= 32 && key[0] < 127:
+			case isPrintableKey(key):
 				m.Query += key
 				m.Sel = 2
 			default:
@@ -1795,6 +1907,18 @@ func (m Lane2Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.Sel = n - 1
 			}
 			m.Note = "bottom row"
+		case key == "shift+tab" && m.Screen == "lanea":
+			m = m.Dispatch("lanea.tabPrev")
+		case key == "shift+tab" && m.Screen == "graphs":
+			m.GraphTab = (m.GraphTab + 5) % 6
+			m.Note = "graphs tab " + m.State().Tabs[m.GraphTab] + " (shift+tab/left previous, tab/right next)"
+		case key == "shift+tab" && m.Screen == "targets":
+			if n := len(m.Data.Targets.Rows); n > 0 {
+				m.TargetTab = (m.TargetTab + n - 1) % n
+				m.Note = "target tab changed (shift+tab)"
+			} else {
+				m.Note = "no target tabs loaded - start or resume a hunt first"
+			}
 		case key == "tab":
 			m = m.cycleScreen(1)
 		case key == "shift+tab":
@@ -1816,7 +1940,14 @@ func (m Lane2Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					m.Note = "no target tabs loaded - start or resume a hunt first"
 				}
 			case "lanea":
-				m = m.Dispatch("lanea.tab")
+				// Left used to dispatch the same forward
+				// tab step as right (NEXT19 live: left
+				// from "all" landed on "setup").
+				if dir < 0 {
+					m = m.Dispatch("lanea.tabPrev")
+				} else {
+					m = m.Dispatch("lanea.tab")
+				}
 			default:
 				m.Note = "key " + key + ": no local tab on " + m.screenTitleOf() + " - tab/shift+tab cycles screens"
 			}

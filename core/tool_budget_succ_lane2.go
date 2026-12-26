@@ -118,6 +118,12 @@ func succPassiveLeaseRate(tool string, argv []string, stdin string) bool {
 		if argvLongNotAllowed(argv, "--threads") {
 			return false
 		}
+		// NEXT18: attached domain/dictionary
+		// duplicate (-dother.example.com,
+		// -D/tmp/words) pin se bach jata tha.
+		if argvAttachedShortHas(argv, "dD") {
+			return false
+		}
 		return succFlagIntAtMost(argv, 1, "--threads", "-threads")
 	case "sdlookup":
 		// stdin IPs -> Shodan InternetDB third-party API
@@ -176,6 +182,12 @@ func succFewShotLeaseRate(tool string, argv []string) bool {
 		if argvBundledShortHas(argv, "ai") {
 			return false
 		}
+		// NEXT18: attached input file (-i/tmp/urls)
+		// bundle check se bach jata tha (pure-letter
+		// nahi hai).
+		if argvAttachedShortHas(argv, "ai") {
+			return false
+		}
 		// NEXT17: wafw00f argparse abbreviation
 		// --finda/--inp refusal se bachta tha.
 		// Long allowlist: --verbose exact, baaki
@@ -198,9 +210,16 @@ func succFewShotLeaseRate(tool string, argv []string) bool {
 		if argvLongNotAllowed(argv) {
 			return false
 		}
+		// NEXT18: attached file mode (-f/tmp/x)
+		// refusal se bach jata tha; attached
+		// -t<url> target gin-ta hai.
+		if argvAttachedShortHas(argv, "f") {
+			return false
+		}
 		n := 0
 		for _, a := range argv {
-			if a == "-t" || strings.HasPrefix(a, "-t=") {
+			if a == "-t" || strings.HasPrefix(a, "-t=") ||
+				(len(a) > 2 && a[0] == '-' && a[1] == 't') {
 				n++
 			}
 		}

@@ -104,8 +104,11 @@ func setupStepNoSkip(home string, opts setupOpts, sio *setupIO) setupSignal {
 	if !approved && sio.interactive && (len(plan.Windows)+len(plan.WSL) > 0) {
 		sio.printf("  %d missing tool(s) from the last hunt can install now (windows: %s; wsl: %s). Manual/catalog-only stay named, never auto-run.\n",
 			len(plan.Windows)+len(plan.WSL), strings.Join(plan.Windows, ","), strings.Join(plan.WSL, ","))
-		ans := strings.ToLower(sio.ask("  install all missing tools now? [y/N]: "))
-		approved = ans == "y" || ans == "yes"
+		// NEXT22: askYesNo, not ask — in the setup TUI a plain
+		// ask is a text field, so pressing n just typed "n"
+		// into the box and the consent looked dead (every
+		// other setup yes/no is single-key). Default No.
+		approved = sio.askYesNo("  install all missing tools now? [y/N]: ", false)
 	}
 	if approved && (len(plan.Windows)+len(plan.WSL) > 0) {
 		res := tools.InstallMissing(context.Background(), plan, nil, nil)
@@ -144,8 +147,7 @@ func setupStepNoSkip(home string, opts setupOpts, sio *setupIO) setupSignal {
 		}
 		asked++
 		sio.printf("  one-time consent [%s]: %s. Saved for %s only; exploitation stays per-run approve-gated.\n", g.Gate, g.What, target)
-		ans := strings.ToLower(sio.ask("  allow " + g.Gate + " for this target on future hunts? [y/N]: "))
-		if ans == "y" || ans == "yes" {
+		if sio.askYesNo("  allow "+g.Gate+" for this target on future hunts? [y/N]: ", false) {
 			if err := store.GrantWithHosts(g.Gate, target, scopeHash, scopeHosts(home), 0, time.Now()); err != nil {
 				return setupSignal{"noskip", "FAIL", core.Redact(err.Error()), "consent store refused the grant; see error"}
 			}
@@ -298,8 +300,13 @@ func promptTargetConsents(home, sessionDir, host string) {
 		if approveWithConsent(nil, sessionDir, g.Gate) {
 			continue
 		}
+		step := 2
+		if g.Gate == "race" {
+			step = 3
+		}
+		fmt.Printf("\nHunt setup %d/7 — %s consent · Enter = safe No · y = Yes\n", step, g.Gate)
 		fmt.Printf("  one-time consent [%s]: %s. Saved for %s only; exploitation stays per-run approve-gated.\n", g.Gate, g.What, target)
-		fmt.Printf("  allow %s for this target on future hunts? [y/N]: ", g.Gate)
+		fmt.Printf("  allow %s for this target on future hunts? [y/N] (Enter = No): ", g.Gate)
 		ans, _ := in.ReadString('\n')
 		ans = strings.ToLower(strings.TrimSpace(ans))
 		if ans != "y" && ans != "yes" {

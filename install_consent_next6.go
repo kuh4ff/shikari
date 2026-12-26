@@ -56,7 +56,7 @@ func installConsentCardTitle(plan tools.ConsentPlan) string {
 		shown, more = shown[:12], fmt.Sprintf(" ... +%d more", len(names)-12)
 	}
 	return fmt.Sprintf(
-		"Install %d missing tool(s) before the hunt? (~%s estimated download+disk, estimate actual varies; per-user, no admin; checksum-verified, interrupted downloads resume)\n%s%s\nYes = install consent ONLY -- approve gates (payloads/exploit) bilkul alag hain, ye card unhe kabhi grant nahi karta. No = hunt bina in tools ke, har skip report me named.",
+		"Install %d missing tool(s) before the hunt? (~%s estimated download+disk, estimate actual varies; per-user, no admin; checksum-verified, interrupted downloads resume; progress shows per tool as [i/N] with %%)\n%s%s\nPress y = Yes, install now, then hunt. Enter = No (default), hunt without them, every skip named in the report. Smaller first step: No here, then `shikari hunt --install-tools core --yes` installs only the core six. Yes = install consent ONLY -- approve gates (payloads/exploit) are separate and this card never grants them.",
 		plan.Installable(), tools.HumanBytes(plan.EstBytes),
 		strings.Join(shown, ", "), more)
 }
@@ -81,6 +81,18 @@ func askTUIInstallConsent(args []string) string {
 	}
 	if plan.Installable() == 0 {
 		return ""
+	}
+	// NEXT21: saved consent covering every missing tool name
+	// means the card does not ask again (flow prints the
+	// saved-consent line; partial coverage still cards).
+	if saved, _ := loadSavedInstallConsent("."); saved != nil {
+		var names []string
+		for _, r := range append(append([]tools.ConsentTool{}, plan.Native...), plan.WSL...) {
+			names = append(names, r.Name)
+		}
+		if _, remainder := savedCoverage(saved, names); len(remainder) == 0 {
+			return ""
+		}
 	}
 	ok, err := tuiConsentAsk(installConsentCardTitle(plan))
 	if err != nil || !ok {

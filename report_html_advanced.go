@@ -1496,7 +1496,7 @@ func (c *advCtx) overviewTab(archiveNote string, toc []string) string {
 	// Lane G: the auth coverage hole is a big banner at the
 	// top of the overview, not a clause in the coverage line.
 	if banner := authHoleBanner(m); banner != "" {
-		b.WriteString("<div class=\"coverage-hole-banner\" style=\"border:3px solid #b00020;padding:12px;margin:12px 0\"><strong>COVERAGE HOLE -- AUTHENTICATED SURFACE NOT TESTED</strong><p>" + esc(banner) + "</p><p>IDOR / access-control coverage is 0 until test-a/test-b sessions are captured and the hunt re-runs.</p></div>")
+		b.WriteString("<div class=\"coverage-hole-banner\" style=\"border:3px solid #b00020;padding:12px;margin:12px 0\"><strong>COVERAGE HOLE -- AUTHENTICATED SURFACE NOT TESTED</strong><p>" + esc(banner) + "</p><p>IDOR / access-control coverage is 0 until test-a AND test-b sessions are live+distinct and the hunt re-runs.</p></div>")
 	}
 	b.WriteString("<h3>What happened</h3>" + mdHTML(m.Narrative))
 	if m.AINarrative != "" {

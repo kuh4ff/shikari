@@ -26,8 +26,13 @@ import (
 // authHoleBanner extracts the Lane D coverage-hole banner from
 // the coverage line, "" when no hole is recorded.
 func authHoleBanner(m *bundleModel) string {
-	const marker = "Authenticated surface NOT tested"
-	i := strings.Index(m.Coverage, marker)
+	// NEXT21: the 1-live-session degraded swap hole banners
+	// too -- before, only the 0-session hole reached the top
+	// of the report and a dead test-b read as authenticated.
+	i := strings.Index(m.Coverage, "Authenticated surface NOT tested")
+	if j := strings.Index(m.Coverage, "Authenticated IDOR swap NOT tested"); j >= 0 && (i < 0 || j < i) {
+		i = j
+	}
 	if i < 0 {
 		return ""
 	}
@@ -129,7 +134,7 @@ func professionalReportMD(m *bundleModel) string {
 	if banner := authHoleBanner(m); banner != "" {
 		b.WriteString("> ## COVERAGE HOLE -- AUTHENTICATED SURFACE NOT TESTED\n>\n")
 		fmt.Fprintf(&b, "> %s\n>\n", banner)
-		b.WriteString("> IDOR / access-control coverage is 0 until test-a/test-b sessions are captured and the hunt re-runs. Do not read this report as authenticated coverage.\n\n")
+		b.WriteString("> IDOR / access-control coverage is 0 until test-a AND test-b sessions are live+distinct and the hunt re-runs. Do not read this report as authenticated IDOR coverage.\n\n")
 	}
 
 	// Distinct counts, dedup stated.

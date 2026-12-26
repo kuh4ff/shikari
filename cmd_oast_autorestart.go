@@ -185,9 +185,25 @@ func ensureManagedOAST(home string, timeout time.Duration) oastEnsureSignal {
 			Fix:    "`shikari setup --only oast --oast-managed --oast-install --probe` (catalog install with consent), or `--oast-url <your-collaborator>`"}
 	}
 	nst, err := oastStartManaged(home, binary, timeout)
+	if err != nil && nst.PID == 0 {
+		// NEXT20 auto-retry: the client exited before
+		// registering (transient egress/DNS blip is the
+		// common case) -- one immediate retry, named in
+		// the signal. A timeout leaves a pending PID and
+		// is NOT retried (that would spawn a duplicate;
+		// the next start adopts the pending client).
+		time.Sleep(2 * time.Second)
+		nst, err = oastStartManaged(home, binary, timeout)
+		if err == nil {
+			_ = updateScopeOASTURL(home, nst.URL)
+			return oastEnsureSignal{Status: "PASS", Restarted: true, PID: nst.PID,
+				Host: oastHostOf(nst.URL), LateHits: late,
+				Detail: "recovered on auto-retry after the first spawn exited"}
+		}
+	}
 	if err != nil {
 		return oastEnsureSignal{Status: "FAIL", LateHits: late,
-			Detail: "managed interactsh-client did not come back: " + core.Redact(err.Error()),
+			Detail: "degraded: blind callbacks unavailable -- managed interactsh-client did not come back (auto-retry exhausted; next shikari/hunt/diff start retries again): " + core.Redact(err.Error()),
 			Fix:    "check network egress to the interactsh server, then `shikari setup --only oast --oast-restart --probe`"}
 	}
 	_ = updateScopeOASTURL(home, nst.URL)

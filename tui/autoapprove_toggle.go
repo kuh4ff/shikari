@@ -162,10 +162,14 @@ func (t *AutoApproveToggle) Render(width int) string {
 		style func(string) string
 	}
 	plain := func(s string) string { return s }
-	lines := []line{
-		{"Auto-approve ALL gates for this run?",
-			func(s string) string { return pal.style(pal.Accent, true).Render(s) }},
+	lines := []line{}
+	if hdr := HuntSetupHeader(); hdr != "" {
+		lines = append(lines,
+			line{hdr, plain},
+			line{HuntSetupSequenceLine, plain})
 	}
+	lines = append(lines, line{"Auto-approve ALL gates for this run?",
+		func(s string) string { return pal.style(pal.Accent, true).Render(s) }})
 	if t.on {
 		lines = append(lines, line{
 			t.track() + "  ON — auto-approve THIS run only",
@@ -295,7 +299,7 @@ func runAutoApproveToggle(prefs MotionPrefs) (bool, error) {
 	if !IsTTY() {
 		return false, fmt.Errorf("auto-approve prompt needs a terminal (stdout is not a TTY) — staying OFF")
 	}
-	final, err := tea.NewProgram(WrapObserver(newAutoApproveModel(prefs))).Run()
+	final, err := tea.NewProgram(WrapObserver(newAutoApproveModel(prefs)), ProgramOptions()...).Run()
 	if err != nil {
 		return false, err
 	}

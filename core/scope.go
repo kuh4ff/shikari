@@ -57,6 +57,17 @@ type Scope struct {
 	// the port scan; never written to scope.yaml. Empty means the
 	// default single base "https://"+Target.
 	Bases []string
+	// SeedOrigin is the scheme+host+port the user actually typed
+	// for the target (NEXT21): scope.yaml `seed_origin:
+	// http://127.0.0.1:12841`, or set runtime-only by
+	// `hunt|discover --target http://host:port`. Scope MATCHING
+	// stays bare-host (Target/InScope/HostAllowed unchanged, OOS
+	// still wins); the origin only picks the crawl base, so a
+	// lab/custom-port user hunts the port they named instead of
+	// a fabricated https://host:443 (INSTALL-YES-NEXT20 named
+	// gap). Validate refuses an origin whose host is not the
+	// target/in_scope, so it can never widen scope.
+	SeedOrigin string
 	// DNSResolvers / DoHURL / AllowPrivateIPs are the
 	// operator's legitimate resolver choice (wave7 Worker C):
 	// scope.yaml `dns_resolvers` (ordered failover list),
@@ -70,6 +81,34 @@ type Scope struct {
 
 // CrawlBases returns the bases to crawl: Bases when set, else the
 // default single base.
+// OriginForHost returns the fabricated base for a host with no
+// probed URL evidence (NEXT22): the user-typed seed origin's
+// scheme+port applied to that host, else https://host. Before
+// this, secondary bases fabricated https://host / http://host
+// (default port) even when the user named http://host:12951,
+// so discover added a bina-port secondary base beside the
+// pinned seed base and tools could crawl :80/:443 instead of
+// the named port (INSTALL-NEXT21 named gap). Probed-evidence
+// bases (httpx URL) are NOT rewritten by callers; only
+// fabricated ones come through here. Scope matching is
+// unchanged: this picks a base, never widens HostAllowed.
+func (s *Scope) OriginForHost(host string) string {
+	host = strings.ToLower(strings.TrimSuffix(strings.TrimSpace(host), "."))
+	if host == "" {
+		return ""
+	}
+	if s != nil && s.SeedOrigin != "" {
+		if u, err := neturl.Parse(s.SeedOrigin); err == nil && u.Hostname() != "" {
+			origin := u.Scheme + "://" + host
+			if u.Port() != "" {
+				origin += ":" + u.Port()
+			}
+			return origin
+		}
+	}
+	return "https://" + host
+}
+
 func (s *Scope) CrawlBases() []string {
 	if s == nil {
 		return nil
@@ -77,7 +116,81 @@ func (s *Scope) CrawlBases() []string {
 	if len(s.Bases) > 0 {
 		return s.Bases
 	}
+	if s.SeedOrigin != "" {
+		return []string{s.SeedOrigin}
+	}
 	return []string{"https://" + s.Target}
+}
+
+// ParseSeedOrigin extracts the user-typed origin (scheme+host+
+// port) from a target input, or "" when the input carried no
+// explicit scheme/port worth preserving (bare host, or the
+// scheme's default port: https://host / https://host:443 /
+// http://host:80 all mean the default base already). A bare
+// host:port keeps the port; the scheme is http for loopback/
+// localhost (lab shape) and https otherwise. Userinfo, query,
+// fragment and non-root paths are refused: an origin is not a
+// URL to crawl, and a credential must never land in scope.yaml.
+func ParseSeedOrigin(raw string) (origin, host string, err error) {
+	host, err = NormalizeTargetInput(raw)
+	if err != nil {
+		return "", "", err
+	}
+	s := strings.ToLower(strings.TrimSpace(raw))
+	scheme, port := "", ""
+	if strings.Contains(s, "://") {
+		u, perr := neturl.Parse(s)
+		if perr != nil {
+			return "", "", fmt.Errorf("target %q is not a valid URL: %w", raw, perr)
+		}
+		if u.Scheme != "http" && u.Scheme != "https" {
+			return "", "", fmt.Errorf("target %q scheme %q is not http/https", raw, u.Scheme)
+		}
+		if u.User != nil {
+			return "", "", fmt.Errorf("target %q must not contain credentials (user:pass@)", raw)
+		}
+		// Path/query/fragment are discarded, never stored:
+		// seed_origin is scheme://host[:port] only, so a
+		// pasted deep link still yields its host+origin and
+		// no query secret can land in scope.yaml.
+		scheme, port = u.Scheme, u.Port()
+	} else {
+		trimmed := s
+		if i := strings.Index(trimmed, "/"); i >= 0 {
+			trimmed = trimmed[:i]
+		}
+		if _, p, serr := net.SplitHostPort(trimmed); serr == nil {
+			port = p
+			scheme = "https"
+			if host == "localhost" || (net.ParseIP(host) != nil && net.ParseIP(host).IsLoopback()) {
+				scheme = "http"
+			}
+		}
+	}
+	if port != "" {
+		n, cerr := strconv.Atoi(port)
+		if cerr != nil || n < 1 || n > 65535 {
+			return "", "", fmt.Errorf("target %q port %q is not 1..65535", raw, port)
+		}
+	}
+	// Default-port / no-port https is the fabricated default
+	// base already; preserving it would only add noise. An
+	// explicit http (any port) or a non-default port is real
+	// user intent and is preserved.
+	if scheme == "" || (scheme == "https" && (port == "" || port == "443")) ||
+		(scheme == "http" && port == "80" && false) {
+		if scheme == "http" && port == "" {
+			// http://host (no port): user said plain http,
+			// default base would fabricate https:443.
+			return "http://" + host, host, nil
+		}
+		return "", host, nil
+	}
+	origin = scheme + "://" + host
+	if port != "" && !(scheme == "http" && port == "80") {
+		origin += ":" + port
+	}
+	return origin, host, nil
 }
 
 // H1UserEnv is the env var that overrides scope.yaml `h1_user`.
@@ -284,6 +397,8 @@ func LoadScope(path string) (*Scope, error) {
 			s.H1User = val
 		case "oast_url":
 			s.OASTURL = val
+		case "seed_origin":
+			s.SeedOrigin = val
 		case "doh_url":
 			s.DoHURL = val
 		case "allow_private_ips":
@@ -333,6 +448,15 @@ func (s *Scope) Validate() error {
 	// in_scope at 5/sec regardless of this value.
 	if maxRate := MaxRatePerSecForHost(s.Target); s.RateLimitPerSec < 1 || s.RateLimitPerSec > maxRate {
 		return fmt.Errorf("scope validation: rate_limit %d/sec is outside the allowed 1..%d/sec", s.RateLimitPerSec, maxRate)
+	}
+	if s.SeedOrigin != "" {
+		origin, host, err := ParseSeedOrigin(s.SeedOrigin)
+		if err != nil || origin == "" || origin != strings.ToLower(strings.TrimSpace(s.SeedOrigin)) {
+			return fmt.Errorf("scope validation: seed_origin %q is not a clean scheme://host[:port] origin", s.SeedOrigin)
+		}
+		if !s.HostAllowed(host) {
+			return fmt.Errorf("scope validation: seed_origin host %q is not target/in_scope (or is out_of_scope) - refusing to widen scope", host)
+		}
 	}
 	if err := DNSConfigFromScope(s).Validate(); err != nil {
 		return fmt.Errorf("scope validation: dns config: %w", err)

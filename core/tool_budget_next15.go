@@ -65,6 +65,13 @@ func normalizeNoRateToolName(tok string) string {
 	for _, suf := range []string{".py", ".pl", ".rb", ".js"} {
 		name = strings.TrimSuffix(name, suf)
 	}
+	// NEXT19: versioned script extension (jwt_tool.py3)
+	// bhi wahi tool hai.
+	if i := strings.LastIndex(name, ".py"); i > 0 &&
+		len(name) == i+4 && name[i+3] >= '0' &&
+		name[i+3] <= '9' {
+		name = name[:i]
+	}
 	return name
 }
 
@@ -103,6 +110,18 @@ var argvWrapperNames = map[string]bool{
 	"nice": true, "nohup": true, "stdbuf": true,
 	"ionice": true, "taskset": true, "chrt": true,
 	"parallel": true, "doas": true,
+	// NEXT19: option-wale wrapper -- inke peeche chhupa
+	// tool bhi wahi hai (exec -a x cewl, setsid -w cewl,
+	// flock -n lock cewl, systemd-run --scope cewl,
+	// script/powershell -c "cewl ...", py -3 jwt_tool.py).
+	"exec": true, "setsid": true, "flock": true,
+	"proxychains": true, "proxychains4": true,
+	"torify": true, "systemd-run": true,
+	"unshare": true, "bwrap": true, "firejail": true,
+	"nsenter": true, "chroot": true, "busybox": true,
+	"watch": true, "script": true, "cmd": true,
+	"powershell": true, "pwsh": true, "py": true,
+	"command": true,
 }
 
 // argvRateOrPacingFlagName reports whether tok is a rate
@@ -164,10 +183,18 @@ func argvHasNoRateOrPacingTool(argv []string) bool {
 		// string ke har shabd ko dekho -- "exec
 		// jwt_tool ...", "cd /opt && jwt_tool ..." me
 		// tool pehla shabd nahi hota.
-		if len(tok) >= 2 && tok[0] == '-' && tok[1] != '-' &&
-			strings.Contains(tok[1:], "c") && i+1 < len(argv) &&
-			(normalizeNoRateToolName(argv[0]) == "bash" ||
-				normalizeNoRateToolName(argv[0]) == "sh") {
+		// NEXT19: script/powershell/pwsh/cmd -c string
+		// bhi wahi command-string shape hai.
+		shellName := normalizeNoRateToolName(argv[0])
+		if i+1 < len(argv) &&
+			(shellName == "bash" || shellName == "sh" ||
+				shellName == "script" ||
+				shellName == "powershell" ||
+				shellName == "pwsh" || shellName == "cmd") &&
+			(tok == "/c" || tok == "-Command" ||
+				len(tok) >= 2 && tok[0] == '-' &&
+					tok[1] != '-' &&
+					strings.Contains(tok[1:], "c")) {
 			for _, w := range strings.Fields(argv[i+1]) {
 				w = strings.Trim(w, ";|&()<>")
 				if noRateToolNameMatch(normalizeNoRateToolName(w)) {

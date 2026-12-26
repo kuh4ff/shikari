@@ -188,7 +188,7 @@ func PickTarget(dir string) (string, error) {
 	var picked string
 	form := huh.NewForm(
 		huh.NewGroup(
-			huh.NewSelect[string]().Title("Target — pick an in-scope host, or type a new one").
+			huh.NewSelect[string]().Title("Target — pick an in-scope host, or type a new one").Description("Nothing is scanned yet: you confirm the target on the next screen first.").
 				Options(options...).Value(&picked),
 		),
 	)
@@ -200,7 +200,9 @@ func PickTarget(dir string) (string, error) {
 		var typed string
 		form2 := huh.NewForm(
 			huh.NewGroup(
-				huh.NewInput().Title("Target (host or URL — any target of your choice)").Value(&typed).
+				huh.NewInput().Title("Target (host or URL — any target of your choice)").
+					Description("Example: example.com or https://example.com — only scan hosts you own or that are in an authorized program scope. Next step asks you to confirm before anything is scanned.").
+					Placeholder("example.com").Value(&typed).
 					Validate(func(s string) error {
 						if _, err := core.NormalizeTargetInput(s); err != nil {
 							return err
@@ -241,7 +243,7 @@ func ConfirmTarget(dir, raw string) (TargetChoice, error) {
 	var ok bool
 	form := huh.NewForm(
 		huh.NewGroup(
-			huh.NewConfirm().Title(title).
+			huh.NewConfirm().Title(withHuntSetupHeader(title)).
 				Affirmative("Yes, set as target and scan").Negative("No, back to input").Value(&ok),
 		),
 	)
@@ -251,7 +253,7 @@ func ConfirmTarget(dir, raw string) (TargetChoice, error) {
 	if !ok {
 		return TargetChoice{Host: host}, nil
 	}
-	added, already, err := AddTargetToScope(dir, host)
+	added, already, err := AddTargetToScope(dir, raw)
 	if err != nil {
 		return TargetChoice{}, err
 	}
@@ -266,7 +268,7 @@ func ConfirmPayloads() (bool, error) {
 	var ok bool
 	form := huh.NewForm(
 		huh.NewGroup(
-			huh.NewConfirm().Title("Send payload probes in this hunt? (default: No — safe mode only; a Yes uses the same approval gate as the CLI)").
+			huh.NewConfirm().Title(withHuntSetupHeader("Send payload probes in this hunt? (default: No — safe mode only; a Yes uses the same approval gate as the CLI)")).
 				Affirmative("Yes, send payloads").Negative("No, safe mode only").Value(&ok),
 		),
 	)
@@ -285,7 +287,7 @@ func ConfirmInstallConsent(title string) (bool, error) {
 	var ok bool
 	form := huh.NewForm(
 		huh.NewGroup(
-			huh.NewConfirm().Title(title).
+			huh.NewConfirm().Title(withHuntSetupHeader(title)).
 				Affirmative("Yes, install missing tools, then hunt").Negative("No, hunt without them (named skips)").Value(&ok),
 		),
 	)
@@ -304,7 +306,7 @@ func ConfirmAggressive() (bool, error) {
 	var ok bool
 	form := huh.NewForm(
 		huh.NewGroup(
-			huh.NewConfirm().Title("Aggressive mode for this run? (default: No — full depth: more payloads, full recon, sqlmap level 2; scope, rate cap and confirmation gates unchanged; never saved)").
+			huh.NewConfirm().Title(withHuntSetupHeader("Aggressive mode for this run? (default: No — full depth: more payloads, full recon, sqlmap level 2; scope, rate cap and confirmation gates unchanged; never saved)")).
 				Affirmative("Yes, aggressive depth").Negative("No, normal depth").Value(&ok),
 		),
 	)
@@ -358,7 +360,7 @@ func ConfirmSessionsForTarget(host string) (bool, error) {
 	title := "Capture IDOR test accounts for " + host + " now? test-a -> test-b required (distinct), test-c/test-admin optional. Skipping blocks IDOR/BOLA replay (guest probe still runs)."
 	form := huh.NewForm(
 		huh.NewGroup(
-			huh.NewConfirm().Title(title).
+			huh.NewConfirm().Title(withHuntSetupHeader(title)).
 				Affirmative("Yes, capture test-a first").Negative("Skip - no IDOR replay").Value(&ok),
 		),
 	)
@@ -401,6 +403,31 @@ func SetScopeTarget(path, host string) error {
 	return fmt.Errorf("scope file %s has no target: line — cannot set target to %q", path, host)
 }
 
+// SetScopeSeedOrigin writes (or, for "", removes) the
+// seed_origin line in scope.yaml, right after target:.
+func SetScopeSeedOrigin(path, origin string) error {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return fmt.Errorf("cannot read scope file %s: %w", path, err)
+	}
+	var out []string
+	inserted := false
+	for _, line := range strings.Split(string(data), "\n") {
+		if strings.HasPrefix(strings.TrimSpace(line), "seed_origin:") {
+			continue // replaced below / cleared
+		}
+		out = append(out, line)
+		if origin != "" && !inserted && strings.HasPrefix(strings.TrimSpace(line), "target:") {
+			out = append(out, "seed_origin: "+origin)
+			inserted = true
+		}
+	}
+	if origin != "" && !inserted {
+		return fmt.Errorf("scope file %s has no target: line — cannot set seed_origin", path)
+	}
+	return os.WriteFile(path, []byte(strings.Join(out, "\n")), 0o644)
+}
+
 // AddTargetToScope normalizes raw, sets it as the session's
 // `target:` (SetScopeTarget) and appends it to dir's scope.yaml
 // in_scope (no-op when already allowed). It returns (added,
@@ -410,7 +437,7 @@ func SetScopeTarget(path, host string) error {
 // then set the target, so a newly added host still reports
 // added=true (AppendScopeHost no-ops once host == target).
 func AddTargetToScope(dir, raw string) (bool, bool, error) {
-	host, err := core.NormalizeTargetInput(raw)
+	seedOrigin, host, err := core.ParseSeedOrigin(raw)
 	if err != nil {
 		return false, false, fmt.Errorf("target: %w", err)
 	}
@@ -420,6 +447,12 @@ func AddTargetToScope(dir, raw string) (bool, bool, error) {
 		return false, false, err
 	}
 	if err := SetScopeTarget(path, host); err != nil {
+		return false, false, err
+	}
+	// NEXT21: preserve the typed scheme+port as seed_origin;
+	// a bare-host target clears any stale origin so an old
+	// lab port never follows a new target.
+	if err := SetScopeSeedOrigin(path, seedOrigin); err != nil {
 		return false, false, err
 	}
 	return added, !added, nil
@@ -448,6 +481,14 @@ func CopyScopeFile(baseDir, sessionDir, host string) error {
 			}
 			for _, k := range []string{"oast_url:", "h1_user:", "rate_limit:"} {
 				if strings.HasPrefix(t, k) {
+					carry = append(carry, t)
+				}
+			}
+			// NEXT21: seed_origin carries only for THIS host;
+			// another target's lab port must never leak into
+			// a fresh session scope.
+			if strings.HasPrefix(t, "seed_origin:") {
+				if _, oh, oerr := core.ParseSeedOrigin(strings.TrimSpace(strings.TrimPrefix(t, "seed_origin:"))); oerr == nil && oh == host {
 					carry = append(carry, t)
 				}
 			}

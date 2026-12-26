@@ -366,6 +366,22 @@ func (m LiveModel) dashboardPartsWidth(width int) []dashPart {
 		}
 	}
 	sort.SliceStable(parts, func(i, j int) bool { return rank(parts[i].action) < rank(parts[j].action) })
+	// NEXT20 merge fix: phase names (width>=100) must not push
+	// tail segments (strategy/proxy/waf/scope) off the strip.
+	// If the named strip does not fit whole, fall back to the
+	// glyph-only phase segment so every segment survives.
+	if width >= 100 {
+		total := 0
+		for i, p := range parts {
+			if i > 0 {
+				total += len([]rune(" · "))
+			}
+			total += len([]rune(p.label))
+		}
+		if total > width {
+			parts[0].label = m.pipelineFlowLineWidth(0)
+		}
+	}
 	return parts
 }
 

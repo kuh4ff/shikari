@@ -323,6 +323,10 @@ func (p *CredentialPopup) Update(msg tea.Msg) (Dialog, tea.Cmd) {
 		if p.zone != 1 {
 			p.zone = 1
 		}
+		if strings.TrimSpace(m.Content) == "" {
+			p.noteMsg = "paste: nothing to insert - clipboard text was empty or whitespace only"
+			return p, nil
+		}
 		p.appendString(m.Content)
 		return p, nil
 	case tea.KeyPressMsg:
@@ -332,10 +336,13 @@ func (p *CredentialPopup) Update(msg tea.Msg) (Dialog, tea.Cmd) {
 			// Batch 10: true dialog scrolling.
 			if p.scroll > 0 {
 				p.scroll--
+			} else {
+				p.noteMsg = "pgup: already at the top - pgdn scrolls, tab moves zone, esc cancels"
 			}
 			return p, nil
 		case "pgdn", "pgdown":
 			p.scroll++
+			p.noteMsg = "pgdn: scrolled - pgup goes back, tab moves zone, esc cancels"
 			return p, nil
 		case "ctrl+h":
 			p.show = !p.show
@@ -364,6 +371,8 @@ func (p *CredentialPopup) Update(msg tea.Msg) (Dialog, tea.Cmd) {
 				}
 				return p, OpenBrowserCmd(p.ident.SignupURL)
 			}
+			// Other keys here were silent (NEXT19 audit).
+			p.noteMsg = "key " + key + ": signup row - o/enter opens the signup page, tab to the paste field, esc cancels"
 			return p, nil
 		case 2: // footer: move / activate the buttons.
 			footer, activated, cmd := p.footer.Update(m)
@@ -378,9 +387,17 @@ func (p *CredentialPopup) Update(msg tea.Msg) (Dialog, tea.Cmd) {
 		default: // paste field.
 			switch key {
 			case "backspace":
+				if p.focusedValue() == "" {
+					p.noteMsg = "backspace: field is already empty - paste or type the key, esc cancels"
+					return p, nil
+				}
 				p.deleteRune()
 				return p, nil
 			case "ctrl+u":
+				if p.focusedValue() == "" {
+					p.noteMsg = "ctrl+u: field is already empty - paste or type the key, esc cancels"
+					return p, nil
+				}
 				p.clearField()
 				return p, nil
 			case "enter":
@@ -399,6 +416,10 @@ func (p *CredentialPopup) Update(msg tea.Msg) (Dialog, tea.Cmd) {
 			// left with text is paste/typing input.
 			if m.Text != "" {
 				p.appendString(m.Text)
+			} else {
+				// Named keys (left/delete/home/ctrl+w/
+				// f1...) were silent in the paste field.
+				p.noteMsg = "key " + key + ": editing is backspace / ctrl+u clear / ctrl+h show-hide, tab zone, enter test+save, esc cancels"
 			}
 			return p, nil
 		}

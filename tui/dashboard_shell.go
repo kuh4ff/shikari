@@ -80,6 +80,10 @@ func (m DashboardModel) dashboardSummaryStrip(width int) string {
 		listTitle(s),
 		fmt.Sprintf("endpoints %d", s.Endpoints),
 		fmt.Sprintf("tools run %d, missing %d", s.ToolsRun, s.ToolsMissing),
+		// NEXT22: payable is its own number on the results
+		// screen too (confirmed != payable, 0 claimed) —
+		// it used to live only inside report.md.
+		"payable 0 claimed",
 		"[1]Stats [2]Findings",
 	})
 }
@@ -104,5 +108,6 @@ func (m DashboardModel) dashboardEmptyLines() []string {
 		fmt.Sprintf("confirmed %d distinct · candidates %d distinct · rejected %d distinct",
 			len(m.sum.Findings), len(m.sum.CandidatesArr), len(m.sum.RejectedArr)),
 		"a candidate is never shown as CONFIRMED; [r] refresh re-reads the run dir",
+		"payable 0 claimed — confirmed != payable; bounty only when the program triages/resolves and states an amount",
 	}
 }

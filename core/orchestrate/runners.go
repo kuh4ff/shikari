@@ -1439,7 +1439,7 @@ func ffufArgvFromStrategyRate(st *State, s *strategy.Strategy, rate int) (args [
 	// entirely (vendor rate 0 = unlimited, -t 40) whenever a
 	// strategy engine was set. Rate/thread/calibration pins
 	// are appended AFTER strategy picks, unconditionally.
-	args = append(args, "-s", "-rate", fmt.Sprint(rate), "-t", "2", "-ac", "-timeout", "5", "-maxtime", "300")
+	args = append(args, "-s", "-rate", fmt.Sprint(rate), "-t", "2", "-ac", "-timeout", "5", "-noninteractive", "-maxtime", "300")
 	return args, stdin
 }
 
