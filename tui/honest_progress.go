@@ -66,7 +66,7 @@ func (m LiveModel) hunterStatusCounts() (done, skipped, running, notrun, withCan
 			}
 		case "skipped":
 			skipped++
-		case "running":
+		case "running", "interrupted":
 			running++
 		default:
 			notrun++
@@ -129,6 +129,9 @@ func (m LiveModel) nextPhaseIdx() int {
 // flow/plan lives (:flow). When every phase is done it says so
 // instead of naming a next step that does not exist.
 func (m LiveModel) nextStepLine() string {
+	if m.sum.RunDead {
+		return fmt.Sprintf("interrupted: hunt pid %d died - partial results; resume: shikari resume --safe · :flow", m.sum.RunDeadPID)
+	}
 	if idx := m.nextPhaseIdx(); idx >= 0 {
 		return fmt.Sprintf("next: %s — %s · :flow", phaseNames[idx], flowWhat[idx])
 	}

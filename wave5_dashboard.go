@@ -717,7 +717,10 @@ func runDashboard(home string, args []string, stdin io.Reader, stdout io.Writer)
 		return nil
 	}
 	if stdinIsTTY() && len(approve) == 0 && !approveAll {
-		return dashboardInteractive(home, st, stdin, stdout)
+		if err := dashboardInteractive(home, st, stdin, stdout); err != nil && err != errDashboardQuit {
+			return err
+		}
+		return nil // q at `shikari dashboard` is a clean exit
 	}
 	if st.Ready {
 		fmt.Fprintln(stdout, "ready: bare `shikari` goes straight to main")
@@ -738,10 +741,16 @@ func computeReadinessWithSkips(home string, skips map[string]string) *readinessS
 	return computeReadiness(home)
 }
 
+// errDashboardQuit: q/quit at the dashboard prompt means quit
+// the program (NEXT23 live: it opened main instead, and the
+// "opening main" summary was hidden behind the TUI alt-screen,
+// so q looked like it did the opposite of every other screen).
+var errDashboardQuit = fmt.Errorf("dashboard: quit requested")
+
 func dashboardInteractive(home string, st *readinessState, stdin io.Reader, stdout io.Writer) error {
 	reader := bufio.NewReaderSize(stdin, 1) // NEXT18: no typed-ahead over-read past the dashboard line into the shell's first key
 	for {
-		fmt.Fprintln(stdout, "Next: Enter = main menu (recommended) | <number> = set up that item | a = approve-all optional (CA/scope excluded) | s <number> = skip optional | r = re-check")
+		fmt.Fprintln(stdout, "Next: Enter = main menu (recommended) | <number> = set up that item | a = approve-all optional (CA/scope excluded) | s <number> = skip optional | r = re-check | q = quit")
 		fmt.Fprint(stdout, "dashboard> ")
 		line, err := reader.ReadString('\n')
 		if err != nil && line == "" {
@@ -752,9 +761,12 @@ func dashboardInteractive(home string, st *readinessState, stdin io.Reader, stdo
 		}
 		line = strings.TrimSpace(strings.ToLower(line))
 		switch {
-		case line == "" || line == "q" || line == "quit":
+		case line == "":
 			fmt.Fprintln(stdout, "summary: dashboard state saved; opening main")
 			return nil
+		case line == "q" || line == "quit":
+			fmt.Fprintln(stdout, "summary: dashboard closed; quitting (nothing started, state saved)")
+			return errDashboardQuit
 		case line == "r":
 			st = computeReadiness(home)
 			_ = saveReadiness(home, st)
@@ -829,7 +841,20 @@ func freshReadiness(home string) *readinessState {
 // Ready = one line, straight to main.
 // Not ready + TTY = dashboard checklist first, summary -> main.
 // Non-TTY = never blocks.
-func maybeDashboardBeforeTUI(home string) {
+// dashboardShownOnce: the readiness dashboard is a first-launch
+// gate, shown once per process. Resume/setup re-entry used to
+// re-run it mid-process (NEXT23 live: main -> resume landed back
+// on dashboard>), which reads as a loop.
+var dashboardShownOnce bool
+
+// maybeDashboardBeforeTUI returns true when the user quit at
+// the dashboard prompt: the caller exits cleanly, main never
+// opens.
+func maybeDashboardBeforeTUI(home string) bool {
+	if dashboardShownOnce {
+		return false
+	}
+	dashboardShownOnce = true
 	start := time.Now()
 	st := freshReadiness(home)
 	// crash-resume banner (exact state, never auto-replay)
@@ -844,15 +869,15 @@ func maybeDashboardBeforeTUI(home string) {
 			}
 		}
 		fmt.Printf("setup: ready (%d optional item(s) warn/unknown - `shikari dashboard` to review) [%dms]\n", warn, time.Since(start).Milliseconds())
-		return
+		return false
 	}
 	if !stdinIsTTY() {
 		fmt.Print(renderReadiness(st))
 		fmt.Println("not ready (non-interactive: dashboard shown, main continues; approve via `shikari dashboard --approve-all`)")
-		return
+		return false
 	}
 	fmt.Print(renderReadiness(st))
-	_ = dashboardInteractive(home, st, os.Stdin, os.Stdout)
+	return dashboardInteractive(home, st, os.Stdin, os.Stdout) == errDashboardQuit
 }
 
 func cmdDashboard(args []string) error {

@@ -136,10 +136,14 @@ func caTrustGuidance(goos string, info caInfo) string {
 	}
 }
 
-const caConsequence = "consequence: browser rejects in-scope HTTPS MITM leafs, so proxy-recorded browsing (R6/recorded traffic for IDOR replay) is degraded; auth capture login itself is direct and unaffected"
+const caConsequence = "browser rejects in-scope HTTPS MITM leafs, so proxy-recorded browsing (R6/recorded traffic for IDOR replay) is degraded; auth capture login itself is direct and unaffected"
 
 // caTrustStatus is the platform seam: (trusted, known, detail).
 var caTrustStatus = platformCATrustStatus
+
+// caPlatformInstall is the install seam (NEXT23): tests stub
+// it so a wizard-consent pin never touches a real trust store.
+var caPlatformInstall = platformCAInstall
 
 func cmdCA(args []string) error {
 	home := resolvedHome
@@ -248,7 +252,7 @@ func caInstall(home string, confirm bool, stdin *os.File, stdout *os.File) error
 	if !confirmCAAction("install", info, confirm, stdin) {
 		return fmt.Errorf("ca install: not confirmed - nothing changed")
 	}
-	if err := platformCAInstall(info); err != nil {
+	if err := caPlatformInstall(info); err != nil {
 		return fmt.Errorf("ca install: FAIL - %v; exact step: %s", err, caTrustGuidance(runtime.GOOS, info))
 	}
 	trusted, known, detail := caTrustStatus(info)

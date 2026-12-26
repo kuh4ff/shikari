@@ -45,16 +45,25 @@ func repoRoot() (string, bool) {
 	return filepath.Dir(filepath.Dir(file)), true
 }
 
-// BundledDir is where this tool's own bundled recon binaries live.
-// Order:
-//  1. $SHIKARI_TOOLS_BUNDLED_DIR (tests / explicit override).
-//  2. <exe-dir>/bin when it exists (repo layout: the shikari
-//     binary sits in the repo root, bundled tools in bin/ next
-//     to it), else <exe-dir>/tools when it exists and the exe
-//     dir is NOT the repo root (installed layout; inside the
-//     repo root, tools/ is this Go package, never a bin dir).
-//  3. <repo>/bin when running from source (go run / go test).
-//  4. ~/.local/share/shikari/tools (installed, no repo).
+// BundledDir is where installs WRITE: always the per-user data
+// dir ~/.local/share/shikari/tools, unless the user explicitly
+// overrides it with $SHIKARI_TOOLS_BUNDLED_DIR.
+//
+// NEXT24 root fix: the old order preferred <exe-dir>/bin,
+// <exe-dir>/tools, then <repo>/bin (compile-time source path).
+// A fresh user running a binary built in a source tree -- or
+// sitting beside any bin/ or tools/ folder -- got installs
+// written into src/bin + src/tools/installed.json (interactsh,
+// NEXT23 live): cwd/exe-layout dependent, possibly read-only
+// (Program Files, /usr/local), and invisible to the next run
+// from a different layout. The user data dir is the same from
+// every cwd and every exe location, per-user, no admin.
+//
+// Reading is unchanged: Resolve still searches the exe dir,
+// parent bin/, and the source-tree bin/ (labelled not-shipped),
+// so shipped/dev binaries keep resolving -- they just no longer
+// receive writes. Existing installs in ~/.local/share/shikari/
+// tools are exactly where they always were.
 //
 // The path is returned even when the directory does not exist
 // yet — Install creates it. Callers must Stat before assuming
@@ -63,26 +72,15 @@ func BundledDir() string {
 	if d := os.Getenv(BundledDirEnv); d != "" {
 		return d
 	}
-	if exe, err := os.Executable(); err == nil {
-		dir := filepath.Dir(exe)
-		if _, err := os.Stat(filepath.Join(dir, "bin")); err == nil {
-			return filepath.Join(dir, "bin")
-		}
-		if _, err := os.Stat(filepath.Join(dir, "go.mod")); err != nil {
-			// Not the repo root: tools/ next to the binary is a
-			// real bundled dir, not this package's source dir.
-			if _, err := os.Stat(filepath.Join(dir, "tools")); err == nil {
-				return filepath.Join(dir, "tools")
-			}
-		}
-	}
-	if root, ok := repoRoot(); ok {
-		return filepath.Join(root, "bin")
-	}
 	if home, err := os.UserHomeDir(); err == nil && home != "" {
 		return filepath.Join(home, ".local", "share", "shikari", "tools")
 	}
-	return filepath.Join(".local", "share", "shikari", "tools")
+	// No home dir (broken service account): an ABSOLUTE temp
+	// fallback, never the old cwd-relative ".local/share/..."
+	// that wrote into whatever directory the user happened to
+	// launch from. Persistence is degraded here and the path
+	// itself says so wherever it is printed.
+	return filepath.Join(os.TempDir(), "shikari-tools")
 }
 
 // SrcBinDir returns the source tree's bin/ directory when this

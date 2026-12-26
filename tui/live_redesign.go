@@ -70,6 +70,20 @@ func (m LiveModel) footerLineStyled() string {
 	p := activePalette()
 	var kept []string
 	x := 0
+	// NEXT24: persistent install-fail segment first (classic
+	// layout too), hints shift right by its width.
+	if m.installNote != "" {
+		noteW := w - 24
+		if noteW > 64 {
+			noteW = 64
+		}
+		if noteW < 16 {
+			noteW = 16
+		}
+		note := footerNoteText(m.installNote, noteW)
+		kept = append(kept, p.style(p.Focus, true).Render(note))
+		x += len([]rune(note)) + 3
+	}
 	for _, part := range m.footerHintParts() {
 		seg, key := part[0], part[1]
 		sw := len([]rune(seg))

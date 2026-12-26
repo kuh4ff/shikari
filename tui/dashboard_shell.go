@@ -63,7 +63,7 @@ func (m DashboardModel) dashboardGeom() layoutGeom {
 	} else {
 		g.centerW = width - g.leftW - g.rightW
 	}
-	g.bodyTop = 3 // header + crumbs/tab + summary strip
+	g.bodyTop = 2 + m.dashboardStripRows(width) // header + crumbs/tab + summary strip (2 rows narrow, NEXT23)
 	g.bodyH = height - g.bodyTop - 1
 	if g.bodyH < 3 {
 		g.bodyH = 3
@@ -71,12 +71,12 @@ func (m DashboardModel) dashboardGeom() layoutGeom {
 	return g
 }
 
-// dashboardSummaryStrip is the distinct-counts row under the
-// crumbs: confirmed / candidates / rejected labelled apart,
-// then coverage counts. Segments shed whole from the right.
-func (m DashboardModel) dashboardSummaryStrip(width int) string {
+// dashboardStripSegments is the distinct-counts strip content:
+// confirmed / candidates / rejected labelled apart, then
+// coverage counts, tools run/missing and payable apart.
+func (m DashboardModel) dashboardStripSegments() []string {
 	s := m.sum
-	return fitSegments(width, " · ", []string{
+	return []string{
 		listTitle(s),
 		fmt.Sprintf("endpoints %d", s.Endpoints),
 		fmt.Sprintf("tools run %d, missing %d", s.ToolsRun, s.ToolsMissing),
@@ -85,7 +85,44 @@ func (m DashboardModel) dashboardSummaryStrip(width int) string {
 		// it used to live only inside report.md.
 		"payable 0 claimed",
 		"[1]Stats [2]Findings",
-	})
+	}
+}
+
+// dashboardStripRows: 1 when the whole strip fits one row,
+// else 2. NEXT23 live at 80x24 the one-row right-shed dropped
+// tools run/missing AND payable whole (the inspector that also
+// carries them is a drawer at that width), so the two numbers
+// the user asked to see apart were nowhere on screen.
+func (m DashboardModel) dashboardStripRows(width int) int {
+	segs := m.dashboardStripSegments()
+	joined := ""
+	for i, seg := range segs {
+		if i > 0 {
+			joined += " · "
+		}
+		joined += seg
+	}
+	if lipgloss.Width(joined) <= width {
+		return 1
+	}
+	return 2
+}
+
+// dashboardSummaryStrip is the distinct-counts row(s) under
+// the crumbs. Wide: one row, segments shed whole from the
+// right. Narrow: two rows — counts+endpoints, then tools
+// run/missing + payable + chips — so tools/payable never shed.
+func (m DashboardModel) dashboardSummaryStrip(width int) string {
+	segs := m.dashboardStripSegments()
+	if m.dashboardStripRows(width) == 1 {
+		return fitSegments(width, " · ", segs)
+	}
+	s := m.sum
+	counts := fmt.Sprintf("Confirmed %d · Candidates %d · Rejected %d",
+		len(s.Findings), len(s.CandidatesArr), len(s.RejectedArr))
+	line1 := fitSegments(width, " · ", []string{counts, segs[1]})
+	line2 := fitSegments(width, " · ", segs[2:])
+	return line1 + "\n" + line2
 }
 
 // dashboardCrumbsTab is crumbs left + [*results] tab right,

@@ -22,7 +22,7 @@ const gitInstallTimeout = 5 * time.Minute
 
 // gitCloneDir is where a git-method tool's pinned clone lives.
 func gitCloneDir(name string) string {
-	return filepath.Join(BundledDir(), "git", name)
+	return filepath.Join(BundledDir(), "git-clones", name)
 }
 
 // verifyGitPin checks the clone HEAD equals the catalog pin.
@@ -75,7 +75,7 @@ func installGit(ctx context.Context, entry *Tool) (*InstallResult, error) {
 	if err != nil {
 		return nil, fmt.Errorf("install %s: %w", entry.Name, err)
 	}
-	if _, err := CheckDisk(); err != nil {
+	if _, err := CheckDiskFor(EstimateInstallBytes(entry.Name, entry.Method)); err != nil {
 		return nil, err
 	}
 	ctx, cancel := context.WithTimeout(ctx, gitInstallTimeout)
@@ -117,7 +117,7 @@ func installGit(ctx context.Context, entry *Tool) (*InstallResult, error) {
 		pipNote = note
 		target := filepath.Join(BundledDir(), "pylibs")
 		pipArgs := append(append([]string{}, pipArgv[1:]...), "-m", "pip", "install", "--target", target, "-r", filepath.Join(dir, "requirements.txt"))
-		if _, err := runCmd(ctx, "", nil, pipArgv[0], pipArgs...); err != nil {
+		if _, err := runCmd(ctx, "", bundledPathEnv(), pipArgv[0], pipArgs...); err != nil {
 			return nil, fmt.Errorf("install %s: pip requirements: %w", entry.Name, err)
 		}
 		removeStdlibShadow()
@@ -140,7 +140,7 @@ func installGit(ctx context.Context, entry *Tool) (*InstallResult, error) {
 }
 
 func writeGitLauncher(entry *Tool) (string, error) {
-	rel := "git/" + entry.Name + "/" + entry.Entry
+	rel := "git-clones/" + entry.Name + "/" + entry.Entry
 	// Package entry (dir with __init__.py, e.g. ParamSpider
 	// paramspider/main.py) must run as a module or relative
 	// imports die.
@@ -155,7 +155,7 @@ func writeGitLauncher(entry *Tool) (string, error) {
 		script := "@echo off\r\n" +
 			"rem shikari-managed launcher for " + entry.Name + " (git pinned " + entry.Commit + ")\r\n" +
 			"rem Installed by `shikari tools install`; do not edit by hand.\r\n" +
-			"set \"PYTHONPATH=%~dp0pylibs;%~dp0git\\" + entry.Name + ";%PYTHONPATH%\"\r\n" +
+			"set \"PYTHONPATH=%~dp0pylibs;%~dp0git-clones\\" + entry.Name + ";%PYTHONPATH%\"\r\n" +
 			"set \"PYTHONDONTWRITEBYTECODE=1\"\r\n" +
 			"set \"PYTHONUTF8=1\"\r\n" +
 			gitInvoke(entry, rel, moduleMode, true) + "\r\n"
@@ -169,7 +169,7 @@ func writeGitLauncher(entry *Tool) (string, error) {
 		"# shikari-managed launcher for " + entry.Name + " (git pinned " + entry.Commit + ")\n" +
 		"PATH=\"/usr/bin:/bin${PATH:+:$PATH}\"\nexport PATH\n" +
 		"BUNDLED_DIR=\"$(CDPATH= cd -- \"$(dirname -- \"$0\")\" && pwd)\"\n" +
-		"PYTHONPATH=\"$BUNDLED_DIR/pylibs:$BUNDLED_DIR/git/" + entry.Name + "${PYTHONPATH:+:$PYTHONPATH}\"\nexport PYTHONPATH\n" +
+		"PYTHONPATH=\"$BUNDLED_DIR/pylibs:$BUNDLED_DIR/git-clones/" + entry.Name + "${PYTHONPATH:+:$PYTHONPATH}\"\nexport PYTHONPATH\n" +
 		"PYTHONDONTWRITEBYTECODE=1\nexport PYTHONDONTWRITEBYTECODE\n" +
 		"PYTHONUTF8=1\nexport PYTHONUTF8\n" +
 		gitInvoke(entry, rel, moduleMode, false) + "\n"
@@ -200,7 +200,15 @@ func gitInvoke(entry *Tool, rel, moduleMode string, windows bool) string {
 // The named-prerequisite error remains for the opt-out
 // (SHIKARI_DISABLE_NODE_TARBALL=1) and unsupported platforms.
 func installNpm(ctx context.Context, entry *Tool) (*InstallResult, error) {
-	if _, err := CheckDisk(); err != nil {
+	// Estimate-aware, but with a 256 MB floor: a fresh machine
+	// may also need the pinned Node tarball (~35 MB download,
+	// ~100 MB extracted) plus the npm cache on top of the tool
+	// estimate -- estimate+margin alone would under-price it.
+	need := RequiredFreeBytes(EstimateInstallBytes(entry.Name, entry.Method))
+	if need < 256*1024*1024 {
+		need = 256 * 1024 * 1024
+	}
+	if _, err := checkDiskNeed(need, EstimateInstallBytes(entry.Name, entry.Method)); err != nil {
 		return nil, err
 	}
 	ctx, cancel := context.WithTimeout(ctx, npmInstallTimeout)

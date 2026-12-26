@@ -16,6 +16,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 
 	"shikari/tools"
@@ -101,7 +102,45 @@ func toolsPathGuidance() string {
 	return fmt.Sprintf("tools dir %s is not on your shell PATH (SHIKARI finds tools internally; your shell will not). To run tools directly:\n"+
 		"  Linux/macOS shell:  export PATH=\"%s:$PATH\"   (add to ~/.bashrc or ~/.zshrc to keep it)\n"+
 		"  Windows PowerShell: $env:Path += \";%s\"   (this session; user PATH via Settings > Environment Variables for keeps)\n"+
-		"  then check in a NEW terminal: ffuf -V", dir, dir, dir)
+		"  then check in a NEW terminal: %s", dir, dir, dir, toolsPathCheck(dir))
+}
+
+// toolsPathCheck is the verification command for the PATH
+// guidance. NEXT23: it used to hardcode `ffuf -V`, so a fresh
+// user who had not installed ffuf followed the guidance
+// correctly and still got "command not found" -- the check
+// itself looked broken. Name a binary that is actually in
+// the bundled dir (ffuf preferred), else say plainly that
+// nothing is installed yet.
+func toolsPathCheck(dir string) string {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return fmt.Sprintf("ls %q (no tools installed yet - install first: shikari tools install <name>)", dir)
+	}
+	var names []string
+	for _, e := range entries {
+		if e.IsDir() {
+			continue
+		}
+		info, err := e.Info()
+		if err != nil || info.Size() == 0 {
+			continue
+		}
+		if info.Mode()&0o111 == 0 && !strings.HasSuffix(strings.ToLower(e.Name()), ".exe") {
+			continue
+		}
+		names = append(names, e.Name())
+	}
+	if len(names) == 0 {
+		return fmt.Sprintf("ls %q (no tools installed yet - install first: shikari tools install <name>)", dir)
+	}
+	sort.Strings(names)
+	for _, n := range names {
+		if n == "ffuf" || n == "ffuf.exe" {
+			return "ffuf -V"
+		}
+	}
+	return "command -v " + names[0]
 }
 
 // cmdInstallPath prints the global-command setup steps.

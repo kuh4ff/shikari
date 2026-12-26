@@ -255,8 +255,8 @@ func DefaultDAG(cfg Config) (*DAG, error) {
 		"katana":      {discovery.KatanaArgs(base, 5)},
 		"gau":         {{"--subs", "--threads", "1", "--timeout", "15", "--retries", "1"}}, // batch09 pins
 		"waybackurls": {{}},
-		"webanalyze":  {WebanalyzeArgs(base, "technologies.json")},                                                                          // stand-in path like gobuster -w: real runner passes the provisioned file beside the binary; template token is {apps_file}
-		"ffuf":        {{"-u", base + "/FUZZ", "-w", "-", "-mc", "200,301,302,403", "-s", "-rate", "5", "-t", "2", "-ac", "-timeout", "5"}}, // batch09: -t vendor 40, -ac kills soft-404 FP (live lab) // base argv (common-paths). Phase B: when a strategy engine is set, the fallback's RUNTIME argv varies per the selected strategy (profile-governed: wordlist, extensions, status-match, recursion, filter, method) — the drift check guards the declared base argv at construction; the strategy variation is validated by the strategy-profile loader, not by this map.
+		"webanalyze":  {WebanalyzeArgs(base, "technologies.json")},                                                                                                                // stand-in path like gobuster -w: real runner passes the provisioned file beside the binary; template token is {apps_file}
+		"ffuf":        {{"-u", base + "/FUZZ", "-w", "-", "-mc", "200,301,302,403", "-s", "-rate", "5", "-t", "2", "-ac", "-timeout", "5", "-noninteractive", "-maxtime", "300"}}, // NEXT23 bounded like every other ffuf argv // batch09: -t vendor 40, -ac kills soft-404 FP (live lab) // base argv (common-paths). Phase B: when a strategy engine is set, the fallback's RUNTIME argv varies per the selected strategy (profile-governed: wordlist, extensions, status-match, recursion, filter, method) — the drift check guards the declared base argv at construction; the strategy variation is validated by the strategy-profile loader, not by this map.
 		"gobuster":    {{"dir", "-u", base, "-w", "shikari-gobuster-wordlist.txt", "-t", "2", "--delay", "400ms", "-s", "200,301,302,403", "-q", "--no-progress", "-e", "--status-codes-blacklist="}},
 	}
 	if err := tools.ValidateDefaultWiredInvocations(wired); err != nil {
@@ -1347,7 +1347,7 @@ func (r *runnerEnv) sharedStore() *store.Store {
 // engine error or an exhausted budget falls back to the fixed
 // argv (never fail the step on a strategy error).
 func (r *runnerEnv) ffufStrategyArgs(st *State) (args []string, stdin string, sel *strategy.Selection) {
-	base := []string{"-u", st.BaseURL + "/FUZZ", "-w", "-", "-mc", "200,301,302,403", "-s", "-rate", fmt.Sprint(r.rate()), "-t", "2", "-ac", "-timeout", "5"} // batch09 pins, scope rate
+	base := []string{"-u", st.BaseURL + "/FUZZ", "-w", "-", "-mc", "200,301,302,403", "-s", "-rate", fmt.Sprint(r.rate()), "-t", "2", "-ac", "-timeout", "5", "-noninteractive", "-maxtime", "300"} // batch09 pins, scope rate; NEXT23: no-engine/error fallback was the last unbounded ffuf argv (stdin-console wait class)
 	stdin = strings.Join(commonPaths, "\n")
 	if r.cfg.Strategy == nil {
 		return base, stdin, nil

@@ -1748,7 +1748,7 @@ func debInfoFor(cacheDir, file string) (DebInfo, error) {
 // carries the fetched .debs so the manifest can record them for
 // repair.
 func installAptPersistent(entry *Tool) (*InstallResult, error) {
-	if _, err := CheckDisk(); err != nil {
+	if _, err := CheckDiskFor(EstimateInstallBytes(entry.Name, entry.Method)); err != nil {
 		return nil, err
 	}
 	cache := AptCacheDir()

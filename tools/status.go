@@ -289,17 +289,33 @@ func StatusOptsProgress(noRepair bool, progress func(done, total int, name strin
 			st.Pruned = pruned
 		}
 	}
-	// Free space: stat the bundled dir, or its parent when the
-	// dir does not exist yet (same filesystem — Install creates
-	// the dir inside it).
-	freeDir := st.BundledDir
-	if _, err := os.Stat(freeDir); err != nil {
-		freeDir = filepath.Dir(freeDir)
-	}
+	// Free space: stat the bundled dir, or the nearest
+	// existing ancestor when it does not exist yet (same
+	// filesystem — Install creates the dir inside it).
+	// NEXT23: one parent level was not enough on a fresh
+	// HOME (~/.local/share/shikari also missing), so status
+	// printed "free space: unknown" for every new user.
+	freeDir := existingAncestorDir(st.BundledDir)
 	if free, err := diskFreeBytes(freeDir); err != nil {
 		st.FreeErr = err.Error()
 	} else {
 		st.FreeBytes = free
 	}
 	return st, nil
+}
+
+// existingAncestorDir returns dir itself when it exists, else
+// the nearest existing parent directory ("." as last resort).
+func existingAncestorDir(dir string) string {
+	for dir != "" && dir != "." {
+		if _, err := os.Stat(dir); err == nil {
+			return dir
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			break
+		}
+		dir = parent
+	}
+	return "."
 }

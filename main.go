@@ -1329,8 +1329,10 @@ the binary; SHIKARI_TOOLS_CATALOG overrides the path).
            <repo>/.apt-root, with a launcher in the bundled
            dir; nothing is ever installed into /usr.
            pip: --target <bundled>/pylibs plus a
-           launcher script. Refuses when <500 MB is free.
-           Every install is recorded in tools/installed.json
+           launcher script. Refuses when free space is below
+           the tool estimate + safety margin (500 MB floor
+           only for unknown-size / go-source builds).
+           Every install is recorded in <bundled>/installed.json
            for auto-repair.
   verify   run --version/--help on every tool (or --name X).
   status   counts (total / installed / missing, per category),

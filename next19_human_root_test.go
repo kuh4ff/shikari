@@ -23,8 +23,9 @@ func TestNext19DashboardSkipInvalidFeedback(t *testing.T) {
 	}}
 	var out bytes.Buffer
 	in := strings.NewReader("s 99\ns x\ns 0\n2\ns 2\nq\n")
-	if err := dashboardInteractive(home, st, in, &out); err != nil {
-		t.Fatal(err)
+	// NEXT23: q at the dashboard quits (it used to open main).
+	if err := dashboardInteractive(home, st, in, &out); err != errDashboardQuit {
+		t.Fatalf("q must quit, got %v", err)
 	}
 	s := out.String()
 	if strings.Count(s, "not recognised - skip needs s <number> between 1 and 3") != 3 {

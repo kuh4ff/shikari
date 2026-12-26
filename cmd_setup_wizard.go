@@ -1206,13 +1206,6 @@ func setupStepTools(home string, opts setupOpts, sio *setupIO) setupSignal {
 		}
 	}
 	if install != "" && missing > 0 {
-		// Disk guard before any pack install (wave3: D: ~6.9GB
-		// free - a full pack can eat the volume).
-		if free, ferr := diskFreeBytesAt(home); ferr == nil && free < 2*1024*1024*1024 {
-			return setupSignal{"tools", "WARN",
-				fmt.Sprintf("%s; install NOT started: only %d MB free on the home volume", detail, free/(1024*1024)),
-				"free disk space first (tool pack needs headroom), then `shikari setup --only tools --tools-install " + install + "`"}
-		}
 		cat, _ := tools.DefaultCatalog()
 		var entries []*tools.Tool
 		for i := range cat.Tools {
@@ -1237,15 +1230,39 @@ func setupStepTools(home string, opts setupOpts, sio *setupIO) setupSignal {
 			}
 		}
 		if len(entries) == 0 {
-			return setupSignal{"tools", "WARN", detail + "; nothing matched install target " + install,
-				"use --tools-install all, --tools-install category:<cat> (see `shikari tools list`), or a catalog tool name"}
+			// Validate the target BEFORE the disk guard
+			// (NEXT23 live: typing "zzz" on a low-disk
+			// machine answered with the disk message, so
+			// the invalid name was never named).
+			return setupSignal{"tools", "WARN", detail + "; nothing matched install target " + install + " - nothing downloaded",
+				"type all, category:<cat> (see `shikari tools list`), a catalog tool name, or Enter to skip"}
+		}
+		// Disk guard before any pack install (wave3: D: ~6.9GB
+		// free - a full pack can eat the volume). NEXT24:
+		// estimate-aware, same bar as CheckDiskFor -- the old
+		// blanket 2 GB refused a single small tool on a
+		// 500 MB-free disk that fit it easily. Need = plan
+		// estimate + one safety margin; per-tool installs
+		// re-check as space is consumed, so no grind.
+		var estBytes int64
+		for _, t := range entries {
+			estBytes += tools.EstimateInstallBytes(t.Name, t.Method)
+		}
+		need := uint64(estBytes + tools.InstallSafetyMarginBytes)
+		if free, ferr := diskFreeBytesAt(home); ferr == nil && free < need {
+			return setupSignal{"tools", "WARN",
+				fmt.Sprintf("%s; install NOT started: only %d MB free on the home volume, plan needs ~%d MB (estimate + safety margin)", detail, free/(1024*1024), need/(1024*1024)),
+				"free disk space first, ya chhota subset chuno (`shikari setup --only tools --tools-install <tool>`), phir dobara chalao"}
 		}
 		okCount, failCount := 0, 0
+		var failedNames []string
 		for i, t := range entries {
 			sio.printf("  installing %d/%d %s (%s)...\n", i+1, len(entries), t.Name, t.Method)
 			if _, ierr := setupInstallTool(t.Name); ierr != nil {
 				failCount++
-				sio.printf("  install %s failed: %s\n", t.Name, core.Redact(ierr.Error()))
+				failedNames = append(failedNames, t.Name)
+				sio.printf("  install %s failed: %s\n  %s\n", t.Name, core.Redact(ierr.Error()),
+					tools.InstallFailNextStep([]string{t.Name}, ierr.Error()))
 			} else {
 				okCount++
 			}
@@ -1254,8 +1271,8 @@ func setupStepTools(home string, opts setupOpts, sio *setupIO) setupSignal {
 		detail = fmt.Sprintf("%d catalog, %d present, %d missing, %d linux-only on %s; install run: %d ok, %d failed",
 			total, present, missing, linuxOnly, runtime.GOOS, okCount, failCount)
 		if failCount > 0 {
-			return setupSignal{"tools", "WARN", detail,
-				"retry failures with `shikari tools install <name>`; missing tools skip honestly meanwhile"}
+			return setupSignal{"tools", "WARN", detail + "; failed: " + strings.Join(failedNames, ", "),
+				tools.InstallFailNextStep(failedNames, "install failed")}
 		}
 	}
 	if missing > 0 {

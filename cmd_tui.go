@@ -209,7 +209,9 @@ func cmdTUI(args []string) error {
 func cmdTUISession(base string) error { return cmdAppShell(base) }
 
 func cmdTUISessionLegacy(base string) error {
-	maybeDashboardBeforeTUI(tuiBaseDir(base))
+	if maybeDashboardBeforeTUI(tuiBaseDir(base)) {
+		return nil // q at the dashboard = quit, never main
+	}
 	keys.SetStoreBase(tuiBaseDir(base))
 	choice, err := tui.RunSessionScreen(base)
 	if err != nil {
@@ -995,11 +997,19 @@ func runScanGuarded(dir string, scan func() error, done chan<- error) {
 // finish after a stop/detach cancel. Bounded on purpose: a
 // scan stuck outside ctx-aware code must not trap the user in
 // the TUI exit path; process exit remains the final backstop.
-func waitScanBounded(done <-chan error, d time.Duration) {
+// errLiveProcessExit tells the app shell to exit the process
+// instead of re-entering the main menu: the in-process scan
+// goroutine did not unwind after detach/stop, so returning to
+// the shell would leave it printing over the menu (stdout
+// restored) and, on detach, doubling traffic with the child.
+var errLiveProcessExit = errors.New("live scan did not unwind; exiting process")
+
+func waitScanBounded(done <-chan error, d time.Duration) bool {
 	select {
 	case <-done:
+		return true
 	case <-time.After(d):
-		fmt.Println("scan did not unwind within the stop window; exiting (partial results stay on disk)")
+		return false
 	}
 }
 
@@ -1073,11 +1083,26 @@ func runWithLive(dir, baseDir string, scan func() error, detachArgs []string) er
 	os.Stdout = logf
 	go runScanGuarded(dir, scan, scanDone)
 	final, progErr := prog.Run()
-	os.Stdout = oldStdout
-	_ = logf.Close()
-	fmt.Printf("scan output was logged to %s\n", logPath)
+	// NEXT24: do NOT restore stdout / close the log yet. The
+	// scan goroutine may still be running (detach/stop); it
+	// prints through the os.Stdout global, so restoring here
+	// sprayed scan output over the main menu after q-detach.
+	// restoreStdout runs only once the scan is done, or on
+	// the process-exit sentinel path.
+	restored := false
+	restoreStdout := func() {
+		if restored {
+			return
+		}
+		restored = true
+		os.Stdout = oldStdout
+		_ = logf.Close()
+		fmt.Fprintf(oldStdout, "scan output was logged to %s\n", logPath)
+	}
+	defer restoreStdout()
 	live, _ := tui.UnwrapObserver(final).(tui.LiveModel)
 	if live.Finished() {
+		restoreStdout()
 		// P1 finished-before-unwind (26 Dec 2026 human run):
 		// the pipeline already unwound — doneCh's single value
 		// was consumed by the live model, so the detach/stop
@@ -1108,17 +1133,23 @@ func runWithLive(dir, baseDir string, scan func() error, detachArgs []string) er
 	if live.Detach() {
 		removeRunningMarker(dir)
 		if len(detachArgs) == 0 {
-			fmt.Println("q pressed but there is nothing to detach to — waiting for the scan to finish…")
-			return <-done
+			fmt.Fprintln(oldStdout, "q pressed but there is nothing to detach to — waiting for the scan to finish…")
+			err := <-done
+			restoreStdout()
+			return err
 		}
 		exe, err := os.Executable()
 		if err != nil {
-			fmt.Println("q pressed but the executable path is unknown — waiting for the scan to finish…")
-			return <-done
+			fmt.Fprintln(oldStdout, "q pressed but the executable path is unknown — waiting for the scan to finish…")
+			err := <-done
+			restoreStdout()
+			return err
 		}
 		if err := startDetached(exe, detachArgs, logPath); err != nil {
-			fmt.Printf("q pressed but detach failed (%v) — waiting for the scan to finish…\n", err)
-			return <-done
+			fmt.Fprintf(oldStdout, "q pressed but detach failed (%v) — waiting for the scan to finish…\n", err)
+			err := <-done
+			restoreStdout()
+			return err
 		}
 		// Cancel the in-process copy: the detached child re-runs
 		// the pipeline, and both copies sending traffic in the
@@ -1126,9 +1157,14 @@ func runWithLive(dir, baseDir string, scan func() error, detachArgs []string) er
 		// against the target. Detach is not a stop -- the child
 		// keeps hunting with its own fresh stop context.
 		cancelHunt()
-		waitScanBounded(done, 5*time.Second)
+		unwound := waitScanBounded(done, 5*time.Second)
 		detached = true
+		restoreStdout()
 		fmt.Printf("scan detached and still running in the background (log: %s) — resume it from the session screen (`shikari tui`)\n", logPath)
+		if !unwound {
+			fmt.Println("in-process scan did not unwind after detach; exiting this process so it cannot double traffic or print over the menu (detached child keeps hunting)")
+			return errLiveProcessExit
+		}
 		return nil
 	}
 	if live.Stopped() {
@@ -1139,11 +1175,16 @@ func runWithLive(dir, baseDir string, scan func() error, detachArgs []string) er
 		// SIGINT, so without this the scan died only by process
 		// exit and external children were orphaned.
 		cancelHunt()
-		waitScanBounded(done, 5*time.Second)
+		unwound := waitScanBounded(done, 5*time.Second)
 		removeRunningMarker(dir)
 		stopPath := filepath.Join(dir, "stop.json")
 		_ = os.WriteFile(stopPath, []byte("{\"stopped_by\":\"ctrl+c\",\"log\":\""+logPath+"\"}\n"), 0o644)
+		restoreStdout()
 		fmt.Printf("scan stopped by Ctrl+C — partial results stay in %s (checkpoints.jsonl + stop record %s)\n", dir, stopPath)
+		if !unwound {
+			fmt.Println("scan did not unwind within the stop window; exiting this process (partial results stay on disk)")
+			return errLiveProcessExit
+		}
 		return nil
 	}
 	removeRunningMarker(dir)
@@ -1151,9 +1192,10 @@ func runWithLive(dir, baseDir string, scan func() error, detachArgs []string) er
 	select {
 	case runErr = <-done:
 	default:
-		fmt.Println("waiting for the background scan to finish…")
+		fmt.Fprintln(oldStdout, "waiting for the background scan to finish…")
 		runErr = <-done
 	}
+	restoreStdout()
 	if progErr != nil {
 		return progErr
 	}

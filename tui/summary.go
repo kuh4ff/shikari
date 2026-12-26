@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"shikari/core"
+	"shikari/core/runlock"
 	"shikari/discovery"
 )
 
@@ -70,6 +71,11 @@ type Summary struct {
 	// false when no pool was configured (quiet-when-zero).
 	Proxy   proxySnapshot
 	ProxyOK bool
+	// NEXT24: the hunt process died mid-run (.running names a
+	// dead pid). Phase/tool "running" checkpoint rows then
+	// read "interrupted", never live. RunDeadPID names it.
+	RunDead    bool
+	RunDeadPID int
 }
 
 // strategyAuditEntry mirrors one record of strategy.json —
@@ -206,6 +212,9 @@ func loadStrategySummary(dir string) StrategySummary {
 // unparsable files count as zero / "not scanned yet".
 func LoadSummary(dir string) Summary {
 	s := Summary{Dir: dir, PerHunter: map[string]int{}, AutoTargets: -1}
+	if live, pid := runlock.Liveness(dir); live == "interrupted" {
+		s.RunDead, s.RunDeadPID = true, pid
+	}
 	read := func(name string, v any) bool {
 		data, err := os.ReadFile(filepath.Join(dir, name))
 		if err != nil {

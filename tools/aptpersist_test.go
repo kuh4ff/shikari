@@ -251,7 +251,9 @@ func TestAptRootDirDefault(t *testing.T) {
 	if got := AptCacheDir(); got != filepath.Join(base, ".apt-cache") {
 		t.Fatalf("AptCacheDir = %q; want %q", got, filepath.Join(base, ".apt-cache"))
 	}
-	if got := ManifestPath(); got != filepath.Join(base, "tools", "installed.json") {
-		t.Fatalf("ManifestPath = %q; want %q", got, filepath.Join(base, "tools", "installed.json"))
+	// NEXT24: manifest lives INSIDE the bundled dir, not in a
+	// sibling tools/ dir outside the override.
+	if got := ManifestPath(); got != filepath.Join(bundled, "installed.json") {
+		t.Fatalf("ManifestPath = %q; want %q", got, filepath.Join(bundled, "installed.json"))
 	}
 }

@@ -91,15 +91,17 @@ func ProbeWritable(dir string, wantBytes int64) WritableProbe {
 	// NEXT22 live gap: probe cap (256 MiB) reserved fine on a
 	// 423 MB-free tmpfs, verdict "ok-capped" not Short, then
 	// CheckDisk refused every install on the 500 MB floor --
-	// the exact grind preflight exists to prevent. When even
-	// the quota-blind filesystem-free number is below want,
-	// space is PROVEN short whatever the capped probe said.
+	// the exact grind preflight exists to prevent. NEXT24 made
+	// the floor estimate-aware (want = estimate + margin), but
+	// the rule stands: when even the quota-blind
+	// filesystem-free number is below want, space is PROVEN
+	// short whatever the capped probe said.
 	if p.FSFree > 0 && int64(p.FSFree) < wantBytes && kind != "quota" {
 		p.Kind = "disk-full"
 		if p.Writable > int64(p.FSFree) {
 			p.Writable = int64(p.FSFree)
 		}
-		p.Reason = fmt.Sprintf("only %s free in %s, below the %s install floor/plan - installs will refuse until space is freed or SHIKARI_TOOLS_BUNDLED_DIR points at a roomier disk (probe reserved %s, capped)",
+		p.Reason = fmt.Sprintf("only %s free in %s, below the %s install plan+margin - installs will refuse until space is freed or SHIKARI_TOOLS_BUNDLED_DIR points at a roomier disk (probe reserved %s, capped)",
 			HumanBytes(int64(p.FSFree)), dir, HumanBytes(wantBytes), HumanBytes(writable))
 		return p
 	}
@@ -217,13 +219,16 @@ type InstallPreflight struct {
 // estimate and computes the fitting subset. rows are the
 // installable plan rows (native+WSL).
 func PreflightInstall(rows []ConsentTool, estBytes int64) InstallPreflight {
-	// NEXT21 journey proof: estimate alone is not the bar --
-	// CheckDisk refuses every install below MinFreeBytes free,
-	// so a 30 MB plan on a 420 MB-free tmpfs passed preflight
-	// then failed both installs on the floor. Probe against
-	// max(estimate, floor) so the warning lands before consent.
-	want := estBytes
-	if want < MinFreeBytes {
+	// NEXT24: the bar is estimate + safety margin, matching
+	// CheckDiskFor per tool. The old max(estimate, 500 MB
+	// floor) bar refused small subsets that fit (45 MB plan,
+	// 171 MB free, NEXT23 live) and its suggestion claimed no
+	// subset could install -- false once the floor is
+	// estimate-aware. Margin is charged ONCE for the plan
+	// (installs are sequential; each tool re-checks its own
+	// estimate+margin against what remains).
+	want := estBytes + InstallSafetyMarginBytes
+	if estBytes <= 0 {
 		want = MinFreeBytes
 	}
 	probe := ProbeWritable(BundledDir(), want)
@@ -244,22 +249,18 @@ func PreflightInstall(rows []ConsentTool, estBytes int64) InstallPreflight {
 	}
 	var used int64
 	for _, r := range sorted {
-		if used+r.EstBytes > probe.Writable {
+		// Fitting keeps the safety margin free after the
+		// subset lands, same bar CheckDiskFor enforces.
+		if used+r.EstBytes+InstallSafetyMarginBytes > probe.Writable {
 			continue
 		}
 		used += r.EstBytes
 		pf.Fitting = append(pf.Fitting, r.Name)
 	}
-	core := coreSubsetSuggestion(rows, probe.Writable)
+	// Core suggestion must clear the same margin bar, else it
+	// promises a subset CheckDiskFor then refuses.
+	core := coreSubsetSuggestion(rows, probe.Writable-InstallSafetyMarginBytes)
 	switch {
-	case probe.FSFree > 0 && int64(probe.FSFree) < MinFreeBytes:
-		// NEXT22: floor branch only when the filesystem
-		// itself is below the CheckDisk floor. Quota-short
-		// with roomy fs_free (145 MB writable / 42 GB free
-		// live) installs fine until quota; telling the user
-		// "subset bhi install nahi hoga" was false.
-		pf.Suggestion = fmt.Sprintf("install floor %s free chahiye (CheckDisk) aur writable sirf ~%s hai - pehle space free karo ya SHIKARI_TOOLS_BUNDLED_DIR roomier disk par rakho; subset bhi floor ke bina install nahi hoga, hunt degraded named-skip ke saath chalega",
-			HumanBytes(MinFreeBytes), HumanBytes(probe.Writable))
 	case len(pf.Fitting) == 0:
 		pf.Suggestion = "not even the smallest tool fits the writable space - free disk/quota space first, or point SHIKARI_TOOLS_BUNDLED_DIR at a roomier disk; hunt continues degraded with named skips"
 	case core != "":

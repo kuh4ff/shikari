@@ -207,8 +207,10 @@ func (m LiveModel) canGenerateReport() bool {
 	if m.doneCh != nil {
 		return false
 	}
-	_, err := os.Stat(filepath.Join(m.dir, ".running"))
-	return err != nil
+	// NEXT24: a dead hunt's leftover .running must not block
+	// report generation forever - pid liveness decides.
+	live, _ := runlock.Liveness(m.dir)
+	return live != "running"
 }
 
 // startReportAuto begins async validate->report generation

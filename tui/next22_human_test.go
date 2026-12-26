@@ -24,8 +24,9 @@ func TestNext22FooterBandKeepsHelpQuitAt80(t *testing.T) {
 	if !strings.Contains(line, "[?] Help") || !strings.Contains(line, "[q] Detach") {
 		t.Fatalf("80-col finished footer must keep Help+q: %q", line)
 	}
-	if !strings.Contains(line, "report bundle") {
-		t.Fatalf("feedback note must still show (truncated): %q", line)
+	// NEXT23: compact FAILED note â reason + retry, not "FAILEDâ¦".
+	if !strings.Contains(line, "FAILED") || !strings.Contains(line, "R retry") {
+		t.Fatalf("feedback note must still show reason+retry: %q", line)
 	}
 	// Whole finished view: footer row carries q/help too.
 	v := stripANSI(m.View().Content)

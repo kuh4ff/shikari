@@ -55,12 +55,20 @@ type Manifest struct {
 	Tools     []ManifestEntry `json:"tools"`
 }
 
-// ManifestPath returns the manifest path in effect.
+// ManifestPath returns the manifest path in effect: inside the
+// bundled dir itself. For the default user data dir that is
+// ~/.local/share/shikari/tools/installed.json -- the same path
+// the old Dir(BundledDir())+"/tools" formula produced there, so
+// existing manifests keep loading. NEXT24: with an explicit
+// SHIKARI_TOOLS_BUNDLED_DIR override the old formula wrote the
+// manifest OUTSIDE the override (sibling tools/ dir, polluting
+// a source tree in the src/bin layout); inside is the only
+// place that is right for every bundled dir.
 func ManifestPath() string {
 	if p := os.Getenv(ManifestEnv); p != "" {
 		return p
 	}
-	return filepath.Join(filepath.Dir(BundledDir()), "tools", "installed.json")
+	return filepath.Join(BundledDir(), "installed.json")
 }
 
 // LoadManifest reads the manifest. It returns (nil, false, nil)
@@ -189,9 +197,9 @@ func isPersistentPath(path string) bool {
 // catalog tool that resolves is recorded with its method, path
 // and persistence flag. System-path tools (base-image tools
 // like curl/git, or apt installs from before this phase) are
-// recorded with Persistent=false and a note — repair migrates
-// them to the persistent layout on first repair instead of
-// pretending they are already persistent.
+// recorded with Persistent=false and a note — a working system
+// binary counts as installed (audit 24 Dec 2026); repair
+// reinstalls into the persistent layout only if it disappears.
 func ScanDisk() (*Manifest, error) {
 	cat, err := DefaultCatalog()
 	if err != nil {
@@ -225,7 +233,7 @@ func ScanDisk() (*Manifest, error) {
 			// the note must not promise migration.
 			e.Note = "native " + "binary for a linux-only catalog entry (" + src + ") — not installable by SHIKARI on this OS; reinstall the native build or use WSL if it vanishes"
 		} else if !e.Persistent {
-			e.Note = "system-path install (" + src + ") — migrates to the persistent layout on first repair"
+			e.Note = "system-path install (" + src + ") — counted installed while it works; repair reinstalls into the persistent layout if it disappears"
 		}
 		m.Tools = append(m.Tools, e)
 	}
@@ -358,8 +366,8 @@ func RecordInstall(res *InstallResult, entry *Tool) error {
 		m = &Manifest{Version: ManifestVersion}
 	}
 	_, ver := Verify(entry.Binary)
-	// fix1628: record the route that actually installed the
-	// tool (a core tool's pinned prebuilt asset is not a
+	// fix1628, generalized: record the route that actually
+	// installed the tool (a pinned prebuilt asset is not a
 	// `go install`), with its note; repair reinstalls by name,
 	// so it re-enters the same prebuilt-first route.
 	method := entry.Method

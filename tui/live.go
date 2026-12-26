@@ -163,7 +163,7 @@ func toolRowLine(it toolRow) string {
 			mark = "✓"
 		case "skipped":
 			mark = "—"
-		case "failed":
+		case "failed", "interrupted":
 			mark = "✗"
 		}
 		if it.detail != "" {
@@ -487,6 +487,11 @@ type LiveModel struct {
 	reportAutoDetail string   // named done/failed/skipped reason
 	reportAutoErrs   []string // per-phase errors, joined at settle
 	lastAction       string
+	// installNote is the persistent install-fail footer
+	// segment (NEXT24); installNoteShown dedups the toast so
+	// the 500ms poll posts it once, not forever.
+	installNote      string
+	installNoteShown string
 	lastCopied       string
 	btnSpans         map[string][2]int // button label -> [xStart, xEnd) in the footer buttons line
 	hintSpans        map[string][2]int // hint key -> span in the footer options line (redesign D2)
@@ -1653,6 +1658,11 @@ func phaseStatuses(s Summary) [7]string {
 		if status == "unknown" && anyDone {
 			status = "done"
 		}
+		if status == "running" && s.RunDead {
+			// NEXT24: the process died in this phase; the
+			// checkpoint never closed. Interrupted, not live.
+			status = "interrupted"
+		}
 		out[i] = status
 	}
 	return out
@@ -1678,6 +1688,8 @@ func phaseStatusGlyph(status string) string {
 		return "\u2713"
 	case "running":
 		return "\u25cf"
+	case "interrupted":
+		return "\u2717"
 	case "skipped":
 		return "\u2014"
 	case "failed":
@@ -1737,7 +1749,7 @@ func phaseStateLine(name, status string) string {
 	switch status {
 	case "done":
 		return phaseStatusGlyph(status) + " " + name
-	case "running", "skipped", "failed":
+	case "running", "skipped", "failed", "interrupted":
 		return phaseStatusGlyph(status) + " " + name + " (" + status + ")"
 	default:
 		return phaseStatusGlyph(status) + " " + name + " (no record)"
@@ -1794,7 +1806,7 @@ func (m LiveModel) PhaseLines() []string {
 // (old sessions with no events.jsonl): a checkpoint is the scan's
 // own record that the tool ran, and a tool with no record simply
 // does not appear.
-func checkpointToolItems(checkpoints []CheckpointEvent) []toolRow {
+func checkpointToolItems(checkpoints []CheckpointEvent, runDead bool) []toolRow {
 	seen := map[string]bool{}
 	var items []toolRow
 	for i := len(checkpoints) - 1; i >= 0; i-- {
@@ -1804,7 +1816,11 @@ func checkpointToolItems(checkpoints []CheckpointEvent) []toolRow {
 			continue
 		}
 		seen[key] = true
-		items = append(items, toolRow{name: key, exit: -1, status: ev.Status, detail: ev.Detail, skipped: ev.Status == "skipped", checkpoint: true})
+		status := ev.Status
+		if status == "running" && runDead {
+			status = "interrupted"
+		}
+		items = append(items, toolRow{name: key, exit: -1, status: status, detail: ev.Detail, skipped: ev.Status == "skipped", checkpoint: true})
 	}
 	return items
 }
@@ -1822,7 +1838,11 @@ func (m LiveModel) toolRowItems() []toolRow {
 		}
 		sort.Strings(names)
 		for _, name := range names {
-			items = append(items, toolRow{name: name, argv: m.evRun[name], running: true, strategy: m.strategyColumn(name)})
+			if m.sum.RunDead {
+				items = append(items, toolRow{name: name, argv: m.evRun[name], exit: -1, status: "interrupted", detail: fmt.Sprintf("hunt process (pid %d) died mid-run - no tool_done record", m.sum.RunDeadPID), checkpoint: true, strategy: m.strategyColumn(name)})
+			} else {
+				items = append(items, toolRow{name: name, argv: m.evRun[name], running: true, strategy: m.strategyColumn(name)})
+			}
 		}
 		for i := len(m.evTools) - 1; i >= 0; i-- {
 			td := m.evTools[i]
@@ -1830,7 +1850,7 @@ func (m LiveModel) toolRowItems() []toolRow {
 		}
 		return items
 	}
-	return checkpointToolItems(m.sum.Checkpoints)
+	return checkpointToolItems(m.sum.Checkpoints, m.sum.RunDead)
 }
 
 // ToolRows renders one line per tool that ran, newest first, max
@@ -1898,7 +1918,9 @@ func (m LiveModel) hunterCountsLine() []string {
 	}
 	done, skipped, running, notrun, withCands := m.hunterStatusCounts()
 	runningLabel := "running"
-	if m.finished {
+	if m.sum.RunDead {
+		runningLabel = "interrupted (pid dead)"
+	} else if m.finished {
 		// NEXT22: after FINISHED nothing is running; these
 		// hunters started but left no final record.
 		runningLabel = "no final record"
@@ -3880,6 +3902,52 @@ func (m LiveModel) footerLine() string {
 // registers its span (hintSpans / btnSpans) and dispatches
 // the exact key/action it names: click/keyboard parity.
 // Segments shed whole from the right at narrow widths.
+// footerNoteText renders the feedback note inside its footer
+// budget. A report-bundle FAILED note used to truncate to
+// "— report bundle: FAILED…" at 80 cols: the reason and the
+// retry key both shed (NEXT22 named, NEXT23 fix). Compact it
+// front-loaded — "— report FAILED: <reason…> · R retry" — with
+// the retry suffix reserved before the reason truncates. The
+// full reason stays in the finished head + report-auto log.
+func footerNoteText(lastAction string, noteW int) string {
+	// NEXT24: install-fail note front-loads tool + wajah and
+	// reserves the retry suffix (the R-retry suffix below is
+	// the report bundle's, wrong for an install failure).
+	if strings.HasPrefix(lastAction, "install FAILED — ") {
+		// Detail starts "FAIL <tool>: <wajah> · next: ...".
+		// Footer keeps tool + wajah front; the exact retry
+		// command rides the toast/checkpoint, so the suffix
+		// shrinks before the tool name sheds (NEXT24 live:
+		// 100 cols split budget rendered "install FAILED:
+		// FAI…" -- naam hi gayab).
+		detail := strings.TrimPrefix(lastAction, "install FAILED — FAIL ")
+		prefix := "— install FAILED "
+		suffix := " · retry: tools install --yes"
+		if noteW < 64 {
+			suffix = " · retry --yes"
+		}
+		if noteW < 44 {
+			suffix = ""
+		}
+		room := noteW - len([]rune(prefix)) - len([]rune(suffix))
+		if room < 4 {
+			room = 4
+		}
+		return prefix + truncateWords(detail, room) + suffix
+	}
+	if i := strings.Index(lastAction, "FAILED — "); i >= 0 {
+		detail := lastAction[i+len("FAILED — "):]
+		detail = strings.TrimSuffix(detail, " · press R or [Report] to retry")
+		prefix, suffix := "— FAILED: ", " · R retry"
+		room := noteW - len([]rune(prefix)) - len([]rune(suffix))
+		if room < 4 {
+			room = 4
+		}
+		return prefix + truncateWords(detail, room) + suffix
+	}
+	return truncateWords("— "+lastAction, noteW)
+}
+
 func (m LiveModel) footerBandLine() string {
 	for k := range m.hintSpans {
 		delete(m.hintSpans, k)
@@ -3932,9 +4000,16 @@ func (m LiveModel) footerBandLine() string {
 	if w0 <= 0 {
 		w0 = defaultWidth
 	}
-	if m.lastAction != "" {
-		essential := lipgloss.Width(enter) +
-			len("[?] Help") + len("[q] Detach") + 3*3
+	// A FAILED note at narrow width sheds the enter hint
+	// (Help/q stay, R retry is in the note) so the reason
+	// gets real room instead of "FAILED…" (NEXT23).
+	failedNote := strings.Contains(m.lastAction, "FAILED — ") || m.installNote != ""
+	shedEnter := failedNote && w0 < 110
+	if m.installNote != "" || m.lastAction != "" {
+		essential := len("[?] Help") + len("[q] Detach") + 3*3
+		if !shedEnter {
+			essential += lipgloss.Width(enter)
+		}
 		if w0 >= 110 {
 			essential += lipgloss.Width(pause) + 3
 		}
@@ -3942,15 +4017,28 @@ func (m LiveModel) footerBandLine() string {
 		if noteW < 16 {
 			noteW = 16
 		}
-		if noteW > 80 {
-			noteW = 80
+		if noteW > 96 {
+			noteW = 96
 		}
-		segs = append(segs, seg{truncateWords("— "+m.lastAction, noteW), "", ""})
+		// NEXT24: install-fail segment FIRST and persistent --
+		// other feedback (validate/report FAILED, key notes)
+		// shares the remaining budget, never overwrites it.
+		if m.installNote != "" && m.lastAction != "" {
+			installW := noteW * 65 / 100
+			segs = append(segs, seg{footerNoteText(m.installNote, installW), "", ""})
+			segs = append(segs, seg{footerNoteText(m.lastAction, noteW-installW-3), "", ""})
+		} else if m.installNote != "" {
+			segs = append(segs, seg{footerNoteText(m.installNote, noteW), "", ""})
+		} else {
+			segs = append(segs, seg{footerNoteText(m.lastAction, noteW), "", ""})
+		}
 	}
 	if m.viewMode != modeFindings && w0 >= 110 {
 		segs = append(segs, seg{"[esc] back", "esc", ""})
 	}
-	segs = append(segs, seg{enter, "enter", ""})
+	if !shedEnter {
+		segs = append(segs, seg{enter, "enter", ""})
+	}
 	if w0 >= 110 || m.lastAction == "" {
 		segs = append(segs, seg{pause, "space", ""})
 	}
@@ -5558,6 +5646,10 @@ func (m LiveModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.readEvents()
 			m.refreshLogViewport()
 			m.clampSelections()
+			// NEXT24: install subset Yes failure must land
+			// on screen (footer note + toast), not only in
+			// the journal/log tail where it scrolls away.
+			m.maybeSurfaceInstallFail()
 		}
 		// Batch 5 (§7.6): a pre-flight report written after
 		// the TUI started still posts its invalid-key toasts.

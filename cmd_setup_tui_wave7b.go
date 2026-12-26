@@ -140,6 +140,26 @@ func runSetupStepsBridged(home string, opts setupOpts, sio *setupIO, st *setupSt
 
 type setupBridgeMsg struct{ ev setupBridgeEvent }
 type setupTickMsg struct{}
+
+// setupExecCmd builds the released-terminal subprocess for
+// tea.ExecProcess. NEXT24 live hang: with Stdin left nil,
+// bubbletea substitutes the program input (boundaryInput, a
+// non-file reader), so os/exec spawns a stdin copy goroutine
+// and Cmd.Wait blocks in awaitGoroutines forever after the
+// subprocess (ca install) already exited -- TUI setup froze
+// 11+ minutes at the CA step (goroutine dump in lane log).
+// Pinning the real terminal files makes exec pass the fds
+// directly: no copy goroutine, Wait returns on exit, and the
+// consent UI still owns the real terminal.
+func setupExecCmd(self string, args []string, home string) *exec.Cmd {
+	cmd := exec.Command(self, args...)
+	cmd.Env = append(os.Environ(), "SHIKARI_HOME="+home)
+	cmd.Stdin = os.Stdin
+	cmd.Stdout = os.Stdout
+	cmd.Stderr = os.Stderr
+	return cmd
+}
+
 type setupExecDoneMsg struct {
 	err   error
 	reply chan error
@@ -194,7 +214,10 @@ func newSetupTUIModel(home string, bridge *setupBridge, st *setupState) setupTUI
 }
 
 func (m setupTUIModel) Init() tea.Cmd {
-	return tea.Batch(m.waitBridge(), setupTickCmd())
+	// NEXT24: never render at the 100x32 default on a smaller
+	// terminal - ask for the real size up front (the 80x24
+	// prompt/input/footer shed live).
+	return tea.Batch(tea.RequestWindowSize, m.waitBridge(), setupTickCmd())
 }
 
 func setupTickCmd() tea.Cmd {
@@ -294,8 +317,7 @@ func (m setupTUIModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				ev.execReply <- err
 				return m, m.waitBridge()
 			}
-			cmd := exec.Command(self, ev.execArgs...)
-			cmd.Env = append(os.Environ(), "SHIKARI_HOME="+m.home)
+			cmd := setupExecCmd(self, ev.execArgs, m.home)
 			reply := ev.execReply
 			m.note = "terminal released for: shikari " + strings.Join(ev.execArgs, " ") + " (consent UI is yours)"
 			return m, tea.ExecProcess(cmd, func(err error) tea.Msg {
@@ -379,6 +401,10 @@ func (m setupTUIModel) answer(text string) (tea.Model, tea.Cmd) {
 		m.prompt = nil
 		m.input = ""
 		m.running = true
+		// NEXT24: a valid answer clears the invalid-key
+		// note - it used to ride along for steps, naming
+		// a key from a question already answered.
+		m.note = ""
 	}
 	return m, m.waitBridge()
 }

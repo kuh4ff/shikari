@@ -146,7 +146,7 @@ func TestScriptedTUIDrive(t *testing.T) {
 	f7 := dm.View().Content
 	frame("7 results — Confirmed vs Candidates vs Rejected", f7)
 	for _, want := range []string{
-		"Results — Confirmed (0) · Candidates (2) · Rejected (0)",
+		"Confirmed 0 · Candidates 2 · Rejected 0",
 		"[candidate]",
 	} {
 		if !strings.Contains(f7, want) {

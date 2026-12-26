@@ -203,7 +203,7 @@ func installCorePrebuilt(ctx context.Context, entry *Tool) (*InstallResult, erro
 	if !ok {
 		return nil, fmt.Errorf("install %s: no pinned prebuilt asset for %s/%s (pinned: %s)", entry.Name, runtime.GOOS, runtime.GOARCH, spec.pinnedPlatforms())
 	}
-	if _, err := CheckDisk(); err != nil {
+	if _, err := CheckDiskFor(EstimateInstallBytes(entry.Name, entry.Method)); err != nil {
 		return nil, err
 	}
 	ctx, cancel := context.WithTimeout(ctx, corePrebuiltTimeout)

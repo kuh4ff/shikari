@@ -273,7 +273,7 @@ func runInstallConsentFlow(args []string, runDir string, in io.Reader, out io.Wr
 	// NEXT21: TUI hunt stdout goes to the scan log file, so
 	// card-Yes progress was invisible live. Mirror it into
 	// checkpoints.jsonl, which the live log tail renders.
-	appendInstallCheckpoint(runDir, fmt.Sprintf("consent clear (%s) - installing %d tool(s), then hunt", decision, len(consentNames)))
+	appendInstallCheckpoint(runDir, "running", fmt.Sprintf("consent clear (%s) - installing %d tool(s), then hunt", decision, len(consentNames)))
 	missingPlan := tools.MissingPlan{Manual: map[string]string{}, Unknown: map[string]string{}}
 	byName := map[string]tools.ConsentTool{}
 	// NEXT21: space-short plans install smallest-first (native
@@ -309,17 +309,26 @@ func runInstallConsentFlow(args []string, runDir string, in io.Reader, out io.Wr
 				}
 				fmt.Fprintf(out, "install-consent: [%d/%d] %d%% %s (%s, ~%s est) ...\n",
 					idx, installable, pct, name, r.Method, tools.HumanBytes(r.EstBytes))
-				appendInstallCheckpoint(runDir, fmt.Sprintf("[%d/%d] %d%% installing %s (~%s est)", idx, installable, pct, name, tools.HumanBytes(r.EstBytes)))
+				appendInstallCheckpoint(runDir, "running", fmt.Sprintf("[%d/%d] %d%% installing %s (~%s est)", idx, installable, pct, name, tools.HumanBytes(r.EstBytes)))
 			case "retry":
 				fmt.Fprintf(out, "install-consent: retry %s once (transient failure, download resumes)\n", name)
-				appendInstallCheckpoint(runDir, "retry "+name+" once (transient failure, download resumes)")
+				appendInstallCheckpoint(runDir, "running", "retry "+name+" once (transient failure, download resumes)")
 			case "ok":
 				fmt.Fprintf(out, "install-consent: ok %s\n", name)
-				appendInstallCheckpoint(runDir, "ok "+name)
+				appendInstallCheckpoint(runDir, "running", "ok "+name)
 			case "fail":
-				fmt.Fprintf(out, "install-consent: FAIL %s: %s (named skip, hunt continues; retry resumes)\n",
-					name, core.Redact(detail))
-				appendInstallCheckpoint(runDir, "FAIL "+name+": "+core.Redact(detail)+" (named skip, hunt continues)")
+				// NEXT24: wajah + exact next step on BOTH
+				// surfaces. The checkpoint carries status
+				// "failed" (was "running" for every line, so
+				// the live screen could not tell a failure
+				// from progress and the line scrolled away
+				// in the log tail -- NEXT23 human lane flash
+				// miss). The TUI turns this checkpoint into
+				// a persistent footer note + warning toast.
+				next := tools.InstallFailNextStep([]string{name}, detail)
+				fmt.Fprintf(out, "install-consent: FAIL %s: %s\ninstall-consent: %s\n",
+					name, core.Redact(detail), next)
+				appendInstallCheckpoint(runDir, "failed", "FAIL "+name+": "+core.Redact(detail)+" · "+next)
 			}
 		})
 	rec.Installed = res.Installed
@@ -335,7 +344,23 @@ func runInstallConsentFlow(args []string, runDir string, in io.Reader, out io.Wr
 	}
 	fmt.Fprintf(out, "install-consent: done - %d installed, %d failed (distinct, of %d consented); hunt ab shuru\n",
 		len(rec.Installed), len(res.Failed), installable)
-	appendInstallCheckpoint(runDir, fmt.Sprintf("done - %d installed, %d failed (distinct, of %d consented); hunt starting", len(rec.Installed), len(res.Failed), installable))
+	if len(res.Failed) > 0 {
+		failedNames := make([]string, 0, len(res.Failed))
+		for name := range res.Failed {
+			failedNames = append(failedNames, name)
+		}
+		sort.Strings(failedNames)
+		next := tools.InstallFailNextStep(failedNames, strings.Join(failedNames, ",")+" "+res.Failed[failedNames[0]])
+		fmt.Fprintf(out, "install-consent: failed tool(s): %s\ninstall-consent: %s\n",
+			strings.Join(failedNames, ", "), next)
+		// Tool names FIRST: the footer truncates the detail,
+		// and "done - 0 installed, 1 failed (alterx)..."
+		// shed the name at 100 cols (NEXT24 live screen).
+		appendInstallCheckpoint(runDir, "failed", fmt.Sprintf("FAIL %s: %d installed, %d failed of %d consented; hunt starting degraded · %s",
+			strings.Join(failedNames, ", "), len(rec.Installed), len(res.Failed), installable, next))
+	} else {
+		appendInstallCheckpoint(runDir, "done", fmt.Sprintf("done - %d installed, %d failed (distinct, of %d consented); hunt starting", len(rec.Installed), len(res.Failed), installable))
+	}
 	if len(rec.Installed) > 0 {
 		if g := toolsPathGuidance(); g != "" {
 			fmt.Fprintln(out, "install-consent: "+g)
@@ -399,15 +424,18 @@ func writeInstallConsentRecord(runDir string, rec installConsentRecord) {
 
 // appendInstallCheckpoint mirrors one install-progress line
 // into runDir/checkpoints.jsonl (step install-consent) so the
-// live TUI log tail shows card-Yes download progress while it
-// happens. Best-effort: failure never blocks install/hunt.
-func appendInstallCheckpoint(runDir, detail string) {
+// live TUI shows card-Yes download progress while it happens.
+// NEXT24: status is real (running|failed|done) -- a failure
+// checkpoint is what the live screen keys its persistent
+// footer note + toast on, so the wajah cannot scroll away
+// unseen. Best-effort: failure never blocks install/hunt.
+func appendInstallCheckpoint(runDir, status, detail string) {
 	if runDir == "" {
 		return
 	}
 	data, err := json.Marshal(map[string]any{
 		"ts": time.Now().UTC().Format(time.RFC3339), "step": "install-consent",
-		"item": "tools", "status": "running", "detail": detail,
+		"item": "tools", "status": status, "detail": detail,
 	})
 	if err != nil {
 		return

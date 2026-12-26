@@ -38,7 +38,7 @@ func TestDashboardShellExactLayoutAndClick(t *testing.T) {
 	}
 	for _, want := range []string{
 		"NAV · PHASES/TOOLS", "MAIN · FINDINGS", "INSPECTOR · SESSION",
-		"Results — Confirmed", "[*results]", "[1]Stats", "[2]Findings",
+		"Confirmed", "[*results]", "[1]Stats", "[2]Findings",
 	} {
 		if !strings.Contains(frame, want) {
 			t.Fatalf("dashboard shell missing %q:\n%s", want, frame)

@@ -211,6 +211,7 @@ type autoApproveModel struct {
 	ticking bool
 	done    bool
 	aborted bool
+	note    string // invalid-key feedback (NEXT23: z was silent)
 }
 
 func newAutoApproveModel(prefs MotionPrefs) autoApproveModel {
@@ -265,8 +266,13 @@ func (m autoApproveModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case " ", "space", "tab", "t":
 			m.toggle.Toggle()
 		default:
+			// Invalid keys used to be silent on this card
+			// (NEXT23 live: z, nothing changed, nothing
+			// said). Name the keys; state stays as drawn.
+			m.note = "key " + msg.String() + ": no action here — y/n or space toggles, enter confirms (OFF is the safe default), esc/q aborts"
 			return m, nil
 		}
+		m.note = ""
 		if m.toggle.NeedsTick() && !m.ticking {
 			m.ticking = true
 			return m, animTickCmd()
@@ -287,7 +293,11 @@ func (m autoApproveModel) View() tea.View {
 	case m.done:
 		return tea.NewView("○ Auto-approve OFF — ask per gate (default)")
 	}
-	v := tea.NewView(m.toggle.Render(m.width))
+	body := m.toggle.Render(m.width)
+	if m.note != "" {
+		body += "\n  " + truncate(m.note, m.width-2)
+	}
+	v := tea.NewView(body)
 	v.MouseMode = tea.MouseModeCellMotion
 	return v
 }

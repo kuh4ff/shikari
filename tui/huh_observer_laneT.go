@@ -13,6 +13,7 @@ package tui
 import (
 	"errors"
 	"fmt"
+	"strings"
 
 	bubbleskey "charm.land/bubbles/v2/key"
 	tea "charm.land/bubbletea/v2"
@@ -51,24 +52,31 @@ func runObservedForm(name string, form *huh.Form) error {
 	writeObserverEvent(observerEvent{Model: "huhForm", Kind: "form-start", Screen: name})
 	obs := &formObserver{name: name, wheel: map[string]*observerWheelBucket{}}
 	form.WithKeyMap(formKeyMap())
-	// Alt-screen (NEXT15 human lane): huh's View() is a plain
-	// string, so forms rendered inline under the dashboard /
-	// shell scrollback - card neeche, purani screen upar.
-	// WithViewHook is huh's supported hook into the tea.View;
-	// AltScreen makes the form own the screen like every
-	// other SHIKARI screen and restores the shell on exit.
-	// Accessible mode never reaches the tea program, so it
-	// is unaffected.
-	form.WithViewHook(formViewHook)
-	form.WithProgramOptions(tea.WithFilter(obs.filter))
-	// NEXT18: boundary-safe stdin (see input_boundary_next18.go)
-	// so a form can never read past its abort/submit key into
-	// the next screen's first key. WithInput appends, so it
-	// must come after WithProgramOptions above.
+	// NEXT24 human lane: huh confirm/select fields swallow
+	// invalid keys silently (live: z on install/graphql-era
+	// cards, payloads, aggressive, accounts, target confirm
+	// and target select changed nothing and said nothing),
+	// its help line truncates at 80 cols (the n key shed),
+	// and a quitting form renders "" (blank alt-screen frame
+	// between cards). formWrapModel wraps the form in our
+	// own tea program: invalid keys are named and NOT
+	// forwarded (the highlighted safe choice cannot move),
+	// a valid key clears the note, our own key line always
+	// fits, and the view is never blank. Alt-screen (NEXT15)
+	// via formViewHook, observer filter and NEXT18
+	// boundary-safe stdin unchanged.
+	form.SubmitCmd = tea.Quit
+	form.CancelCmd = tea.Quit
+	opts := []tea.ProgramOption{tea.WithFilter(obs.filter)}
 	if in := formInput(); in != nil {
-		form.WithInput(in)
+		opts = append(opts, tea.WithInput(in))
 	}
-	err := form.Run()
+	wrap := &formWrapModel{form: form, name: name, width: 80, height: 24}
+	_, runErr := tea.NewProgram(wrap, opts...).Run()
+	err := runErr
+	if form.State == huh.StateAborted || errors.Is(runErr, tea.ErrInterrupted) {
+		err = huh.ErrUserAborted
+	}
 	obs.flushWheel()
 	detail := "completed"
 	switch {
@@ -133,4 +141,154 @@ func (o *formObserver) filter(_ tea.Model, msg tea.Msg) tea.Msg {
 	}
 	writeObserverEvent(ev)
 	return msg
+}
+
+// formWrapModel is the NEXT24 wrapper around one huh form.
+// It forwards every message the form understands and names
+// the ones it would have swallowed.
+type formWrapModel struct {
+	form      *huh.Form
+	name      string
+	note      string // invalid-key feedback, cleared by a valid key
+	filtering bool   // select filter open: typing is valid
+	width     int
+	height    int
+	last      string // last non-blank frame (never render blank)
+}
+
+func (m *formWrapModel) Init() tea.Cmd { return m.form.Init() }
+
+// confirmValidKeys is huh's Confirm keymap (y/n accept/reject,
+// h/l/arrows toggle, enter/tab next, shift+tab back) plus the
+// form quit keys. Anything else was silent before NEXT24.
+var confirmValidKeys = map[string]bool{
+	"y": true, "Y": true, "n": true, "N": true,
+	"h": true, "l": true, "left": true, "right": true,
+	"enter": true, "tab": true, "shift+tab": true,
+	"esc": true, "ctrl+c": true,
+}
+
+// selectValidKeys is huh's Select keymap outside filter mode.
+var selectValidKeys = map[string]bool{
+	"up": true, "down": true, "k": true, "j": true,
+	"g": true, "G": true, "home": true, "end": true,
+	"ctrl+u": true, "ctrl+d": true, "pgup": true, "pgdown": true,
+	"enter": true, "tab": true, "shift+tab": true,
+	"/": true, "esc": true, "ctrl+c": true,
+}
+
+func (m *formWrapModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	switch msg := msg.(type) {
+	case tea.WindowSizeMsg:
+		if msg.Width > 0 {
+			m.width = msg.Width
+		}
+		if msg.Height > 0 {
+			m.height = msg.Height
+		}
+	case tea.KeyPressMsg:
+		key := msg.String()
+		switch m.form.GetFocusedField().(type) {
+		case *huh.Confirm:
+			if !confirmValidKeys[key] {
+				if m.name == "hunt.install-consent" {
+					m.note = "key " + key + ": no action - y/n, enter confirm, esc=No install, hunt on"
+				} else {
+					m.note = "key " + key + ": no action - y/n choose, enter confirms highlighted, esc back"
+				}
+				return m, nil
+			}
+		case *huh.Select[string]:
+			if m.filtering {
+				if key == "esc" || key == "enter" {
+					m.filtering = false
+				}
+			} else if !selectValidKeys[key] {
+				m.note = "key " + key + ": no action - up/down move, / filter, enter select, esc back"
+				return m, nil
+			} else if key == "/" {
+				m.filtering = true
+			}
+		}
+		m.note = ""
+	case tea.PasteMsg:
+		if _, isConfirm := m.form.GetFocusedField().(*huh.Confirm); isConfirm {
+			m.note = "paste: no action on yes/no card - y/n choose, enter confirms, esc back"
+			return m, nil
+		}
+	}
+	_, cmd := m.form.Update(msg)
+	if m.form.State != huh.StateNormal {
+		return m, tea.Quit
+	}
+	return m, cmd
+}
+
+// keyLine is our own always-fits key help under the form:
+// huh's help truncates at 80 cols and sheds the n key.
+// escMeaning names what Esc actually does for this form. The
+// install-consent card is the exception by design: Esc means
+// No-install (download 0) and the hunt continues; every other
+// confirm aborts/back. Calling install Esc "back" live-started
+// a hunt the user thought they had backed out of (NEXT24).
+func (m *formWrapModel) escMeaning() string {
+	if m.name == "hunt.install-consent" {
+		return "esc=No install, hunt on"
+	}
+	return "esc back"
+}
+
+func (m *formWrapModel) keyLine() string {
+	switch m.form.GetFocusedField().(type) {
+	case *huh.Confirm:
+		return "keys: y/n choose - left/right toggle - enter confirm - " + m.escMeaning()
+	case *huh.Select[string]:
+		if m.filtering {
+			return "keys: type to filter - enter select - esc stop filtering"
+		}
+		return "keys: up/down move - / filter - enter select - esc back"
+	}
+	return ""
+}
+
+func (m *formWrapModel) View() tea.View {
+	content := m.form.View()
+	if strings.TrimSpace(content) == "" {
+		// A quitting/not-yet-sized form renders "" - the
+		// blank card captures of NEXT23. Keep the last
+		// real frame (or a named placeholder) instead.
+		content = m.last
+		if content == "" {
+			content = "SHIKARI - " + m.name + " (loading...)"
+		}
+	} else {
+		m.last = content
+	}
+	var tail []string
+	if kl := m.keyLine(); kl != "" {
+		tail = append(tail, truncate(kl, m.width))
+	}
+	if m.note != "" {
+		tail = append(tail, truncate("! "+m.note, m.width))
+	}
+	if len(tail) > 0 {
+		lines := strings.Split(strings.TrimRight(content, "\n"), "\n")
+		// A tall card (the 80x24 install card) can push our
+		// key line and invalid-key note below the terminal.
+		// Preserve the card head and interactive tail, shedding
+		// descriptive middle lines instead of the feedback.
+		if m.height > 0 && len(lines)+len(tail) > m.height {
+			keep := m.height - len(tail)
+			if keep < 1 {
+				keep = 1
+			}
+			if keep < len(lines) {
+				lines = lines[:keep]
+			}
+		}
+		content = strings.Join(append(lines, tail...), "\n")
+	}
+	v := tea.NewView(content)
+	v.ReportFocus = true
+	return formViewHook(v)
 }

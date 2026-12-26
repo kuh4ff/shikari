@@ -164,7 +164,7 @@ func setupStepNoSkip(home string, opts setupOpts, sio *setupIO) setupSignal {
 
 // doctorNoSkipCheck is the read-only doctor line.
 func doctorNoSkipCheck(home string) doctorCheck {
-	_, missing, err := latestMissingTools(home)
+	path, missing, err := latestMissingTools(home)
 	if err != nil {
 		return doctorCheck{"noskip", "WARN", "missing-tools.json unreadable: " + core.Redact(err.Error()),
 			"delete it; next hunt regenerates, then `shikari setup --only noskip`"}
@@ -172,6 +172,34 @@ func doctorNoSkipCheck(home string) doctorCheck {
 	cat, cerr := tools.DefaultCatalog()
 	if cerr != nil {
 		return doctorCheck{"noskip", "FAIL", "tool catalog does not load", "reinstall SHIKARI"}
+	}
+	if path == "" {
+		// NEXT23 fresh user: no hunt yet, so no
+		// missing-tools.json and the plan is empty by
+		// construction. Calling that PASS "nothing
+		// installable is missing" contradicted the tools
+		// line on the same doctor screen (117 missing).
+		// Count the catalog directly instead.
+		present, miss, linuxOnly := 0, 0, 0
+		for i := range cat.Tools {
+			t := &cat.Tools[i]
+			if !t.SupportsCurrentOS() {
+				linuxOnly++
+				continue
+			}
+			if _, _, ok := tools.Resolve(t.Binary); ok {
+				present++
+			} else {
+				miss++
+			}
+		}
+		detail := fmt.Sprintf("no hunt yet (no missing-tools.json); catalog %d, %d present, %d missing, %d linux-only",
+			len(cat.Tools), present, miss, linuxOnly)
+		if miss > 0 {
+			return doctorCheck{"noskip", "WARN", detail,
+				"install with `shikari tools install all`, or say Yes on the hunt install card; missing tools skip honestly"}
+		}
+		return doctorCheck{"noskip", "PASS", detail + " - nothing installable is missing", ""}
 	}
 	plan := tools.PlanMissingInstall(cat, missing)
 	detail := fmt.Sprintf("missing plan (distinct): %d windows, %d wsl, %d manual/catalog-only, %d unknown",
@@ -310,6 +338,14 @@ func promptTargetConsents(home, sessionDir, host string) {
 		ans, _ := in.ReadString('\n')
 		ans = strings.ToLower(strings.TrimSpace(ans))
 		if ans != "y" && ans != "yes" {
+			// NEXT24 live: typing z + Enter here was a
+			// silent No - the card just moved on. Name
+			// the answer and the safe outcome.
+			if ans == "" || ans == "n" || ans == "no" {
+				fmt.Printf("  %s consent: No - nothing saved (asked again next hunt)\n", g.Gate)
+			} else {
+				fmt.Printf("  answer %q not recognised - treated as No (safe): %s consent NOT saved; type y for Yes\n", ans, g.Gate)
+			}
 			continue
 		}
 		for _, dir := range []string{home, sessionDir} {
@@ -355,6 +391,11 @@ func promoteRaceCandidates(home, sessionDir string, in *bufio.Reader) {
 		ans, _ := in.ReadString('\n')
 		ans = strings.ToLower(strings.TrimSpace(ans))
 		if ans != "y" && ans != "yes" {
+			if ans == "" || ans == "n" || ans == "no" {
+				fmt.Println("  race targets: No - candidates not promoted, nothing raced")
+			} else {
+				fmt.Printf("  answer %q not recognised - treated as No (safe): race targets NOT promoted; type y for Yes\n", ans)
+			}
 			return
 		}
 		if err := os.WriteFile(dest, data, 0o644); err != nil {

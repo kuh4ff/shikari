@@ -292,6 +292,10 @@ func LoadHuntFlow(dir string, sessions int) HuntFlowProjection {
 			// record = unknown (event count stays in the line).
 			ph.Status = "unknown"
 		}
+		if ph.Status == "running" && sum.RunDead {
+			// NEXT24: dead process, unclosed records.
+			ph.Status = "interrupted"
+		}
 	}
 	p.ReconToolsDone, p.CrawlToolsDone = len(reconDone), len(crawlDone)
 	p.OtherDiscoverToolsDone = len(otherDone)
@@ -717,17 +721,21 @@ func (p HuntFlowProjection) LiveLines() []string {
 		return LabelDegraded
 	}
 	disc, hunt, val := byKey["discover"], byKey["hunt"], byKey["validate"]
+	runWord := "running"
+	if disc.Status == "interrupted" || hunt.Status == "interrupted" {
+		runWord = "interrupted (pid dead)"
+	}
 	lines := []string{
 		fmt.Sprintf("[%s] events.jsonl: %d events, %d malformed, last %s (counts distinct where named)",
 			LabelOK, p.EventCount, p.Malformed, huntFlowTime(p.LastEventAt)),
-		fmt.Sprintf("[%s] recon (%s): %d distinct tools done, running %s, %d requests (step=discover, split by tool class)",
-			label(disc), disc.Status, p.ReconToolsDone,
+		fmt.Sprintf("[%s] recon (%s): %d distinct tools done, %s %s, %d requests (step=discover, split by tool class)",
+			label(disc), disc.Status, p.ReconToolsDone, runWord,
 			huntFlowList(p.ReconToolsRunning), disc.Requests),
-		fmt.Sprintf("[%s] crawl (%s): %d distinct tools done, running %s, %d other discover tools done",
-			label(disc), disc.Status, p.CrawlToolsDone,
+		fmt.Sprintf("[%s] crawl (%s): %d distinct tools done, %s %s, %d other discover tools done",
+			label(disc), disc.Status, p.CrawlToolsDone, runWord,
 			huntFlowList(p.CrawlToolsRunning), p.OtherDiscoverToolsDone),
-		fmt.Sprintf("[%s] hunt (%s): %d distinct hunters done, %d skipped, running %s, %d payloads, %d requests",
-			label(hunt), hunt.Status, hunt.HuntersDone, hunt.HuntersSkipped,
+		fmt.Sprintf("[%s] hunt (%s): %d distinct hunters done, %d skipped, %s %s, %d payloads, %d requests",
+			label(hunt), hunt.Status, hunt.HuntersDone, hunt.HuntersSkipped, runWord,
 			huntFlowList(hunt.HuntersRunning), hunt.Payloads, hunt.Requests),
 		fmt.Sprintf("[%s] validate (%s): %d confirmed / %d rejected / %d other verdict events; distinct confirmed %d, rejected %d (findings/rejected files)",
 			label(val), val.Status, val.VerdictConfirmed, val.VerdictRejected,

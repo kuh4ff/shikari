@@ -300,7 +300,7 @@ func PipelineStatusNodes(phases, statuses []string, frame, width int, reduced bo
 	statusOf := func(i int) string {
 		if i < len(statuses) {
 			switch statuses[i] {
-			case "done", "running", "skipped", "failed":
+			case "done", "running", "skipped", "failed", "interrupted":
 				return statuses[i]
 			}
 		}

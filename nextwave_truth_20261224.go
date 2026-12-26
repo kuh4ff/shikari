@@ -34,6 +34,7 @@ import (
 	"sort"
 	"strings"
 
+	"shikari/core/keys"
 	"shikari/tools"
 )
 
@@ -232,12 +233,18 @@ func (ks keysSummary) sectionMD() string {
 	var b strings.Builder
 	b.WriteString("## API keys\n\n")
 	if !ks.Recorded {
-		b.WriteString("- API keys: not-recorded -- no preflight-credentials record with rows in the run dir; key-blocked/degraded tools cannot be accounted from this bundle (named gap, not assumed keyed). Re-run so preflight records keys ok/total per phase.\n\n")
+		fmt.Fprintf(&b, "- API keys: not-recorded -- no preflight-credentials record with rows in the run dir; key-blocked/degraded tools cannot be accounted from this bundle (named gap, not assumed keyed). Registry total: %d identities (doctor/setup stored-count denominator; `shikari keys list` shows every identity). Re-run so preflight records keys ok/total per phase.\n\n", len(keys.Registry))
 		return b.String()
 	}
 	for _, l := range ks.Lines {
 		b.WriteString("- " + l + ".\n")
 	}
+	// NEXT24: preflight rows are the subset this phase needed
+	// (e.g. hunt 0/2), while doctor/setup count stored keys
+	// against the full registry (0 of 14). Name both
+	// denominators so the two true numbers do not read as a
+	// contradiction.
+	fmt.Fprintf(&b, "- Registry total: %d identities -- doctor/setup report the stored count against this total; the preflight rows above are only the credentials this phase needed (a subset). `shikari keys list` shows every identity and its status.\n", len(keys.Registry))
 	if len(ks.Affected) > 0 {
 		fmt.Fprintf(&b, "- cannot-run:api-key / key-degraded rows (%d distinct tool+credential): %s. Add keys with `shikari keys add <id>` (live-tested) and re-run; until then those tools ran degraded/keyless or not at all, named per registry row.\n",
 			len(ks.Affected), strings.Join(ks.Affected, "; "))

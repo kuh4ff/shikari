@@ -190,6 +190,10 @@ func (m *LiveModel) hunterRows() []hunterRow {
 			if m.evHunterStart[b.ID] || m.evHunterStart[b.Slug] || (b.Module != "" && m.evHunterStart[b.Module]) {
 				row.status = "running"
 				row.detail = "running"
+				if m.sum.RunDead {
+					row.status = "interrupted"
+					row.detail = "interrupted - hunt process died mid-run"
+				}
 			}
 		}
 		rows = append(rows, row)
@@ -224,7 +228,7 @@ func (m *LiveModel) hunterRows() []hunterRow {
 func (m LiveModel) hunterRowLine(r hunterRow) string {
 	mark := "\u2713"
 	switch r.status {
-	case "failed":
+	case "failed", "interrupted":
 		mark = "\u2717"
 	case "skipped":
 		mark = "\u2014"

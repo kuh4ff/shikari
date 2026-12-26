@@ -52,6 +52,9 @@ var flowWhat = [7]string{
 // FLOW view showed no YOU ARE HERE at all. -1 when nothing
 // is running.
 func (m LiveModel) currentPhaseIdx() int {
+	if m.sum.RunDead {
+		return -1 // nothing is running: the process died
+	}
 	for i := range phaseNames {
 		if m.phaseStatus(i) == "running" {
 			return i

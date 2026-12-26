@@ -37,7 +37,8 @@ type SessionEntry struct {
 	Dir        string // absolute-ish path of the session dir
 	Target     string
 	Started    string // "2026-11-23 21:30" or ""
-	Status     string // new | running | done | failed | skipped
+	Status     string // new | running | interrupted | done | failed | skipped
+	DeadPID    int    // interrupted only: the dead owner pid named in .running
 	Endpoints  int
 	Candidates int
 	Confirmed  int
@@ -121,11 +122,14 @@ func ListSessions(base string) []SessionEntry {
 		// for a hunt that ended hours ago. Live hunts are
 		// never touched (pid-alive proof inside).
 		_, _ = runlock.CleanupStale(dir)
-		// Status: a .running marker means a scan is live in
-		// this dir right now; else the latest store run row
-		// (done/failed/skipped); else file inference.
-		if _, err := os.Stat(filepath.Join(dir, ".running")); err == nil {
-			e.Status = "running"
+		// Status: liveness is a pid check, not marker
+		// existence (NEXT24): a killed hunt's leftover
+		// .running reads "interrupted" with the dead pid
+		// named, never "running" forever. Else the latest
+		// store run row (done/failed/skipped); else files.
+		if live, pid := runlock.Liveness(dir); live != "" {
+			e.Status = live
+			e.DeadPID = pid
 		} else if st, err := latestRun(dir); err == nil && st != nil {
 			e.Status = st.Status
 			e.Started = shortTime(st.Started)
@@ -259,6 +263,9 @@ func SessionSummaryText(base string, aiLine string) string {
 	for i, e := range entries {
 		fmt.Fprintf(&b, "  [%d] %s  %s  %s  %d endpoints, %d candidates, %d confirmed, %d rejected  (%s)\n",
 			i+1, e.Target, e.Started, e.Status, e.Endpoints, e.Candidates, e.Confirmed, e.Rejected, e.ID)
+		if e.Status == "interrupted" {
+			fmt.Fprintf(&b, "      hunt process (pid %d) died mid-run - partial results only; open it for what landed, or re-run with `shikari resume --run %s --safe`\n", e.DeadPID, e.Dir)
+		}
 	}
 	return b.String()
 }

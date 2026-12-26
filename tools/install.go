@@ -22,9 +22,53 @@ import (
 	"shikari/core/procguard"
 )
 
-// MinFreeBytes is the free space Install requires in the bundled
-// dir's filesystem before any download.
+// MinFreeBytes is the free-space floor when the install size is
+// UNKNOWN (no estimate) and for go-source builds, whose build
+// cache is far larger than the tool estimate. NEXT24: it is no
+// longer the blanket floor for every install -- a ~45 MB subset
+// on a 171 MB-free filesystem was refused live (NEXT23) even
+// though it fit with headroom. Known-estimate installs use
+// RequiredFreeBytes (estimate + safety margin) instead.
 const MinFreeBytes = 500 * 1024 * 1024
+
+// InstallSafetyMarginBytes is the headroom that must REMAIN free
+// after a known-estimate install lands: extraction temp files,
+// the manifest, and the hunt bundle that follows. The margin is
+// what keeps a tight disk from grinding to zero tool by tool --
+// when free space drops below estimate+margin the next install
+// refuses by name and the disk-full abort fires (no grind).
+const InstallSafetyMarginBytes = 64 * 1024 * 1024
+
+// RequiredFreeBytes is the free space one install of estBytes
+// needs before it starts: the estimate plus a safety margin of
+// max(InstallSafetyMarginBytes, estBytes) -- extraction roughly
+// doubles a download, so big tools carry a proportional margin.
+// An unknown estimate (<=0) keeps the old MinFreeBytes floor:
+// no estimate, no relaxation.
+func RequiredFreeBytes(estBytes int64) uint64 {
+	if estBytes <= 0 {
+		return MinFreeBytes
+	}
+	margin := estBytes
+	if margin < InstallSafetyMarginBytes {
+		margin = InstallSafetyMarginBytes
+	}
+	return uint64(estBytes + margin)
+}
+
+// InstallFailNextStep is the exact next step printed/shown when
+// an install fails, so the wajah is never journal-only (NEXT23
+// human lane: subset Yes failed on the disk guard, live screen
+// showed nothing). Space failures name the space fix first;
+// every failure ends with the one retry command for exactly the
+// failed tool(s). Downloads resume from .part, so retry is cheap.
+func InstallFailNextStep(names []string, detail string) string {
+	retry := "shikari tools install " + strings.Join(names, ",") + " --yes"
+	if IsSpaceErr(fmt.Errorf("%s", detail)) {
+		return "next: free disk/quota space ya SHIKARI_TOOLS_BUNDLED_DIR roomier disk par rakho, phir `" + retry + "` (download .part se resume hoga); hunt degraded named-skip ke saath chal raha hai"
+	}
+	return "next: `" + retry + "` dobara chalao (download .part se resume hoga); hunt degraded named-skip ke saath chal raha hai"
+}
 
 // Per-method install caps. The old single 3-minute cap killed
 // legitimate cold-cache `go install` builds (proven 5 Dec 2026:
@@ -81,19 +125,49 @@ type InstallResult struct {
 	Debs []DebInfo
 }
 
-// checkFreeBytes refuses when free is below the minimum, naming
-// the free-space number.
+// checkFreeBytes refuses when free is below the unknown-size
+// floor, naming the free-space number. The refusal wording keeps
+// the "refusing install: only ... free in the bundled dir" shape
+// IsDiskFullError/classifySpaceErr match on -- that match is what
+// turns a space refusal into the named disk-full abort instead
+// of a tool-by-tool grind.
 func checkFreeBytes(free uint64) error {
-	if free < MinFreeBytes {
-		return fmt.Errorf("refusing install: only %d MB free in the bundled dir's filesystem (need >= %d MB)", free/(1024*1024), MinFreeBytes/(1024*1024))
+	return checkFreeBytesNeed(free, MinFreeBytes, 0)
+}
+
+// checkFreeBytesFor is checkFreeBytes for a known estimate.
+func checkFreeBytesFor(free uint64, estBytes int64) error {
+	return checkFreeBytesNeed(free, RequiredFreeBytes(estBytes), estBytes)
+}
+
+func checkFreeBytesNeed(free, need uint64, estBytes int64) error {
+	if free < need {
+		if estBytes > 0 {
+			return fmt.Errorf("refusing install: only %d MB free in the bundled dir's filesystem (need >= %d MB for ~%d MB estimate + safety margin; free space ya SHIKARI_TOOLS_BUNDLED_DIR roomier disk par rakho)", free/(1024*1024), need/(1024*1024), estBytes/(1024*1024))
+		}
+		return fmt.Errorf("refusing install: only %d MB free in the bundled dir's filesystem (need >= %d MB)", free/(1024*1024), need/(1024*1024))
 	}
 	return nil
 }
 
 // CheckDisk requires >= MinFreeBytes free in the bundled dir's
-// filesystem. The bundled dir is created first so the check runs
+// filesystem (unknown-size installs, go-source builds, WSL pack
+// fallback). The bundled dir is created first so the check runs
 // against the real target filesystem.
 func CheckDisk() (uint64, error) {
+	return checkDiskNeed(MinFreeBytes, 0)
+}
+
+// CheckDiskFor is CheckDisk for one tool with a known size
+// estimate: free must cover estimate + safety margin
+// (RequiredFreeBytes), not a blanket 500 MB. A small subset on a
+// small-but-sufficient disk installs; a plan that would grind
+// the disk to zero still refuses by name before downloading.
+func CheckDiskFor(estBytes int64) (uint64, error) {
+	return checkDiskNeed(RequiredFreeBytes(estBytes), estBytes)
+}
+
+func checkDiskNeed(need uint64, estBytes int64) (uint64, error) {
 	dir := BundledDir()
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return 0, fmt.Errorf("cannot create bundled dir %s: %w", dir, err)
@@ -102,7 +176,7 @@ func CheckDisk() (uint64, error) {
 	if err != nil {
 		return 0, fmt.Errorf("disk-space check failed for %s: %w", dir, err)
 	}
-	if err := checkFreeBytes(free); err != nil {
+	if err := checkFreeBytesNeed(free, need, estBytes); err != nil {
 		return free, err
 	}
 	return free, nil
@@ -475,7 +549,9 @@ func buildGoInstall(ctx context.Context, goBin, pkg, gobin, toolName string) *ex
 // Install installs one catalog tool by name (tool name or binary
 // name). It is idempotent: a tool that already resolves AND
 // verifies reports "already installed" and downloads nothing.
-// Before any download it requires >= 500 MB free. Apt installs
+// Before any download it requires free space >= estimate +
+// safety margin (RequiredFreeBytes; 500 MB floor only when the
+// size is unknown or a go-source build cache is in play). Apt installs
 // are persistent (plan/71: download + extract into the home
 // dir) — nothing is ever installed into the system. A
 // successful install is recorded in the manifest
@@ -590,6 +666,11 @@ func InstallContext(ctx context.Context, name string) (*InstallResult, error) {
 
 // installGo runs `go install <package>` with GOBIN=bundled dir.
 func installGo(ctx context.Context, entry *Tool) (*InstallResult, error) {
+	// Go-source builds keep the 500 MB floor on purpose: the
+	// build cache + GOTMPDIR dwarf the ~15 MB tool estimate, so
+	// estimate+margin would wave through builds that then die
+	// mid-compile on a tight disk. Prebuilt go tools (the
+	// majority) take the estimate-aware path in core_prebuilt.go.
 	if _, err := CheckDisk(); err != nil {
 		return nil, err
 	}
@@ -1136,7 +1217,7 @@ func extractTarGzAs(archivePath, binary, destBinary, destDir string) (string, er
 // release's checksums file when one is published, extracts the
 // binary into the bundled dir and chmods +x.
 func installGithubRelease(ctx context.Context, entry *Tool) (*InstallResult, error) {
-	if _, err := CheckDisk(); err != nil {
+	if _, err := CheckDiskFor(EstimateInstallBytes(entry.Name, entry.Method)); err != nil {
 		return nil, err
 	}
 	ctx, cancel := context.WithTimeout(ctx, githubReleaseTimeout)
@@ -1594,7 +1675,7 @@ func RefreshStalePipLaunchers() []string {
 // be on PATH) and the launcher is a .bat file (see
 // writePipLauncher).
 func installPip(ctx context.Context, entry *Tool) (*InstallResult, error) {
-	if _, err := CheckDisk(); err != nil {
+	if _, err := CheckDiskFor(EstimateInstallBytes(entry.Name, entry.Method)); err != nil {
 		return nil, err
 	}
 	module, err := pipModuleName(entry)

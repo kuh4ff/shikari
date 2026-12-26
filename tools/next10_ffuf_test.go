@@ -30,7 +30,7 @@ func TestNext10FfufParamFuzz(t *testing.T) {
 	ok, err := p.MatchesAnyInvocation("ffuf", []string{"-u",
 		"https://lab.example.test/api/export.csv?q=FUZZ", "-w", "words.txt",
 		"-mc", "200,301,302,403", "-s", "-json", "-rate", "5", "-t", "2",
-		"-timeout", "5"})
+		"-timeout", "5", "-noninteractive", "-maxtime", "300"})
 	if err != nil || !ok {
 		t.Fatalf("param-fuzz pipelines match ok=%v err=%v (DRIFT bacha)", ok, err)
 	}

@@ -184,16 +184,29 @@ func isUsageScreen(text string) bool {
 // tools (e.g. uncover) colourise --version output, which would
 // otherwise leak raw escapes into status tables.
 func firstLine(text string) string {
+	// NEXT23: PDCP tools (interactsh-client) open --version
+	// with an ASCII-art banner; recording its first line
+	// ("_ __ __") as the version poisoned installed.json in
+	// the fresh-HOME OAST Yes journey. Prefer the first line
+	// carrying a digit (a real version line); fall back to
+	// the first line with a letter or digit.
+	fallback := ""
 	for _, line := range strings.Split(text, "\n") {
 		line = strings.TrimSpace(ansiRe.ReplaceAllString(line, ""))
-		if line != "" {
-			if len(line) > 200 {
-				line = line[:200] + "…"
-			}
+		if line == "" {
+			continue
+		}
+		if len(line) > 200 {
+			line = line[:200] + "…"
+		}
+		if strings.ContainsAny(line, "0123456789") {
 			return line
 		}
+		if fallback == "" && strings.ContainsAny(line, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ") {
+			fallback = line
+		}
 	}
-	return ""
+	return fallback
 }
 
 // probeArgsFor returns per-tool version-probe argv. adb has no

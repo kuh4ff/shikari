@@ -7,6 +7,7 @@ package main
 // shell re-enters. Non-TTY keeps the plain summary contract.
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 
@@ -24,7 +25,9 @@ func cmdAppShell(base string) error {
 	// session inside the first. Every dispatch below (new /
 	// resume / keys / setup / book) inherits the pinned base.
 	base = tuiBaseDir(base)
-	maybeDashboardBeforeTUI(tuiBaseDir(base))
+	if maybeDashboardBeforeTUI(tuiBaseDir(base)) {
+		return nil // q at the first-launch dashboard = quit
+	}
 	keys.SetStoreBase(tuiBaseDir(base))
 	if !tui.IsTTY() {
 		_, err := tui.RunAppShell(tui.BuildLane2Data(base))
@@ -48,6 +51,9 @@ func cmdAppShell(base string) error {
 			return nil
 		case "new":
 			if err := cmdTUINewSession(base); err != nil {
+				if errors.Is(err, errLiveProcessExit) {
+					return nil
+				}
 				pending = "new session: " + err.Error()
 			}
 		case "resume":
@@ -67,6 +73,9 @@ func cmdAppShell(base string) error {
 		case "sessions.capture":
 			pending = "capture test-a/test-b after choosing a target: capture is offered in the target flow (never in setup)"
 			if err := cmdTUINewSession(base); err != nil {
+				if errors.Is(err, errLiveProcessExit) {
+					return nil
+				}
 				pending = "capture: " + err.Error()
 			}
 		case "book.open", "book.folder":

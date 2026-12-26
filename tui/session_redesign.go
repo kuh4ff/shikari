@@ -292,8 +292,12 @@ func (m SessionModel) sessionView() tea.View {
 	// Main list lines (windowed, cursor always visible).
 	listRows := []string{"New session — starts clean, no old data"}
 	for _, e := range vis {
+		status := e.Status
+		if e.Status == "interrupted" {
+			status = fmt.Sprintf("interrupted (pid %d dead)", e.DeadPID)
+		}
 		listRows = append(listRows, fmt.Sprintf("%s  %s · %d endpoints · %d cand · %d conf",
-			e.Target, e.Status, e.Endpoints, e.Candidates, e.Confirmed))
+			e.Target, status, e.Endpoints, e.Candidates, e.Confirmed))
 	}
 	if len(m.entries) == 0 {
 		listRows = append(listRows, "No previous sessions yet — a new session starts clean, with no old data.")
@@ -417,6 +421,9 @@ func (m SessionModel) sessionView() tea.View {
 				e := vis[m.cursor-1]
 				md := fmt.Sprintf("## %s\n\n| field | value |\n|---|---|\n| status | %s |\n| started | %s |\n| endpoints | %d |\n| candidates | %d |\n| confirmed | %d |\n| rejected | %d |\n\n`%s`",
 					e.Target, e.Status, e.Started, e.Endpoints, e.Candidates, e.Confirmed, e.Rejected, e.ID)
+				if e.Status == "interrupted" {
+					md += fmt.Sprintf("\n\nHunt process **pid %d died mid-run** - nothing is running. Enter opens the **partial results** that landed; to continue the hunt, run `shikari resume --run %s --safe` or start a new session. Delete (d) works - no live process to stop.", e.DeadPID, e.Dir)
+				}
 				insp = MarkdownComponentLines(md, inspectorW-2, 1)
 			}
 			parts = append(parts, panelBox("INSPECTOR", false, inspectorW, bodyH, insp))

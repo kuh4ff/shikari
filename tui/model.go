@@ -167,12 +167,23 @@ func (m DashboardModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, tea.Quit
 		case "tab":
 			m.focus = (m.focus + 1) % 2
+			m.note = "focus: " + []string{"[1] Stats panel", "[2] Findings panel"}[m.focus] + " (tab switches)"
 			return m, nil
 		case "1":
-			m.focus = 0
+			if m.focus == 0 {
+				m.note = "already on [1] Stats panel — 2/tab for Findings, q quit"
+			} else {
+				m.focus = 0
+				m.note = "focus: [1] Stats panel (2/tab for Findings)"
+			}
 			return m, nil
 		case "2":
-			m.focus = 1
+			if m.focus == 1 {
+				m.note = "already on [2] Findings panel — 1/tab for Stats, q quit"
+			} else {
+				m.focus = 1
+				m.note = "focus: [2] Findings panel (1/tab for Stats)"
+			}
 			return m, nil
 		case "s":
 			// Sidebar drawer toggle; in wide mode the sidebar
@@ -282,7 +293,7 @@ func (m DashboardModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 func (m DashboardModel) dashboardRailLines() []string {
 	lines := phaseLinesFor(m.sum, m.dir)
 	lines = append(lines, "tools that ran:")
-	for _, it := range checkpointToolItems(m.sum.Checkpoints) {
+	for _, it := range checkpointToolItems(m.sum.Checkpoints, m.sum.RunDead) {
 		lines = append(lines, "  "+toolRowLine(it))
 	}
 	if len(m.sum.PerHunter) > 0 {
@@ -315,12 +326,21 @@ func (m DashboardModel) dashboardSessionLines() []string {
 	lines = append(lines, fmt.Sprintf("graph: %d nodes, %d edges", s.GraphNodes, s.GraphEdges))
 	lines = append(lines, fmt.Sprintf("tools run: %d, missing: %d", s.ToolsRun, s.ToolsMissing))
 	lines = append(lines, "payable: 0 claimed (confirmed != payable)")
+	if s.RunDead {
+		lines = append(lines, fmt.Sprintf("INTERRUPTED: hunt pid %d died mid-run", s.RunDeadPID))
+		lines = append(lines, "partial results only - nothing is running")
+		lines = append(lines, "resume: shikari resume --run <dir> --safe")
+	}
 	if s.AutoTargets >= 0 {
 		lines = append(lines, fmt.Sprintf("auto: %d target(s), %d done, %d failed", s.AutoTargets, s.AutoDone, s.AutoFailed))
 	}
 	if len(s.Checkpoints) > 0 {
 		last := s.Checkpoints[len(s.Checkpoints)-1]
-		lines = append(lines, fmt.Sprintf("last checkpoint: %s/%s %s", last.Step, last.Item, last.Status))
+		status := last.Status
+		if status == "running" && s.RunDead {
+			status = "interrupted (never closed)"
+		}
+		lines = append(lines, fmt.Sprintf("last checkpoint: %s/%s %s", last.Step, last.Item, status))
 	}
 	if s.CoverageNote != "" {
 		lines = append(lines, "coverage: "+s.CoverageNote)
@@ -624,7 +644,15 @@ func (m DashboardModel) View() tea.View {
 		if ix := strings.Index(header, chip.tok); ix >= 0 {
 			m.hits.Add(chip.id, chip.label, chip.action, HitRect{X: ix, Y: 0, W: len(chip.tok), H: 1}, true)
 		} else if ix := strings.Index(strip, chip.tok); ix >= 0 {
-			m.hits.Add(chip.id, chip.label, chip.action, HitRect{X: ix, Y: 2, W: len(chip.tok), H: 1}, true)
+			// Chips sit on the last strip row (row 2 wide,
+			// row 3 when the strip wraps narrow, NEXT23);
+			// x is measured within that row.
+			row := strings.Count(strip[:ix], "\n")
+			x := ix
+			if nl := strings.LastIndex(strip[:ix], "\n"); nl >= 0 {
+				x = ix - nl - 1
+			}
+			m.hits.Add(chip.id, chip.label, chip.action, HitRect{X: x, Y: 2 + row, W: len(chip.tok), H: 1}, true)
 		}
 	}
 	footer := RenderFooterActions(m.dashboardFooterActions(), g.width, g.height-1, m.hover, m.pressed, m.hits)

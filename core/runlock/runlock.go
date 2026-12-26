@@ -137,6 +137,55 @@ func PidAlive(pid int) bool { return pidAlive(pid) }
 // LockFilePID parses "pid N ..." from a lock/marker file.
 func LockFilePID(path string) (int, bool) { return lockFilePID(path) }
 
+// Liveness is the honest run state of a session dir (NEXT24
+// human lane): a hunt killed mid-flight (SIGKILL, crash, power
+// loss) leaves .running + a "running" checkpoint behind, and
+// every surface kept saying "running" forever -- the picker
+// even blocked delete with "stop it (Ctrl+C in its live
+// screen)" for a process that no longer exists. The marker
+// and lock both name their owner pid, so liveness is a pid
+// check, never file existence alone:
+//
+//   - "running":     marker/lock pid is alive (or unparseable:
+//     unknown stays conservative, never declared dead).
+//   - "interrupted": marker/lock pid is provably dead and the
+//     run never recorded finished -- partial results only.
+//   - "":            no marker and no lock: nothing claims a
+//     live run (finished/stopped/new all land here).
+//
+// The returned pid is the owner named in the file (0 when the
+// marker is a legacy pid-less one).
+func Liveness(dir string) (string, int) {
+	marker := filepath.Join(dir, RunningMarker)
+	if _, err := os.Stat(marker); err == nil {
+		if pid, ok := lockFilePID(marker); ok {
+			if pidAlive(pid) {
+				return "running", pid
+			}
+			return "interrupted", pid
+		}
+		// Legacy pid-less marker: fall through to the lock's
+		// pid before declaring anything.
+		if pid, ok := lockFilePID(filepath.Join(dir, FileName)); ok {
+			if pidAlive(pid) {
+				return "running", pid
+			}
+			return "interrupted", pid
+		}
+		return "running", 0
+	}
+	if pid, ok := lockFilePID(filepath.Join(dir, FileName)); ok {
+		if finished, _ := runFinished(dir); finished {
+			return "", pid
+		}
+		if pidAlive(pid) {
+			return "running", pid
+		}
+		return "interrupted", pid
+	}
+	return "", 0
+}
+
 // lockFilePID parses "pid N ..." from a lock file.
 func lockFilePID(path string) (int, bool) {
 	data, err := os.ReadFile(path)

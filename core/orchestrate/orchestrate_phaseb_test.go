@@ -38,7 +38,7 @@ func TestFFUFStrategyArgsNoEngine(t *testing.T) {
 	if sel != nil {
 		t.Error("nil engine returned a selection")
 	}
-	want := []string{"-u", "https://example.test/FUZZ", "-w", "-", "-mc", "200,301,302,403", "-s", "-rate", "5", "-t", "2", "-ac", "-timeout", "5"} // batch09 pins
+	want := []string{"-u", "https://example.test/FUZZ", "-w", "-", "-mc", "200,301,302,403", "-s", "-rate", "5", "-t", "2", "-ac", "-timeout", "5", "-noninteractive", "-maxtime", "300"} // batch09 pins + NEXT23 bound
 	if strings.Join(args, " ") != strings.Join(want, " ") {
 		t.Errorf("nil-engine argv %q, want %q", args, want)
 	}

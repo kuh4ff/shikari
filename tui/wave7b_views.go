@@ -265,8 +265,14 @@ func RenderSetupFrame(st SetupFrameState, w, h int) string {
 		d.paraMD("next: press Enter for the main menu, then 'new hunt' | or `shikari doctor --probe`")
 		detail = append(detail, MarkdownComponentLines(d.String(), detailW, 1)...)
 	}
-	// Log tail.
-	logLines := st.Log
+	// Log tail. NEXT24: log entries can embed newlines
+	// (renderSetupSignal is multi-line); counting such an
+	// entry as one row overflowed 80x24 and shed the
+	// prompt/input/footer. Expand to real rows first.
+	var logLines []string
+	for _, l := range st.Log {
+		logLines = append(logLines, strings.Split(l, "\n")...)
+	}
 	maxLog := 6
 	if h >= 40 {
 		maxLog = 14
@@ -349,9 +355,10 @@ func RenderSetupFrame(st SetupFrameState, w, h int) string {
 		lines = append(lines, show...)
 		lines = append(lines, detail...)
 	}
+	var tail []string
 	if st.Overlay != "" && st.OverlayBody != "" {
-		lines = append(lines, p.style(p.Focus, true).Render("— "+st.Overlay+" (esc closes) —"))
-		lines = append(lines, strings.Split(st.OverlayBody, "\n")...)
+		tail = append(tail, p.style(p.Focus, true).Render("— "+st.Overlay+" (esc closes) —"))
+		tail = append(tail, strings.Split(st.OverlayBody, "\n")...)
 	}
 	if st.Prompt != "" {
 		shown := st.Input
@@ -360,20 +367,38 @@ func RenderSetupFrame(st SetupFrameState, w, h int) string {
 		}
 		for i, pl := range wrapLine(st.Prompt, w-4) {
 			if i == 0 {
-				lines = append(lines, p.style(p.Focus, true).Render("? ")+pl)
+				tail = append(tail, p.style(p.Focus, true).Render("? ")+pl)
 			} else {
-				lines = append(lines, "  "+pl)
+				tail = append(tail, "  "+pl)
 			}
 		}
-		lines = append(lines, "  > "+shown+"▌")
+		tail = append(tail, "  > "+shown+"▌")
 	} else if st.Running {
-		lines = append(lines, SpinnerFrame(st.Tick)+" live check running — result lands on the card, nothing is faked")
+		tail = append(tail, SpinnerFrame(st.Tick)+" live check running — result lands on the card, nothing is faked")
 	}
 	if st.Note != "" {
-		lines = append(lines, p.style(p.Info, false).Render(st.Note))
+		tail = append(tail, p.style(p.Info, false).Render(st.Note))
 	}
-	lines = append(lines, p.style(p.Muted, false).Render(
+	tail = append(tail, p.style(p.Muted, false).Render(
 		"enter do/confirm  s skip  q save+quit  ↑↓ scroll  ctrl+k palette  ? help  t theme  ctrl+y copy fix/cmd  mouse: click card, wheel scroll"))
+	// NEXT24 live 80x24: the frame overflowed and clampFrame
+	// shed the tail whole - prompt at the last row, typed
+	// input + note + footer off-screen (typing invisible).
+	// The tail is the interactive contract: shed body/log
+	// lines just above it, keep header + tail always.
+	if over := len(lines) + len(tail) - h; over > 0 {
+		header := 4
+		if header > len(lines) {
+			header = len(lines)
+		}
+		shed := over
+		if shed > len(lines)-header {
+			shed = len(lines) - header
+		}
+		lines = append(lines[:len(lines)-shed], tail...)
+	} else {
+		lines = append(lines, tail...)
+	}
 	return clampFrame(lines, w, h)
 }
 

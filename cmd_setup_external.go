@@ -245,7 +245,10 @@ func setupStepCA(home string, opts setupOpts, sio *setupIO) setupSignal {
 	// silently did nothing. Offer whenever not proven trusted;
 	// a failed install returns the exact manual step.
 	if !(known && trusted) && sio.interactive && !wantInstall {
-		sio.printf("  Installing adds this CA to YOUR user trust store only (Windows CurrentUser Root / Linux Chrome NSS DB). %s. Undo any time: `shikari ca remove`.\n", caConsequence)
+		// NEXT23: the consequence belongs to SKIPPING. The old
+		// wording read as if installing makes the browser reject
+		// MITM leafs -- inverted at the exact consent moment.
+		sio.printf("  Installing adds this CA to YOUR user trust store only (Windows CurrentUser Root / Linux Chrome NSS DB), so your browser accepts in-scope HTTPS MITM leafs. If you skip: %s. Undo any time: `shikari ca remove`.\n", caConsequence)
 		wantInstall = sio.askYesNo("  install CA trust now? [y/N]: ", false)
 	}
 	if wantInstall && !(known && trusted) {
@@ -256,7 +259,11 @@ func setupStepCA(home string, opts setupOpts, sio *setupIO) setupSignal {
 				return setupSignal{"ca", "FAIL", core.Redact(err.Error()),
 					"run `shikari ca install` in your own interactive terminal and accept the consent prompt"}
 			}
-		} else if err := caInstall(home, opts.caInstall, os.Stdin, os.Stdout); err != nil {
+		} else if err := caInstall(home, wantInstall, os.Stdin, os.Stdout); err != nil {
+			// NEXT23: wantInstall is already explicit consent
+			// (--ca-install flag or the Yes just answered above);
+			// passing opts.caInstall re-asked typed INSTALL after
+			// a Yes -- double consent in the plain wizard.
 			return setupSignal{"ca", "FAIL", core.Redact(err.Error()),
 				"run `shikari ca install` in your own interactive terminal and accept the consent prompt"}
 		}
