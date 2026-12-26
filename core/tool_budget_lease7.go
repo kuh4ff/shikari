@@ -93,25 +93,91 @@ func lease7StdinHosts(stdin string) ([]string, bool) {
 	return lines, true
 }
 
+// ShufflednsBoundedWordlist is the curated stdin wordlist
+// the bridge supplies to shuffledns brute flows (next9):
+// 10 sabse aam subdomain labels, hard bound derivation me
+// hai (<=10 shabd, nominal 2/shabd <=20). Bridge aur census
+// dono yahi supply mirror karte hain -- supply bina cover
+// census-gaming hota, isliye list ek hi jagah hai.
+const ShufflednsBoundedWordlist = "www\napi\napp\ndev\nstaging\nadmin\nmail\nvpn\nportal\ntest\n"
+
+// DnsreconBoundedWordlist is the curated stdin wordlist the
+// bridge supplies to dnsrecon brt (next10): 9 label, nominal
+// 1 wildcard A + 2/shabd (A+AAAA, installed dnsrecon source
+// cli.py brute_domain + dnshelper get_ip) = 19 <= 20.
+const DnsreconBoundedWordlist = "www\napi\napp\ndev\nstaging\nadmin\nmail\nvpn\nportal\n"
+
+// lease7StdinWords returns validated single-label stdin
+// words (brute wordlist lines: label hi hai, host nahi --
+// dot/slash/space wala shabd domain ke bahar ja sakta hai,
+// refuse).
+func lease7StdinWords(stdin string) ([]string, bool) {
+	lines := lease4StdinLines(stdin)
+	if len(lines) == 0 || len(lines) > 10 {
+		return nil, false
+	}
+	for _, w := range lines {
+		w = strings.ToLower(strings.TrimSpace(w))
+		if w == "" || len(w) > 63 ||
+			strings.HasPrefix(w, "-") || strings.HasSuffix(w, "-") {
+			return nil, false
+		}
+		for _, r := range w {
+			if !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '-') {
+				return nil, false
+			}
+		}
+	}
+	return lines, true
+}
+
 // leaseNext7Rate reports rate=1 for the proven shapes below.
 func leaseNext7Rate(tool string, argv []string, stdin string) bool {
 	switch tool {
 	case "shuffledns":
-		// Stdin resolve-mode, massdns concurrency 1,
-		// wildcard threads 1, retries 1. File/wordlist/
-		// bruteforce/raw-input/trusted-resolver/massdns-cmd
-		// shapes refuse (f2 brute + f3 wildcard named
-		// rehte hain).
+		// Do shape: stdin resolve-mode (next7) aur bounded
+		// stdin-wordlist bruteforce (next9). Dono me massdns
+		// concurrency 1, wildcard threads 1, retries 1.
+		// File wordlist / list file / raw-input /
+		// trusted-resolver / massdns-cmd shapes refuse --
+		// operator badi wordlist legacy discover runner me
+		// hai, bridge brute bounded hi hai.
 		if argvHasFlag(argv, "-l", "-list", "--list",
-			"-w", "-wordlist", "--wordlist",
+			"-wordlist", "--wordlist",
 			"-ri", "-raw-input", "--raw-input",
 			"-tr", "-trusted-resolver", "--trusted-resolver",
 			"-mcmd", "-massdns-cmd", "--massdns-cmd",
 			"-ad", "-auto-domain", "--auto-domain") {
 			return false
 		}
-		mode, ok := argvFlagValue(argv, "-mode")
-		if !ok || mode != "resolve" {
+		// NEXT16B: ek hi -mode (duplicate resolve phir
+		// bruteforce shape badal deta tha).
+		modes := argvFlagValues(argv, "-mode")
+		if len(modes) != 1 || (modes[0] != "resolve" && modes[0] != "bruteforce") {
+			return false
+		}
+		mode := modes[0]
+		if mode == "bruteforce" {
+			// -w exact /dev/stdin token hi: executor usi
+			// token ko stdin payload wali temp file se
+			// badalta hai (SubOver precedent), isliye
+			// derivation wahi shabd gin-ti hai jo asal
+			// me file me jaate hain. Dusri -w file ka
+			// size derivation dekh hi nahi sakti: refuse.
+			w, wok := argvFlagValue(argv, "-w")
+			if !wok || w != "/dev/stdin" {
+				return false
+			}
+			n := 0
+			for _, a := range argv {
+				if a == "-w" || strings.HasPrefix(a, "-w=") {
+					n++
+				}
+			}
+			if n != 1 {
+				return false
+			}
+		} else if argvHasFlag(argv, "-w") {
 			return false
 		}
 		domain, ok := argvFlagValue(argv, "-d")
@@ -126,6 +192,14 @@ func leaseNext7Rate(tool string, argv []string, stdin string) bool {
 			!lease4ExplicitOne(argv, "-wt") ||
 			!lease4ExplicitOne(argv, "-retries") {
 			return false
+		}
+		if mode == "bruteforce" {
+			words, wok := lease7StdinWords(stdin)
+			// Nominal: har shabd 1 massdns A query
+			// (word.domain) + strict-wildcard
+			// permutation 1 level. <=10 shabd =>
+			// <=20 nominal, bound derivation me hai.
+			return wok && len(words)*2 <= lease7MaxNominal
 		}
 		hosts, ok := lease7StdinHosts(stdin)
 		if !ok {
@@ -151,6 +225,65 @@ func leaseNext7Rate(tool string, argv []string, stdin string) bool {
 			}
 		}
 		return true
+	case "dnsrecon":
+		// Next10 bounded-stdin brute: -t brt hi, -D exact
+		// /dev/stdin hi (file dictionary size derivation
+		// dekh nahi sakti, refuse), --threads explicit 1
+		// (ThreadPoolExecutor max_workers=thread_num),
+		// --iw zaroori (warna wildcard par interactive
+		// input() prompt). Source count (installed
+		// dnsrecon cli.py/dnshelper.py): check_wildcard
+		// 1 A query + har shabd get_ip = A + AAAA.
+		// <=9 shabd => nominal <=19. Extra enum modes
+		// (-a/-s/-b/-y/-k/-w/-z std/axfr/srv/zonewalk
+		// widening, -n custom NS, -r range, --tcp)
+		// refuse -- woh count is bound me nahi hai.
+		typ, ok := argvFlagValue(argv, "-t")
+		if !ok || typ != "brt" {
+			return false
+		}
+		n := 0
+		for _, a := range argv {
+			if a == "-t" || strings.HasPrefix(a, "-t=") || a == "-D" || strings.HasPrefix(a, "-D=") {
+				n++
+			}
+		}
+		if n != 2 {
+			return false
+		}
+		dict, dok := argvFlagValue(argv, "-D")
+		if !dok || dict != "/dev/stdin" {
+			return false
+		}
+		domain, ok := argvFlagValue(argv, "-d")
+		if !ok || strings.Contains(domain, ",") ||
+			!hostnameRe.MatchString(strings.ToLower(domain)) {
+			return false
+		}
+		if !lease4ExplicitOne(argv, "--threads") {
+			return false
+		}
+		if !argvHasFlagBeforeTerminator(argv, "--iw") { // NEXT16B
+			return false
+		}
+		if argvHasFlag(argv, "-n", "--name_server", "-r", "--range",
+			"-a", "-s", "-b", "-y", "-k", "-w", "-z", "--tcp",
+			"--db", "-x", "--xml", "-c", "--csv") {
+			return false
+		}
+		if argvBundledShortHas(argv, "asbykwz") { // NEXT16B: bundled -as widening
+			return false
+		}
+		// NEXT17: dnsrecon argparse hai, --ran =
+		// --range / --threa 50 pin-duplicate /
+		// --tc / --name abbreviation refusal se
+		// bachte the. Long allowlist: --threads
+		// pin + --iw exact, baaki refuse.
+		if argvLongNotAllowed(argv, "--threads", "--iw") {
+			return false
+		}
+		words, wok := lease7StdinWords(stdin)
+		return wok && len(words) <= 9 && 1+2*len(words) <= lease7MaxNominal
 	case "subjack":
 		// Native-stdin dangling-CNAME check, threads 1.
 		// -w/-d file/single shapes aur extra-check flags

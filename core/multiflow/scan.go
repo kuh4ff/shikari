@@ -99,7 +99,7 @@ func ScanVariants() []Variant {
 			TriggerKinds: []string{"endpoint.param:any"},
 			Produces:     []string{"candidate:param-behaviour"},
 			MaxJobs:      20, Cost: 3, Priority: 35,
-			ArgvShape:   "ffuf -u <url?param=FUZZ> -w <value-wordlist> -ac -rate <r>",
+			ArgvShape:   "ffuf -u <url?param=FUZZ> -w <value-wordlist> -s -json -rate <r> (no -ac: echo calibration filters all, next10)",
 			TriggerNote: "endpoint with a real parameter; value fuzzing sends payloads, so approve:payloads",
 		},
 

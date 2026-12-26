@@ -33,8 +33,8 @@ func TestSeededCensusDistinctCounts(t *testing.T) {
 			t.Fatalf("approve %s = %d, want %d", class, c.ApproveClasses[class], n)
 		}
 	}
-	if c.ClassFlows["web-pipeline"] != 338 || c.ClassFlows["catalog-only"] != 36 ||
-		c.ClassFlows["network"] != 29 || c.ClassFlows["offline-analysis"] != 40 ||
+	if c.ClassFlows["web-pipeline"] != 341 || c.ClassFlows["catalog-only"] != 36 ||
+		c.ClassFlows["network"] != 29 || c.ClassFlows["offline-analysis"] != 37 ||
 		c.ClassFlows["wireless"] != 0 {
 		t.Fatalf("class flows = %v", c.ClassFlows)
 	}
@@ -44,7 +44,10 @@ func TestSeededCensusDistinctCounts(t *testing.T) {
 	if c.Auth["own-session"] != 20 || c.Auth["own-account"] != 1 {
 		t.Fatalf("auth = %v", c.Auth)
 	}
-	if c.KeyFlows != 17 || len(c.Keys) != 10 || c.SupersededBy != 4 || c.OfflineBudget != 78 {
+	// ALLRUN successor Lane2 (25 Dec): gotator 2 + mapcidr 3
+	// seeded offline=true (local file math, no network), so
+	// OfflineBudget 78 -> 83. Measured truth, gate unchanged.
+	if c.KeyFlows != 17 || len(c.Keys) != 10 || c.SupersededBy != 4 || c.OfflineBudget != 83 {
 		t.Fatalf("keyFlows=%d keys=%d superseded=%d offline=%d",
 			c.KeyFlows, len(c.Keys), c.SupersededBy, c.OfflineBudget)
 	}

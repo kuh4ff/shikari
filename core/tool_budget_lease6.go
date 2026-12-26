@@ -98,6 +98,9 @@ func leaseNext6Rate(tool string, argv []string) bool {
 			"-g", "--greedy", "-s", "--secrets") {
 			return false
 		}
+		if argvBundledShortHas(argv, "cgs") { // NEXT16B: bundled -cg
+			return false
+		}
 		urls := 0
 		for i := 0; i < len(argv); i++ {
 			a := argv[i]

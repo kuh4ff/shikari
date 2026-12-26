@@ -151,22 +151,56 @@ func BudgetFromArgv(argv []string, stdin string) (hosts []string, rate int, ok b
 			addHost(u.Hostname())
 		}
 	}
+	tool := ""
+	if len(argv) > 0 {
+		tool = ToolNameFromArgv0(argv[0])
+	}
+	if ratePacingAbbrevTrap(argv) {
+		// NEXT17: --threa/--thr/--del/--rate-lim jaisa
+		// abbreviation argparse/OptionParser asal flag
+		// padhta hai, derivation exact naam hi dekhti
+		// hai -- reservation under-count jhoothi hogi,
+		// poora derivation refuse (named uncovered).
+		return nil, 0, false
+	}
+	terminated := false
 	for i, a := range argv {
+		if a == "--" {
+			// NEXT16B: terminator ke baad rate flag
+			// positional hai (nuclei -- -rl 1 lease
+			// nahi); URL token host ke liye phir bhi
+			// gin-ta hai (over-reserve safe hai).
+			terminated = true
+			continue
+		}
 		name, val, hasVal := a, "", false
 		if eq := strings.Index(a, "="); eq > 0 && strings.HasPrefix(a, "-") {
 			name, val, hasVal = a[:eq], a[eq+1:], true
 		}
-		if rateFlagNames[name] {
+		if rateFlagNames[name] && !terminated {
+			// NEXT14: in tools ke paas asal rate flag hai
+			// hi nahi (tool_budget_next14.go evidence) --
+			// invented --rate-limit/-rl naam lease nahi
+			// bana sakta, value bhi host nahi banti.
+			if argvHasNoRateOrPacingTool(argv) {
+				// NEXT15: wrapper prefix (python3
+				// jwt_tool.py, wsl cewl) ke peeche
+				// chhupa tool bhi wahi hai.
+				continue
+			}
 			v := val
 			if !hasVal && i+1 < len(argv) {
 				v = argv[i+1]
 			}
-			if n, ok := parseRateFlagValue(v); ok {
+			if n, ok := parseRateFlagValue(v); ok && n > rate {
+				// NEXT16B: duplicate rate flag ka max --
+				// kaunsi occurrence tool lega per-tool
+				// hai, under-reserve jhootha lease hai.
 				rate = n
 			}
 			continue
 		}
-		if hostFlagNames[name] {
+		if hostFlagNames[name] && !terminated {
 			v := val
 			if !hasVal && i+1 < len(argv) {
 				v = argv[i+1]
@@ -189,10 +223,6 @@ func BudgetFromArgv(argv []string, stdin string) (hosts []string, rate int, ok b
 	}
 	// nmap's target is a bare final argument with --max-rate; no URL
 	// or host flag carries it.
-	tool := ""
-	if len(argv) > 0 {
-		tool = ToolNameFromArgv0(argv[0])
-	}
 	if tool == "nmap" && len(argv) > 1 {
 		addHost(strings.Split(argv[len(argv)-1], ":")[0])
 	}
@@ -280,13 +310,28 @@ func BudgetFromArgv(argv []string, stdin string) (hosts []string, rate int, ok b
 		}
 	}
 	if stdin != "" {
+		// Next9: shuffledns brute stdin shabd label hain,
+		// host nahi -- lease host -d domain hai
+		// (laneLHostScan). Label ko host gin-na galat
+		// reservation hota.
+		wordlistStdin := false
+		if tool == "shuffledns" {
+			if m, mok := argvFlagValue(argv, "-mode"); mok && m == "bruteforce" {
+				wordlistStdin = true
+			}
+		}
+		if tool == "dnsrecon" {
+			if m, mok := argvFlagValue(argv, "-t"); mok && m == "brt" {
+				wordlistStdin = true
+			}
+		}
 		lines := strings.Split(stdin, "\n")
 		if len(lines) > 1000 {
 			lines = lines[:1000]
 		}
 		for _, line := range lines {
 			line = strings.TrimSpace(line)
-			if line == "" {
+			if line == "" || wordlistStdin {
 				continue
 			}
 			if strings.Contains(line, "://") {
@@ -319,12 +364,27 @@ func RewriteArgvRate(argv []string, rate int) []string {
 	if rate < 1 {
 		rate = 1
 	}
+	if ratePacingAbbrevTrap(out) {
+		// NEXT17: abbreviated rate/pacing/threads flag
+		// rewrite nahi hota, partial grant use outrun
+		// karega -- argv jaisa hai waisa (derivation
+		// bhi refuse karti hai, ye dusri raksha hai).
+		return out
+	}
+	// NEXT14: invented rate flag (tool ke paas asal flag
+	// hai hi nahi) rewrite bhi nahi hota -- argv jaisa
+	// hai waisa rehta hai, lease few-shot shape se aaya
+	// hoga to wahi sach hai.
+	noRateFlag := argvHasNoRateOrPacingTool(out)
 	for i, a := range out {
+		if a == "--" {
+			break // NEXT16B: positional token rewrite nahi
+		}
 		name, val, hasVal := a, "", false
 		if eq := strings.Index(a, "="); eq > 0 && strings.HasPrefix(a, "-") {
 			name, val, hasVal = a[:eq], a[eq+1:], true
 		}
-		if !rateFlagNames[name] {
+		if !rateFlagNames[name] || noRateFlag {
 			continue
 		}
 		cur := val
@@ -605,7 +665,9 @@ func ClassifyToolSkip(reason string) string {
 		strings.Contains(low, "no in-scope"), strings.Contains(low, "loopback"),
 		strings.Contains(low, "no target host"), strings.Contains(low, "not an archive tool"),
 		strings.Contains(low, "tech-irrelevant"), strings.Contains(low, "not a wordpress"),
-		strings.Contains(low, "no wordpress"), strings.Contains(low, "no non-static"),
+		strings.Contains(low, "no wordpress"), strings.Contains(low, "not fingerprinted"),
+		strings.Contains(low, "no joomla"), strings.Contains(low, "no iis fingerprint"),
+		strings.Contains(low, "no non-static"),
 		strings.Contains(low, "no param-bearing"), strings.Contains(low, "no get endpoints"),
 		strings.Contains(low, "no nuclei templates"), strings.Contains(low, "no inventory"),
 		strings.Contains(low, "no endpoints"), strings.Contains(low, "no urls"):
@@ -713,7 +775,8 @@ func OutputDetail(stdoutBytes, stderrBytes, fileBytes, parsed int) string {
 // the Lane A reason taxonomy:
 //
 //	tool-missing-windows | tool-missing-wsl:<distro> |
-//	approve-gated | scope | covered-by:<tool> | blocked:<detail>
+//	approve-gated | scope | covered-by:<tool> |
+//	not-applicable:tech-irrelevant | blocked:<detail>
 //
 // It NEVER returns "skipped" or "": a skip without a classifiable
 // reason is blocked:unspecified-reason, which is itself a bug
@@ -737,6 +800,24 @@ func ClassifySkipReason(note string) string {
 	if strings.Contains(low, "out of scope") || strings.Contains(low, "outside scope") ||
 		strings.Contains(low, "scope-blocked") || strings.Contains(low, "no in-scope") {
 		return "scope"
+	}
+	// NEXT13 accounting audit: fingerprint-absent CMS/IIS
+	// gates (wpscan/wpprobe/joomscan/shortscan) are
+	// tech-irrelevant on this target, not blocked -- nothing
+	// the user installs or approves makes them run here.
+	// ClassifyToolSkip already journals them not-applicable
+	// (wp rows) while this taxonomy minted blocked:<slug>,
+	// so one row carried status=not-applicable under a
+	// blocked: reason prefix and joomscan (no "no wordpress"
+	// substring) journalled blocked outright. One sach:
+	// not-applicable:tech-irrelevant in both layers.
+	if strings.Contains(low, "not fingerprinted") ||
+		strings.Contains(low, "tech-irrelevant") ||
+		strings.Contains(low, "not a wordpress") ||
+		strings.Contains(low, "no wordpress") ||
+		strings.Contains(low, "no joomla") ||
+		strings.Contains(low, "no iis fingerprint") {
+		return "not-applicable:tech-irrelevant"
 	}
 	// Lane C (23 Dec 2026): an inconclusive WSL probe is NOT a
 	// missing tool. It must classify as blocked-probe, never

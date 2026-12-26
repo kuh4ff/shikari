@@ -20,14 +20,14 @@ func TestPipelinesCoverWebTools(t *testing.T) {
 		t.Fatalf("LoadFlow: %v", err)
 	}
 	web := flow.FlowByClass(FlowWebPipeline)
-	if len(web) != 110 {
-		t.Fatalf("flow.json web-pipeline count %d, want 110", len(web))
+	if len(web) != 111 {
+		t.Fatalf("flow.json web-pipeline count %d, want 111", len(web))
 	}
-	if len(p.Tools) != 110 {
-		t.Fatalf("pipelines tools %d, want 110", len(p.Tools))
+	if len(p.Tools) != 111 {
+		t.Fatalf("pipelines tools %d, want 111", len(p.Tools))
 	}
-	if p.TotalWebPipeline != 110 {
-		t.Errorf("total_web_pipeline %d, want 110", p.TotalWebPipeline)
+	if p.TotalWebPipeline != 111 {
+		t.Errorf("total_web_pipeline %d, want 111", p.TotalWebPipeline)
 	}
 	seen := map[string]bool{}
 	for _, pipe := range p.Tools {
@@ -137,11 +137,11 @@ func TestPipelinesNonWebExcluded(t *testing.T) {
 	if err != nil {
 		t.Fatalf("LoadFlow: %v", err)
 	}
-	if len(p.NonWebExcluded) != 42 {
-		t.Fatalf("non_web_excluded %d, want 42", len(p.NonWebExcluded))
+	if len(p.NonWebExcluded) != 41 {
+		t.Fatalf("non_web_excluded %d, want 41", len(p.NonWebExcluded))
 	}
-	if p.TotalNonWebExcluded != 42 {
-		t.Errorf("total_non_web_excluded %d, want 42", p.TotalNonWebExcluded)
+	if p.TotalNonWebExcluded != 41 {
+		t.Errorf("total_non_web_excluded %d, want 41", p.TotalNonWebExcluded)
 	}
 	webNames := map[string]bool{}
 	for _, e := range flow.FlowByClass(FlowWebPipeline) {

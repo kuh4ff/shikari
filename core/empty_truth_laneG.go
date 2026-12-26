@@ -167,6 +167,11 @@ func CannotRunState(reason string) (state, action string) {
 	// sirf asal wajah par chalega: class prefix hatao, signal /
 	// not-scheduled pehle pakdo, auto-approve note ho to
 	// approve-gated kabhi nahi.
+	// NEXT16B: ledger ka naam hi keyword trap hai --
+	// "multiflow-accounting.jsonl" me "account" hai, isliye
+	// recorded-verdict NA row (sslscan) cannot-run:session
+	// ban rahi thi. File naam wajah nahi hai; scan se hatao.
+	low = strings.ReplaceAll(low, "multiflow-accounting", "multiflow-ledger")
 	scan := low
 	if strings.HasPrefix(scan, "class=") {
 		// Prefix format: class=<class> (<matlab>) -- <wajah>.
@@ -181,12 +186,61 @@ func CannotRunState(reason string) (state, action string) {
 	autoApproved := strings.Contains(scan, "auto-approve was on") ||
 		strings.Contains(scan, "source=auto-approve")
 	switch {
+	case strings.Contains(scan, "signal-gated") && strings.Contains(scan, "recorded scheduling verdict"):
+		// NEXT16B: verdict multiflow-accounting.jsonl me
+		// recorded hai aur reason me per-flow named hai --
+		// action ab "recorded nahi hai" nahi bol sakta.
+		return "cannot-run:signal", "Approval blocker nahi hai. Recorded scheduling verdict reason me per-flow named hai (multiflow-accounting.jsonl): wahi signal/key/surface shart puri karo ya deeper discover ke baad dobara chalao; tab tak ye surface not covered hai."
 	case strings.Contains(scan, "signal-gated"):
-		return "cannot-run:signal", "Is row ka signal is run me fire nahi hua (surface/trigger absent ya phase schedule nahi hua) -- approval blocker nahi hai. Deeper discover ke baad ya signal wali surface milne par dobara chalao; tab tak ye surface not covered hai."
+		return "cannot-run:signal", "Approval blocker nahi hai. Reason me named contract deps/signal surface check karo (wahi asal shart hai); signal-vs-scheduling verdict journal me recorded nahi hai, isliye wajah guessed nahi hai. Deeper discover ke baad ya signal wali surface milne par dobara chalao; tab tak ye surface not covered hai."
 	case strings.Contains(scan, "not-scheduled-this-command"):
 		return "cannot-run:not-scheduled", "Ye row is command/phase me schedule hi nahi hui -- approval blocker nahi hai. Wo command/phase chalao jo ise schedule karta hai (ya deeper discover), phir hisaab dobara dekho; tab tak ye surface not covered hai."
 	}
 	low = scan
+	// NEXT14 explicit-marker cases: the classifier/runner already
+	// named the root cause in the reason prefix/marker; keyword
+	// guesses below must not overrule it. NEXT13 lab proof:
+	// "blocked: missing -- also approve-gated ..." (commix/john/
+	// zaproxy) and "... approval is not the blocker, the missing
+	// binary is" (lbd) all read cannot-run:approve-gated with a
+	// re-run-with---approve action although installing is the
+	// first blocker; starved BC03/BC39/PSW14 "(no-surface)"
+	// reasons read cannot-run:session (login keyword) with a
+	// capture-sessions action although no login surface exists;
+	// skipped H10/H11/H26/H33 "(no-surface)" and H20-group
+	// "no evidence in this inventory" read cannot-run:blocked
+	// because only "no surface" (space) was matched.
+	switch {
+	case strings.Contains(low, "blocked: missing"):
+		return "cannot-run:tool-missing", "Install the missing tool first (shikari tools install / setup install action), then re-run; if the reason also names an approve gate, that gate still applies after install -- exploitation stays approve-gated."
+	case strings.Contains(low, "blocked: approve-gated"):
+		return "cannot-run:approve-gated", "Re-run with the explicit --approve flag for this class if program scope allows; exploitation stays approve-gated."
+	case strings.Contains(low, "blocked: config-missing") || strings.Contains(low, "missing-input:"):
+		// NEXT16B: recorded verdict missing-input (cloud-enum
+		// {keyword}, gotator {input_file}, s3enum {wordlist})
+		// config/input hai, tool-missing nahi -- generic
+		// "missing" keyword use install action deta tha.
+		return "cannot-run:config-missing", "Tool missing nahi hai, input/config missing hai: reason me named placeholder/input (keyword/input_file/wordlist/resolvers jaisa likha hai) do, phir sirf ye row dobara chalao."
+	case strings.Contains(low, "lease-uncovered"):
+		// NEXT16B: cewl spider flow ka (hosts, rate) lease
+		// slice derive nahi hota; chalana per-host aggregate
+		// lease bypass hota. Budget/deep-discover action
+		// galat tha -- ye lease lane ka named gap hai.
+		return "cannot-run:lease-uncovered", "Budget badhane se nahi chalega: is flow ka per-host lease slice derive nahi hota aur bina lease chalana aggregate rate lease bypass karega. Lease lane me slice land hone tak ye surface not covered hai; manual lane me khud chalana hai to own/in-scope + rate khud sambhalo."
+	case strings.Contains(low, "other-command"):
+		return "cannot-run:other-command", "Ye row hunt ki hai hi nahi -- reason me named owning command chalao (shikari discover/truth/validate/report jaisa likha hai); hunt dobara chalane se ye row kabhi nahi chalegi, aur tab tak ye surface hunt se not covered hai."
+	case strings.Contains(low, "no-surface") || strings.Contains(low, "no evidence in this inventory"):
+		return "cannot-run:no-surface", "Nothing to do: the target exposes no surface for this check in this run; re-check after a deeper discover if the surface grows."
+	case strings.Contains(low, "no skills/ dir"):
+		return "cannot-run:config-missing", "Tool missing nahi hai, input missing hai: skills/ dir wale project root se chalao (ya wahan skills/ rakho), phir sirf ye row dobara chalao."
+	case strings.Contains(low, "percent-encoded [payload] placeholder"):
+		// NEXT15: placeholder hai, encoded hai; blocker config
+		// nahi, held exploit-class gate decision hai. User ko
+		// placeholder rakhne ko bolna galat action tha.
+		return "cannot-run:approve-gated", "Placeholder URL me hai (percent-encoded), config adhuri nahi hai: confirmer rebuild exploit-class gate decision par held hai -- woh faisla parent/user ka hai, tab tak ye row not covered hai; khud se placeholder badal kar exploit confirmer mat chalao."
+	case strings.Contains(low, "[payload] placeholder"):
+		return "cannot-run:config-missing", "Tool missing nahi hai, query config adhuri hai: query URL me [PAYLOAD] placeholder rakho jahan payload jayega, phir sirf ye row dobara chalao."
+	}
 	// Reason-true cases before keyword guesses (23 Dec bundle:
 	// getJS fallback-skip, smuggler twin-proof, secretz
 	// never-auto and H08 config-missing all got "install the
@@ -200,6 +254,10 @@ func CannotRunState(reason string) (state, action string) {
 		return "cannot-run:manual-only", "Ye row by design manual/never-auto hai: API key ya install se web hunt me auto nahi chalegi. Zarurat ho to reason wali manual lane me khud chalao (own/in-scope only); warna surface not covered hai."
 	case strings.Contains(low, ".json missing") || strings.Contains(low, "config/") && strings.Contains(low, "missing"):
 		return "cannot-run:config-missing", "Tool missing nahi hai, config file missing hai: reason me named config file banao (own/in-scope values ke saath), phir sirf ye row dobara chalao."
+	case strings.Contains(low, "needs --har"):
+		// NEXT13: H03 OTPwn input gate -- named state was
+		// generic cannot-run:blocked beside blocked:config.
+		return "cannot-run:config-missing", "Tool missing nahi hai, input missing hai: apni captured HAR trace do (--har <trace.har>, own test account ki), phir sirf ye row dobara chalao."
 	}
 	switch {
 	case strings.Contains(low, "luna"):
@@ -224,7 +282,7 @@ func CannotRunState(reason string) (state, action string) {
 		return "cannot-run:budget", "Re-run with --deep-discover (or the named cap flag) to give this row its budget."
 	case strings.Contains(low, "not installed") || strings.Contains(low, "not found") || strings.Contains(low, "not on path") || strings.Contains(low, "missing") || strings.Contains(low, "no such"):
 		return "cannot-run:tool-missing", "Install the missing tool (shikari tools install / setup install action) and re-run."
-	case strings.Contains(low, "no crawl") || strings.Contains(low, "no html") || strings.Contains(low, "no javascript") || strings.Contains(low, "no inventory") || strings.Contains(low, "no endpoints") || strings.Contains(low, "no urls") || strings.Contains(low, "no param") || strings.Contains(low, "no surface") || strings.Contains(low, "not a wordpress") || strings.Contains(low, "tech-irrelevant") || strings.Contains(low, "not-applicable"):
+	case strings.Contains(low, "no crawl") || strings.Contains(low, "no html") || strings.Contains(low, "no javascript") || strings.Contains(low, "no inventory") || strings.Contains(low, "no endpoints") || strings.Contains(low, "no urls") || strings.Contains(low, "no param") || strings.Contains(low, "no surface") || strings.Contains(low, "not a wordpress") || strings.Contains(low, "no wordpress") || strings.Contains(low, "no joomla") || strings.Contains(low, "not fingerprinted") || strings.Contains(low, "no iis fingerprint") || strings.Contains(low, "tech-irrelevant") || strings.Contains(low, "not-applicable"):
 		return "cannot-run:no-surface", "Nothing to do: the target exposes no surface for this check in this run; re-check after a deeper discover if the surface grows."
 	case strings.Contains(low, "timeout") || strings.Contains(low, "timed out") || strings.Contains(low, "stalled"):
 		return "cannot-run:timeout", "Re-run this row alone at a lower rate; check target responsiveness first."

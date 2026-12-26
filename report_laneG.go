@@ -55,7 +55,25 @@ func nextActionFor(status, reason string) (state, action string) {
 	case "ran", "done", "ok":
 		return "ran", "None owed. Ran-clean means nothing fired on the tested surface, not proof of absence everywhere."
 	case "degraded-empty", "degraded":
+		// NEXT14: degraded wajah named hai to action bhi wahi --
+		// BC02 login-not-completed par generic re-run action
+		// asal blocker (own test-account credentials) chhupata
+		// tha; BC41 vhost inconclusive par bhi.
+		low := strings.ToLower(reason)
+		switch {
+		case strings.Contains(low, "test-account credentials") || strings.Contains(low, "login not completed"):
+			return "degraded-empty", "Own test-account credentials do (auth capture / test-a session) aur sirf ye row dobara chalao: bina completed login ke fixation/logout verdict inconclusive hai, clean nahi."
+		case strings.Contains(low, "virtual-hosts") || strings.Contains(low, "host-driven"):
+			return "degraded-empty", "Kuch install/approve karne se ye verdict nahi badlega: probed endpoints par Host-driven diff nahi mila, identically-routed vhosts ke liye ye inconclusive hai clean nahi; nayi vhost surface mile to dobara chalao."
+		}
 		return "degraded-empty", "Re-run this row alone and read its raw output: empty output is not proof of a clean scan (missing input, WAF silence and channel bugs look identical)."
+	case "degraded:partial":
+		// NEXT17: alternate arm chala, primary flow tested
+		// nahi. Keyword-guess (session/approve/account) is
+		// detail ke andar ke shabdon se galat cannot-run state
+		// deta tha; state degraded:partial hi hai aur action
+		// reason ke aakhir me named ek unblocking action hai.
+		return "degraded:partial", "Alternate arm chala hai, primary flow tested nahi hai: reason ke aakhir me named ek action (next: ...) pura karke primary dobara chalao. Tab tak ye surface degraded:partial hai, ran-clean kabhi nahi."
 	case "failed", "timeout", "error":
 		return "cannot-run:" + status, fixForReason(reason)
 	default: // skipped, blocked, not-applicable, no-record, no-signal, ...

@@ -4,9 +4,9 @@
  "plan": "plan/64-INFO-FLOW.md",
  "total": 152,
  "by_class": {
-  "web-pipeline": 110,
+  "web-pipeline": 111,
   "catalog-only": 14,
-  "offline-analysis": 15,
+  "offline-analysis": 14,
   "network": 13,
   "wireless": 0
  },
@@ -1586,8 +1586,8 @@
    "name": "cewl",
    "category": "wordlists",
    "binary": "cewl",
-   "class": "offline-analysis",
-   "inputs": "live-hosts.txt (crawled words)",
+   "class": "web-pipeline",
+   "inputs": "in-scope crawl base URL (live spider depth 2)",
    "outputs": "wordlist.txt",
    "downstream": [
     "ffuf",

@@ -60,7 +60,7 @@ bundled dir works from a fresh directory with no PATH setup.
             explicit repair command. Linux-only catalog
             entries (platforms exclude this OS) are counted
             separately as linux-only, never as missing (plan/81):
-            catalog 152 = 110 web-pipeline + 42 non-web by
+            catalog 152 = 111 web-pipeline + 41 non-web by
             design; linux-only web gap is 17 (lane E4/F1).
   tools repair
             run the full auto-repair pass now: every manifest

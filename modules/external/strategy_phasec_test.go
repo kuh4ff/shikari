@@ -378,10 +378,23 @@ func TestWireAllRunnersUseStrategy(t *testing.T) {
 			}
 			variantSigs = append(variantSigs, phasecVariantSig(strat))
 			got := phasecCapture(t, capture)
-			if len(got) != 1 {
-				t.Fatalf("seed %s: %d argv lines, want 1: %v", seed, len(got), got)
+			// NEXT12: the capability probe (-Help) runs before the
+			// scan argv and is captured too; it is not a scan.
+			// Exactly one probe (cached across seeds after the
+			// first) + exactly one scan argv per seed.
+			var scans []string
+			probes := 0
+			for _, line := range got {
+				if line == "-Help" {
+					probes++
+				} else {
+					scans = append(scans, line)
+				}
 			}
-			argvSigs = append(argvSigs, got[0])
+			if probes > 1 || len(scans) != 1 {
+				t.Fatalf("seed %s: probes=%d scans=%d, want probes<=1 scans=1: %v", seed, probes, len(scans), got)
+			}
+			argvSigs = append(argvSigs, scans[0])
 		}
 		if distinctStrings(variantSigs) < 2 {
 			t.Errorf("nikto variants never differ across seeds: %v", variantSigs)

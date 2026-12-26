@@ -4853,10 +4853,13 @@ func cmdHunt(args []string) error {
 	// Lane H3: alternate flows for no-surface/blocked/starved
 	// hunters (43 distinct in the 0.143 real test). Runs after
 	// the primary modules, mints zero candidates, emits one
-	// hunter_done per hunter with degraded:partial
+	// altflow_done per hunter (never hunter_done: distinct
+	// counting must not inflate) with degraded:partial
 	// alternate-only detail + the one user action that
-	// unblocks the primary flow. Benign GET/HEAD shape checks
-	// only; exploitation stays gated.
+	// unblocks the primary flow. NEXT17: the journal loader
+	// folds altflow_done into the registry; before that the
+	// events were dropped and alternate work was invisible.
+	// Benign GET/HEAD shape checks only; exploitation gated.
 	{
 		modSet := map[string]bool{}
 		for _, m := range mods {

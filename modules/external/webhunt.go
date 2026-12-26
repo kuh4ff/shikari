@@ -876,6 +876,19 @@ func ConfirmSQLIWithGhauri(c *core.Client, scope *core.Scope, cands []core.Candi
 		}
 	}
 	stats.Checked = checked
+	// Next11: checked==0 (har candidate rebuild/scope/cap par
+	// skip) SkippedAll hai, "empty" nahi -- warna outcome
+	// funnel empty-unproven degraded mint karta tha jab tool
+	// chala hi nahi (nosqli lab proof, ghauri wahi shape).
+	if checked == 0 {
+		stats.SkippedAll = true
+		if len(stats.Details) > 0 {
+			stats.Reason = strings.Join(stats.Details, "; ")
+		} else {
+			stats.Reason = "ghauri: no inj_sqli candidates to confirm (confirm-only)"
+		}
+		_ = journalSkipNote("ghauri", stats.Reason)
+	}
 	summary := map[string]any{
 		"tool": "ghauri", "checked": stats.Checked, "confirmed": stats.Confirmed,
 		"skipped": stats.SkippedN, "details": stats.Details, "reason": stats.Reason,
@@ -1022,11 +1035,21 @@ func ConfirmNoSQLWithNosqli(c *core.Client, scope *core.Scope, cands []core.Cand
 	// Lane J2: no-candidate confirmer must journal its named
 	// gate (0.144 registry guessed signal-gated; nosqli.json
 	// alone never reached registry accounting).
-	if checked == 0 && len(stats.Details) == 0 {
+	// Next11: candidate tha par har ek rebuild/scope/cap par
+	// skip hua (checked==0, details non-empty) -- pehle
+	// SkippedAll false rehta tha, outcome "empty" banta tha
+	// aur registry degraded-empty empty-unproven dikhata tha
+	// jabki tool chala hi nahi (lab EV-NOSQL-001). Ab dono
+	// checked==0 shape skipped named hain.
+	if checked == 0 {
 		stats.SkippedAll = true
-		stats.Reason = "nosqli: no inj_nosql candidates to confirm (confirm-only; nosql-deep produced none this run)"
+		if len(stats.Details) > 0 {
+			stats.Reason = strings.Join(stats.Details, "; ")
+		} else {
+			stats.Reason = "nosqli: no inj_nosql candidates to confirm (confirm-only; nosql-deep produced none this run)"
+			stats.Details = append(stats.Details, stats.Reason)
+		}
 		_ = journalSkipNote("nosqli", stats.Reason)
-		stats.Details = append(stats.Details, stats.Reason)
 	}
 	summary := map[string]any{
 		"tool": "nosqli", "checked": stats.Checked, "confirmed": stats.Confirmed,
@@ -1360,7 +1383,7 @@ func RunWPProbe(c *core.Client, inv discovery.Inventory, scope *core.Scope, appr
 	_ = c
 	stats := WPProbeStats{}
 	_ = approved // wpprobe is a signature scanner, not a payload runner.
-	ok, reason := looksWordPress(inv, scope, outDir)
+	ok, reason := looksWordPressFor("wpprobe", inv, scope, outDir)
 	if !ok {
 		stats.Skipped = true
 		stats.Reason = "wpprobe: " + reason

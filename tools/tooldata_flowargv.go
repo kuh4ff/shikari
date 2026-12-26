@@ -27,6 +27,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"time"
 
 	"shikari/core/procguard"
@@ -97,8 +98,27 @@ func runProbeText(path string, args ...string) string {
 // CapabilityError is the exported form of capabilityError for
 // runners/tests outside package tools: a resolved binary that
 // cannot run its seeded argv must be named, never run blind.
+// NEXT12: capability probes exec the binary (-Help/--help);
+// cache per binary identity (path+size+mtime) so a hunt does
+// not re-probe before every run. webanalyze is excluded: its
+// verdict is a data file that can appear beside an unchanged
+// binary.
+var capabilityCache sync.Map // string -> string
+
 func CapabilityError(name, path string) string {
-	return capabilityError(name, path)
+	if strings.EqualFold(name, "webanalyze") {
+		return capabilityError(name, path)
+	}
+	key := strings.ToLower(name) + "|" + path
+	if st, err := os.Stat(path); err == nil {
+		key += fmt.Sprintf("|%d|%d", st.Size(), st.ModTime().UnixNano())
+	}
+	if v, ok := capabilityCache.Load(key); ok {
+		return v.(string)
+	}
+	why := capabilityError(name, path)
+	capabilityCache.Store(key, why)
+	return why
 }
 
 // capabilityError returns a named not-ready reason when a binary

@@ -753,7 +753,18 @@ func buildCoreArgv(tool string, f ToolFlow, in FlowArgvInput, b DerivedFlowBudge
 		if !strings.Contains(u, "FUZZ") {
 			u = strings.TrimSuffix(u, "/") + "/FUZZ"
 		}
-		return []string{"ffuf", "-u", u, "-w", in.Wordlist, "-mc", "200,301,302,403", "-s", "-rate", rate, "-t", par, "-ac", "-timeout", "5"}, "", nil
+		// Next10 lab root cause: param-fuzz par -ac echo
+		// endpoint (har value 200, length echo) ki calibration
+		// se sab match filter kar deta tha -- 0 output,
+		// degraded-empty. Content fuzz par -ac soft-404 FP
+		// rokta hai, wahan rehta hai. -s -json NDJSON deta
+		// hai (bare-word -s output parser URL-only tha,
+		// parsed 0); parseFfufJSON NDJSON padhta hai.
+		argv := []string{"ffuf", "-u", u, "-w", in.Wordlist, "-mc", "200,301,302,403", "-s", "-json", "-rate", rate, "-t", par}
+		if suffix != "param-fuzz" {
+			argv = append(argv, "-ac")
+		}
+		return append(argv, "-timeout", "5"), "", nil
 	case "arjun.paramMine":
 		if err := need(f, "output_file", in.OutputFile); err != nil {
 			return nil, "", err

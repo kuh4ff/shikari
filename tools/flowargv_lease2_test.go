@@ -39,7 +39,7 @@ func TestLeaseNext2ArgvRedesigns(t *testing.T) {
 		// Named-still title splits: argv title se sahi,
 		// lease phir bhi named (concurrency rate nahi).
 		"shuffledns.f1-resolve-mode":               "shuffledns -d lab.example.test -r staged/resolvers.txt -mode resolve -silent -json -duc -t 1 -retries 1 -wt 1 -sw",
-		"shuffledns.f2-brute-mode-approve-gated":   "shuffledns -d lab.example.test -w staged/words.txt -r staged/resolvers.txt -mode bruteforce -silent -json -duc -t 20 -retries 1 -wt 10 -sw",
+		"shuffledns.f2-brute-mode-approve-gated":   "shuffledns -d lab.example.test -w /dev/stdin -r staged/resolvers.txt -mode bruteforce -silent -json -duc -t 1 -retries 1 -wt 1 -sw",
 		"crlfuzz.f2-approve-post":                  "crlfuzz -l staged/input.txt -o staged/out.json -c 2 -X POST",
 		"hakrawler.f2-js-endpoint-extraction-mode": "hakrawler -u -s -t 1 -d 1 -timeout 30 -size 1024",
 		"hakrawler.f3-subs-mode-only-wildcard":     "hakrawler -u -subs -t 1 -d 1 -timeout 30 -size 1024",

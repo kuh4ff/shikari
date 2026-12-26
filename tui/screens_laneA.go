@@ -670,6 +670,7 @@ func laneABuild(data Lane2Data, def LaneAScreenDef, query string) ([]string, []F
 		rows := []string{
 			"basic: 1-9 sidebar screens, 0 all screens, T targets, ctrl+k palette, tab next tab/pane, enter runs the [enter] button, esc back/deny, q back/quit",
 			laneARow(LabelDegraded, "macro record [F2] / replay [F3] - preserved from help overlay, not in keymap registry yet"),
+			laneARow(LabelDegraded, "shell scope: below is the keymap registry - here j/k move, m mouse, g/G + home/end top/bottom, pgup/pgdn scroll; f/M/R/space + jump run on the live hunt screen"),
 		}
 		for _, b := range DefaultKeymap().AllBindings() {
 			rows = append(rows, laneARow(LabelOK, "%s = %s - %s", strings.Join(b.Keys, " / "), b.Command, b.Description))

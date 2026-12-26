@@ -67,10 +67,15 @@ func gapsKeepArgv(tool string, f ToolFlow, in FlowArgvInput) ([]string, string, 
 		case "dnsrecon.f2-t-srv-service-surface":
 			return append(base, "-t", "srv"), "", true, nil
 		case "dnsrecon.f3-t-brt-brute-wildcard":
-			if err := need(f, "wordlist", in.Wordlist); err != nil {
-				return nil, "", true, err
-			}
-			return append(base, "-t", "brt", "-D", in.Wordlist, "-f"), "", true, nil
+			// Next10 bounded stdin wordlist (shuffledns
+			// next9 precedent): -D /dev/stdin exact token
+			// executor stdin payload wali temp file se
+			// badalta hai, bridge curated <=9 label deta
+			// hai, derivation nominal 1+2/shabd gin-ti
+			// hai. --iw: wildcard mile to interactive
+			// prompt stdin/hang na kare. File wordlist
+			// shape derivation refuse karti hai.
+			return append(base, "-t", "brt", "-D", "/dev/stdin", "-f", "--iw"), "wordlist", true, nil
 		case "dnsrecon.f4-t-crt-ct-names":
 			return append(base, "-t", "crt"), "", true, nil
 		case "dnsrecon.f5-zonewalk-snoop-never-default":

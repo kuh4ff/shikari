@@ -16,11 +16,15 @@ func doctorCheckByName(checks []doctorCheck, name string) *doctorCheck {
 	return nil
 }
 
-// Fresh empty home: doctor guides (WARN + exact fix), never
-// FAILs a brand-new user, never prints a key value.
+// Fresh empty home on a healthy volume: doctor guides
+// (WARN + exact fix), never FAILs a brand-new user, never
+// prints a key value. Disk free is injected (NEXT12): the
+// ambient volume (512MB tmpfs in CI) is not the subject.
 func TestWave2QDoctorFreshHome(t *testing.T) {
 	home := t.TempDir()
-	checks := doctorChecks(home, "test", false)
+	checks := doctorChecksWithDiskFree(home, "test", false, nil, func(string) (uint64, error) {
+		return 10 * 1024 * 1024 * 1024, nil
+	})
 	for _, want := range []string{"version", "home", "scope", "keys", "tools", "wsl", "ai", "disk", "path"} {
 		if doctorCheckByName(checks, want) == nil {
 			t.Errorf("doctor missing %q check", want)
@@ -77,5 +81,27 @@ func TestWave2QDoctorKeysCountOnly(t *testing.T) {
 	k := doctorCheckByName(checks, "keys")
 	if k == nil || !strings.Contains(k.Detail, "1") {
 		t.Fatalf("keys check = %+v, want count 1", k)
+	}
+}
+
+// NEXT12: disk classifier boundaries are deterministic; the
+// 159MiB suite-flake volume FAILs by design, not by accident.
+func TestNext12DoctorDiskBoundaries(t *testing.T) {
+	cases := []struct {
+		free uint64
+		err  error
+		want string
+	}{
+		{159 * 1024 * 1024, nil, "FAIL"},
+		{doctorDiskFailBytes - 1, nil, "FAIL"},
+		{doctorDiskFailBytes, nil, "WARN"},
+		{doctorDiskWarnBytes - 1, nil, "WARN"},
+		{doctorDiskWarnBytes, nil, "PASS"},
+		{0, os.ErrPermission, "WARN"},
+	}
+	for _, c := range cases {
+		if got := doctorDiskCheck(c.free, c.err).Status; got != c.want {
+			t.Errorf("doctorDiskCheck(%d, %v) = %s, want %s", c.free, c.err, got, c.want)
+		}
 	}
 }

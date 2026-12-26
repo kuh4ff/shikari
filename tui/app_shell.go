@@ -182,7 +182,9 @@ func (m AppModel) View() tea.View {
 	frame = OverlayScrollbars(frame, m.Lane.State(), w, h, m.mainOffset, m.inspOffset, m.Lane.hits)
 	v := tea.NewView(frame)
 	v.AltScreen = true
-	v.MouseMode = tea.MouseModeCellMotion
+	if !m.Lane.mouseOff {
+		v.MouseMode = tea.MouseModeCellMotion
+	}
 	v.ReportFocus = true
 	return v
 }
@@ -205,7 +207,38 @@ func (m *AppModel) refreshPanes() {
 	m.panes = [2]*ScrollPane{main, insp}
 }
 
+// scrollNote is the honest feedback for a scroll input: where
+// the window landed, or why it could not move (content fits /
+// already at the edge). A clamped scroll used to be a silent
+// visual no-op (NEXT17 human lane, live-proven on main/help).
+func scrollNote(key string, p *ScrollPane, before int) string {
+	total := len(p.Lines)
+	lo := p.Offset + 1
+	hi := p.Offset + p.visible()
+	if hi > total {
+		hi = total
+	}
+	if total == 0 {
+		return key + ": nothing to scroll here - no rows on this screen"
+	}
+	if p.Offset == before && key != "home" && key != "end" {
+		switch {
+		case !p.Scrollable():
+			return fmt.Sprintf("%s: no scroll - all %d line(s) fit on this screen", key, total)
+		case before <= 0:
+			return fmt.Sprintf("%s: already at the top - lines %d-%d of %d, pgdn/end for more", key, lo, hi, total)
+		default:
+			return fmt.Sprintf("%s: already at the bottom - lines %d-%d of %d, pgup/home to go back", key, lo, hi, total)
+		}
+	}
+	if key == "home" || key == "end" {
+		return fmt.Sprintf("lines %d-%d of %d", lo, hi, total)
+	}
+	return fmt.Sprintf("scroll %s: lines %d-%d of %d", key, lo, hi, total)
+}
+
 func (m AppModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	typingSurface := false
 	switch msg := msg.(type) {
 	case shellTickMsg:
 		nm, cmd := m.Lane.Update(msg)
@@ -225,11 +258,15 @@ func (m AppModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if p == nil {
 				continue
 			}
+			before := p.Offset
 			if handled, _ := p.HandleMouse(msg); handled {
 				if i == 0 {
 					m.mainOffset = p.Offset
 				} else {
 					m.inspOffset = p.Offset
+				}
+				if _, isWheel := msg.(tea.MouseWheelMsg); isWheel && p.Offset == before {
+					m.Lane.Note = scrollNote("wheel", p, before)
 				}
 				return m, nil
 			}
@@ -247,11 +284,15 @@ func (m AppModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			// Only scrollbar column clicks go to the pane; row
 			// clicks stay with the lane hit registry.
 			if msg.X == p.barX() && p.Rect.Contains(msg.X, msg.Y) {
+				before := p.Offset
 				if handled, _ := p.HandleMouse(msg); handled {
 					if i == 0 {
 						m.mainOffset = p.Offset
 					} else {
 						m.inspOffset = p.Offset
+					}
+					if p.Offset == before && !p.Scrollable() {
+						m.Lane.Note = scrollNote("scrollbar", p, before)
 					}
 					return m, nil
 				}
@@ -262,13 +303,45 @@ func (m AppModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// the palette filter, n/s/K/enter are text/run, not
 		// shell shortcuts (typing ":keys" quit into keys.add
 		// before this guard existed in spirit).
-		typing := m.Lane.CmdMode || m.Lane.Screen == "palette"
+		typing := m.Lane.CmdMode || m.Lane.Screen == "palette" ||
+			(m.Lane.Screen == "lanea" && m.Lane.LaneAFrame == 56)
+		typingSurface = typing
 		switch msg.String() {
 		case "pgdn", "pgdown", "pagedown", "pgup", "pageup", "ctrl+d", "ctrl+u", "home", "end":
-			m.refreshPanes()
-			if m.panes[0] != nil && m.panes[0].HandleKey(msg.String()) {
-				m.mainOffset = m.panes[0].Offset
-				return m, nil
+			// Typing surfaces own every scroll key, not just
+			// ctrl+u clear (NEXT16B): pgdn/home/end/ctrl+d
+			// used to scroll (or silently clamp) the pane
+			// behind the palette/cmd/search filter with no
+			// note, contradicting those footers (NEXT17
+			// live). Lane2 now page-moves the palette/search
+			// selection and names the key in cmd mode.
+			if !typing {
+				m.refreshPanes()
+				if m.panes[0] != nil {
+					p := m.panes[0]
+					before := p.Offset
+					if p.HandleKey(msg.String()) {
+						m.mainOffset = p.Offset
+						// home/end also move the selection
+						// (g/G parity): scroll-only end left
+						// the selected row offscreen while
+						// enter still opened it (NEXT17 live
+						// on all-screens).
+						switch msg.String() {
+						case "home":
+							m.Lane.Sel = 0
+							m.Lane.Note = "home: top row - " + scrollNote("home", p, before)
+						case "end":
+							if n := len(m.Lane.State().Rows); n > 0 {
+								m.Lane.Sel = n - 1
+							}
+							m.Lane.Note = "end: bottom row - " + scrollNote("end", p, before)
+						default:
+							m.Lane.Note = scrollNote(msg.String(), p, before)
+						}
+						return m, nil
+					}
+				}
 			}
 		case "n":
 			if !typing && m.Lane.Screen == "start" {
@@ -306,8 +379,19 @@ func (m AppModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	}
 	// Keep keyboard selection inside the scrollbar window
 	// (display lines, wrapped rows included) — only when the
-	// key actually moved the selection, never on scroll keys.
-	if kp, ok := msg.(tea.KeyPressMsg); ok && (kp.String() == "up" || kp.String() == "down" || kp.String() == "j" || kp.String() == "k") {
+	// key actually moved the selection. Typing-surface page
+	// keys move the palette/search selection (NEXT17), so
+	// they follow too; pane scroll keys never reach here.
+	selKey := false
+	if kp, ok := msg.(tea.KeyPressMsg); ok {
+		switch kp.String() {
+		case "up", "down", "j", "k":
+			selKey = true
+		case "pgdn", "pgdown", "pagedown", "pgup", "pageup", "home", "end", "ctrl+d":
+			selKey = typingSurface
+		}
+	}
+	if selKey {
 		w, h := m.Lane.width, m.Lane.height
 		if w <= 0 {
 			w = defaultWidth

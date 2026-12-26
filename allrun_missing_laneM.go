@@ -276,7 +276,10 @@ func laneMKeyword(host string) string {
 // laneMWordlistPurpose maps a flow to the wordlist purpose
 // its argv actually consumes, or "" when the flow needs no
 // wordlist from this lane. Purpose is per tool semantics,
-// never one generic list stamped everywhere.
+// never one generic list stamped everywhere. Next9:
+// shuffledns yahan nahi hai -- bridge brute argv ab bounded
+// stdin wordlist leta hai (-w /dev/stdin), file wordlist
+// supply uske liye jhoothi hoti.
 func laneMWordlistPurpose(flowID string) string {
 	tool := strings.SplitN(flowID, ".", 2)[0]
 	switch tool {
@@ -294,8 +297,6 @@ func laneMWordlistPurpose(flowID string) string {
 			return provision.WordlistDNS
 		}
 		return ""
-	case "shuffledns":
-		return provision.WordlistDNS
 	case "gobuster":
 		if strings.Contains(flowID, "vhost") {
 			return provision.WordlistDNS

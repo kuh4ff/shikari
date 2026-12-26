@@ -752,6 +752,23 @@ func parseFfufJSON(tool string, f ToolFlow, raw string) []ParsedRecord {
 		}
 		return out
 	}
+	// ffuf -s -json NDJSON shape (next10 builder): ek line
+	// ek result object {url,status,length,...}.
+	for _, l := range flowLines(raw) {
+		var rec struct {
+			URL    string `json:"url"`
+			Status int    `json:"status"`
+			Length int    `json:"length"`
+		}
+		if json.Unmarshal([]byte(strings.TrimSpace(l)), &rec) == nil && rec.URL != "" {
+			out = append(out, ParsedRecord{Kind: KindCandidate, Value: rec.URL, Host: hostOf(rec.URL),
+				Fields: map[string]string{"class": consumerClass(f),
+					"status": strconv.Itoa(rec.Status), "length": strconv.Itoa(rec.Length)}})
+		}
+	}
+	if len(out) > 0 {
+		return out
+	}
 	// ffuf -s / line shape: bare word or URL per line.
 	for _, l := range flowLines(raw) {
 		if urls := urlRe.FindAllString(l, -1); len(urls) > 0 {

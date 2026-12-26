@@ -36,7 +36,25 @@ type BudgetPolicy struct {
 	WideJobCap         int  // max wide jobs per hunt
 	Aging              bool // queued jobs gain effective priority as iterations pass
 	CheapFirstTieBreak bool // same priority: cheaper job first (more distinct flows per unit)
+	// DistinctToolFirst (NEXT8): a tool that has not run yet
+	// in this hunt outranks repeat jobs of an already-ran
+	// tool by a flat ordering penalty on the repeat. Hunt-
+	// next7 lab4: ffuf/feroxbuster/gobuster deferred at the
+	// checkpoint deadline while repeat jobs of already-ran
+	// tools consumed the window -- distinct coverage lost
+	// to depth. The penalty is ordering only: gates, budget
+	// caps and deferral names are untouched, and a repeat
+	// job whose priority beats a distinct job by more than
+	// the penalty still runs first (chain value wins).
+	DistinctToolFirst bool
 }
+
+// distinctToolRepeatPenalty is the NEXT8 ordering penalty
+// for a job whose tool already spent budget this hunt.
+// Priority scale is 10..60; 15 lets a distinct mid-priority
+// tool (ffuf content-precision 30) beat repeat jobs up to
+// priority 44, while a top-priority repeat (60) still wins.
+const distinctToolRepeatPenalty = 15
 
 // BudgetForTable sizes the total pool for a variant table:
 // 10 units per distinct variant, floor 200, cap 1200.
@@ -78,6 +96,7 @@ func DefaultPolicy(total int) *BudgetPolicy {
 		WideJobCap:         4,
 		Aging:              true,
 		CheapFirstTieBreak: true,
+		DistinctToolFirst:  true,
 	}
 }
 

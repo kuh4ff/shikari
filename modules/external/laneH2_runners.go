@@ -26,6 +26,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net"
 	"net/url"
 	"os"
 	"os/exec"
@@ -589,11 +590,38 @@ type InteractshStats struct {
 // managed callbacks. Strip the correlation label when the host
 // has 3+ labels; a bare server host (oast.fun) is unchanged.
 func interactshServerHost(oastHost string) string {
-	labels := strings.Split(strings.TrimSpace(oastHost), ".")
+	host := strings.TrimSpace(oastHost)
+	// NEXT8: an IP literal is never a payload host with a
+	// correlation label. Stripping its first octet turned
+	// the lab twin OAST host 127.0.0.1 into "-s 0.0.1" and
+	// burned the whole poll window on a nonsense server.
+	if net.ParseIP(host) != nil {
+		return host
+	}
+	labels := strings.Split(host, ".")
 	if len(labels) >= 3 {
 		return strings.Join(labels[1:], ".")
 	}
-	return strings.TrimSpace(oastHost)
+	return host
+}
+
+// interactshOASTHostUsable reports whether a configured OAST
+// host can name an interactsh server at all (NEXT8). The
+// hunt-next7 multiflow fix stopped stamping the target as
+// oast_server, but this legacy runner still received the
+// twin/self-hosted OAST URL host (127.0.0.1) and polled it
+// as if it were an interactsh server. An IP literal or
+// localhost is a self-hosted callback endpoint, not an
+// interactsh server: named skip, never a poll, never a
+// timeout journal row. Only an operator-configured DNS
+// name (managed payload host or own interactsh server)
+// is usable.
+func interactshOASTHostUsable(oastHost string) bool {
+	host := strings.ToLower(strings.TrimSpace(oastHost))
+	if host == "" || host == "localhost" || strings.HasSuffix(host, ".localhost") {
+		return false
+	}
+	return net.ParseIP(host) == nil
 }
 
 // interactshPollCompleted classifies a poll outcome (Lane J1):
@@ -646,6 +674,11 @@ func RunInteractshClientLaneH2(oastHost, outDir string, strat *strategy.Strategy
 	if strings.HasPrefix(oastHost, "-") || strings.ContainsAny(oastHost, " \t/") {
 		stats.Skipped = true
 		stats.Reason = "interactsh-client: OAST host shape refused: " + oastHost
+		return stats, []string{stats.Reason}
+	}
+	if !interactshOASTHostUsable(oastHost) {
+		stats.Skipped = true
+		stats.Reason = "interactsh-client: OAST host " + oastHost + " is an IP literal/localhost self-hosted callback endpoint, not an interactsh server -- named skip, no poll (configure an operator interactsh server/payload host to enable)"
 		return stats, []string{stats.Reason}
 	}
 	bin, hint := resolveNative("interactsh-client")

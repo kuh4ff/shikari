@@ -122,7 +122,7 @@ func TestLaneF1DenominatorAndTiers(t *testing.T) {
 		t.Fatal("denominator split must sum to catalog total")
 	}
 	h := DenominatorHeadline(31)
-	if !strings.Contains(h, "31/110") || !strings.Contains(h, "42 non-web") {
+	if !strings.Contains(h, "31/111") || !strings.Contains(h, "41 non-web") {
 		t.Fatalf("headline = %q", h)
 	}
 	if len(WSLTierPack(1)) != 16 || len(WSLTierPack(2)) != 7 {

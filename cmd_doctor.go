@@ -88,6 +88,14 @@ func doctorChecks(home, source string, probeAI bool) []doctorCheck {
 // output (Lane A, 17 Dec). Progress goes to stderr in cmdDoctor
 // so stdout stays the clean final report.
 func doctorChecksProgress(home, source string, probeAI bool, progress func(doctorCheck)) []doctorCheck {
+	return doctorChecksWithDiskFree(home, source, probeAI, progress, diskFreeBytesAt)
+}
+
+// NEXT12: disk-free provider is injected so tests are isolated
+// from the ambient volume (t.TempDir on a 512MB tmpfs flaked
+// the fresh-home test when parallel packages filled it; a real
+// user on a near-full volume must still FAIL).
+func doctorChecksWithDiskFree(home, source string, probeAI bool, progress func(doctorCheck), freeFn func(string) (uint64, error)) []doctorCheck {
 	var checks []doctorCheck
 	add := func(name, status, detail, fix string) {
 		c := doctorCheck{name, status, detail, fix}
@@ -244,17 +252,9 @@ func doctorChecksProgress(home, source string, probeAI bool, progress func(docto
 	if _, err := os.Stat(diskDir); err != nil {
 		diskDir = filepath.Dir(home)
 	}
-	if free, err := diskFreeBytesAt(diskDir); err != nil {
-		add("disk", "WARN", "free space could not be measured: "+core.Redact(err.Error()), "")
-	} else if free < 200*1024*1024 {
-		add("disk", "FAIL", fmt.Sprintf("only %d MB free on the home volume - scans and tool installs will fail", free/(1024*1024)),
-			"free disk space, or move the home with SHIKARI_HOME / --home")
-	} else if free < 2*1024*1024*1024 {
-		add("disk", "WARN", fmt.Sprintf("%d MB free on the home volume (tool installs need headroom)", free/(1024*1024)),
-			"free disk space before `shikari tools install all`")
-	} else {
-		add("disk", "PASS", fmt.Sprintf("%d MB free on the home volume", free/(1024*1024)), "")
-	}
+	free, freeErr := freeFn(diskDir)
+	chk := doctorDiskCheck(free, freeErr)
+	add(chk.Name, chk.Status, chk.Detail, chk.Fix)
 
 	// PATH contains the exe dir (bare `shikari` in a new shell).
 	exe, _ := os.Executable()
@@ -337,4 +337,24 @@ func cmdDoctor(args []string) error {
 		return fmt.Errorf("doctor: %d check(s) failed", n)
 	}
 	return nil
+}
+
+const (
+	doctorDiskFailBytes = 200 * 1024 * 1024
+	doctorDiskWarnBytes = 2 * 1024 * 1024 * 1024
+)
+
+// doctorDiskCheck is the pure disk classifier (NEXT12):
+// FAIL <200MiB, WARN <2GiB, unmeasurable WARN (never PASS).
+func doctorDiskCheck(free uint64, err error) doctorCheck {
+	if err != nil {
+		return doctorCheck{"disk", "WARN", "free space could not be measured: " + core.Redact(err.Error()), ""}
+	}
+	if free < doctorDiskFailBytes {
+		return doctorCheck{"disk", "FAIL", fmt.Sprintf("only %d MB free on the home volume - scans and tool installs will fail", free/(1024*1024)), "free disk space, or move the home with SHIKARI_HOME / --home"}
+	}
+	if free < doctorDiskWarnBytes {
+		return doctorCheck{"disk", "WARN", fmt.Sprintf("%d MB free on the home volume (tool installs need headroom)", free/(1024*1024)), "free disk space before `shikari tools install all`"}
+	}
+	return doctorCheck{"disk", "PASS", fmt.Sprintf("%d MB free on the home volume", free/(1024*1024)), ""}
 }

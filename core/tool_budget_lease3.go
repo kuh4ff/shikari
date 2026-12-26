@@ -76,6 +76,10 @@ func leaseNext3Rate(tool string, argv []string) bool {
 			"-g", "--greedy", "-s", "--secrets") {
 			return false
 		}
+		// NEXT16B: bundled -cg bhi crawl+greedy hai.
+		if argvBundledShortHas(argv, "cgs") {
+			return false
+		}
 		n := 0
 		for _, a := range argv {
 			if a == "-u" || a == "--url" ||
@@ -87,7 +91,7 @@ func leaseNext3Rate(tool string, argv []string) bool {
 		if n != 1 || succURLTokens(argv) != 1 {
 			return false
 		}
-		return succFlagIntAtMost(argv, 1, "-t", "--threads")
+		return succFlagIntAtMost(argv, 1, "-t", "--threads", "-threads")
 	case "gowitness":
 		// Single-URL evidence screenshot. Proof: upstream
 		// sensepost/gowitness README (25 Dec): "gowitness
@@ -123,7 +127,7 @@ func leaseNext3Rate(tool string, argv []string) bool {
 		if n != 1 || succURLTokens(argv) != 1 {
 			return false
 		}
-		return succFlagIntAtMost(argv, 1, "--threads")
+		return succFlagIntAtMost(argv, 1, "--threads", "-threads") // NEXT16B: single-dash spelling bhi pin
 	}
 	return false
 }

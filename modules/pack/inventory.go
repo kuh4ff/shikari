@@ -322,9 +322,16 @@ func RunInventory(c *core.Client, inv discovery.Inventory, scope *core.Scope) ([
 					"Agent trust surface in inventory; no agent message sent. Check agent-card claims, tool/task authorisation and cross-agent identity before reporting."})
 			}
 		}
+		// NEXT15: har hunter ki apni surface named -- pehle dono
+		// ek hi "no surface in inventory" lete the, reader ko
+		// pata hi nahi chalta tha WASM gayab hai ya A2A/MCP.
+		surfName := map[string]string{
+			"H27": "no WASM module (.wasm) in inventory (no-surface)",
+			"H28": "no A2A/MCP agent endpoint (agent-card/a2a/mcp segment) in inventory (no-surface)",
+		}
 		for _, h := range []string{"H27", "H28"} {
 			if counts[h] == 0 && oosSurf[h] == 0 {
-				skips = append(skips, strings.ToLower(h)+": no surface in inventory (no-surface)")
+				skips = append(skips, strings.ToLower(h)+": "+surfName[h])
 			} else if counts[h] > notes[h] {
 				skips = append(skips, fmt.Sprintf("%s: %d surfaces, notes capped at %d (deduped per host+class)", strings.ToLower(h), counts[h], notes[h]))
 			}
@@ -589,8 +596,29 @@ func RunInventory(c *core.Client, inv discovery.Inventory, scope *core.Scope) ([
 	// inventory), H50 (needs cascade data), H52 (no trust-UX
 	// evidence), H55 (no external payload lists are used — hard
 	// boundary, checked by `shikari truth`).
+	// NEXT15: ek shared skip line 6 distinct hunter rows par
+	// copy hoti thi -- har row ka reason identical, asal
+	// missing evidence source sirf upar wale comment me tha.
+	// Ab har hunter ki apni line, apni wajah. H20 ka skip tabhi
+	// jab IaC candidate sach me 0 ho (presence loop upar
+	// .tfstate/terraform par h20_iac note deta hai).
+	{
+		h20Notes := 0
+		for _, cd := range out {
+			if cd.Module == "h20_iac" {
+				h20Notes++
+			}
+		}
+		if h20Notes == 0 {
+			skips = append(skips, "h20: no IaC reference (.tfstate/terraform) in inventory (no-surface) — no candidate emitted")
+		}
+	}
 	skips = append(skips,
-		"h20/h29/h47/h49/h50/h52: no evidence in this inventory — no candidate emitted",
+		"h29: no resilience matrix 5xx data in this inventory (no-surface) — no candidate emitted",
+		"h47: no multi-version evidence beyond H10 in this inventory (no-surface) — no candidate emitted",
+		"h49: no browser/computer-use agent surface in inventory (no-surface) — no candidate emitted",
+		"h50: no cascade/circuit data in this inventory (no-surface) — no candidate emitted",
+		"h52: no human-trust UX evidence in this inventory (no-surface) — no candidate emitted",
 		"h30: retest checklist is written by `shikari report`",
 		"h48/h59: checked in `shikari validate`",
 		"h55: payload lists are the single vendored exception (plan/24, user-approved 2026-11-22) — checked by `shikari truth`",
@@ -619,7 +647,7 @@ func RunInventory(c *core.Client, inv discovery.Inventory, scope *core.Scope) ([
 			}
 		}
 		emitHunter("H54", 0, true, 0, "shares H43 egress block - rows counted once under H43, not double-counted here (phase374 H54)")
-		emitHunter("H58", 0, false, 0, "no H58 probe in this run - census/key-custody has no inventory source in pack-inventory")
+		emitHunter("H58", 0, false, 0, "h58: census/key-custody probe not wired in pack-inventory (census/key-custody ka inventory source hi nahi hai) — not covered")
 	}
 	return out, skips
 }

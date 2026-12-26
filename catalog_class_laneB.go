@@ -111,6 +111,14 @@ func stampRegistryRowClass(row *registryRow, class string) {
 			class, toolClassMeaningHinglish(class), row.Reason)
 	}
 	row.NamedState, row.NextAction = nextActionForRow(*row)
+	// NEXT15: also-missing note reason me hai to action me bhi
+	// install lagega -- stamp yahan isliye hai kyunki reconcile
+	// pass har row dobara stamp karta hai (run_journal me
+	// append kiya suffix wahan ud jata tha, lab proof).
+	if strings.Contains(row.Reason, "; also: binary hunt-time snapshot me missing tha") &&
+		!strings.Contains(row.NextAction, "Saath me binary bhi hunt-time missing tha") {
+		row.NextAction += " Saath me binary bhi hunt-time missing tha: gate/proof ke baad install (shikari tools install " + row.ID + ") bhi lagega."
+	}
 	if strings.TrimSpace(row.NextAction) == "" {
 		row.NextAction = classManualAction(class)
 	}

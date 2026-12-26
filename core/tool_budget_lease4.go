@@ -75,13 +75,20 @@ func lease4StdinLines(stdin string) []string {
 // lease4ExplicitOne requires flag present with value 1
 // (absent = vendor-default parallelism, refuse).
 func lease4ExplicitOne(argv []string, names ...string) bool {
+	// NEXT16B: kam se kam ek occurrence, aur har
+	// occurrence 1 -- duplicate 1 phir 50 tool parser
+	// ke liye 50 hai, pin jhootha ho jata tha.
+	seen := false
 	for _, name := range names {
-		if v, ok := argvFlagValue(argv, name); ok {
+		for _, v := range argvFlagValues(argv, name) {
+			seen = true
 			n, err := strconv.Atoi(strings.TrimSpace(v))
-			return err == nil && n == 1
+			if err != nil || n != 1 {
+				return false
+			}
 		}
 	}
-	return false
+	return seen
 }
 
 // leaseNext4Rate reports rate=1 for the proven shapes below.
@@ -146,8 +153,18 @@ func leaseNext4Rate(tool string, argv []string, stdin string) bool {
 		// lab-proven; full shape 606, named. Sirf ye
 		// ek scan command + --slow_connection + ek
 		// positional host:port accept hai.
-		if !argvHasFlag(argv, "--reneg") ||
-			!argvHasFlag(argv, "--slow_connection") {
+		if !argvHasFlagBeforeTerminator(argv, "--reneg") ||
+			!argvHasFlagBeforeTerminator(argv, "--slow_connection") {
+			return false
+		}
+		// NEXT17: sslyze argparse hai, --heart =
+		// --heartbleed abbreviation refusal list se
+		// bach jaata tha. Long-flag allowlist hi
+		// sach hai: pin + output/sni/quiet exact,
+		// baaki har --long refuse.
+		if argvLongNotAllowed(argv, "--reneg",
+			"--slow_connection", "--quiet",
+			"--json_out", "--sni") {
 			return false
 		}
 		if argvHasFlag(argv,

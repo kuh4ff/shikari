@@ -36,6 +36,13 @@ func nextLeaseFewShotRate(tool string, argv []string) bool {
 	if argvHasFlag(argv, "-f", "--fingerprint", "-w", "--wordlist") {
 		return false
 	}
+	// NEXT17: graphw00f argparse abbreviation
+	// --fing/--word refusal se bachta tha. Long
+	// allowlist: --detect/--target exact, baaki
+	// refuse.
+	if argvLongNotAllowed(argv, "--detect", "--target") {
+		return false
+	}
 	detect := false
 	targets := 0
 	for _, a := range argv {

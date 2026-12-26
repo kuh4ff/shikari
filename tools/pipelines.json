@@ -32,8 +32,8 @@
   "json": "JSON document(s) on stdin"
  },
  "scope_guard": "Every invocation runs under the scope guard: only the target host (and live hosts discovered from it) may be fetched or probed. No invocation in this file contacts any other host, and no invocation is destructive or auto-exploiting.",
- "total_web_pipeline": 110,
- "total_non_web_excluded": 42,
+ "total_web_pipeline": 111,
+ "total_non_web_excluded": 41,
  "tools": [
   {
    "name": "subfinder",
@@ -537,7 +537,7 @@
       "-d",
       "{target}",
       "-w",
-      "{wordlist}",
+      "/dev/stdin",
       "-r",
       "{resolvers_file}",
       "-mode",
@@ -546,16 +546,16 @@
       "-json",
       "-duc",
       "-t",
-      "20",
+      "1",
       "-retries",
       "1",
       "-wt",
-      "10",
+      "1",
       "-sw"
      ],
-     "stdin": "",
+     "stdin": "wordlist",
      "flags_verified": true,
-     "verification": "lease next-tranche 25 Dec 2026 upstream shape proof: upstream shuffledns README -mode bruteforce/resolve/filter, -t concurrent massdns resolves (RATE-LIMIT heading but concurrency, not req/s), massdns -i is retry interval not pacing; lease named"
+     "verification": "next9 26 Dec 2026 (upstream shape proof lease next-tranche + --help capture lease next7): bounded stdin wordlist shape -- bridge curated <=10 shabd stdin supply karta hai, -w /dev/stdin exact token executor temp-file substitution se asal file banta hai (SubOver precedent), -t 1 massdns concurrency, -wt 1 wildcard threads, -retries 1; derivation nominal 2/shabd (1 A query + 1 wildcard permutation) <=20, zyada shabd refuse. Operator badi wordlist legacy discover runner me hi hai, bridge brute bounded hi chalega"
     },
     {
      "phase": "discover",
@@ -589,7 +589,7 @@
       "-d",
       "{target}",
       "-w",
-      "{wordlist}",
+      "/dev/stdin",
       "-r",
       "{resolvers_file}",
       "-mode",
@@ -598,16 +598,16 @@
       "-json",
       "-duc",
       "-t",
-      "20",
+      "1",
       "-retries",
       "1",
       "-wt",
-      "10",
+      "1",
       "-sw"
      ],
-     "stdin": "",
+     "stdin": "wordlist",
      "flags_verified": true,
-     "verification": "lease next-tranche 25 Dec 2026 upstream shape proof: f2 brute-mode approve-gated title, wordlist bruteforce argv; lease named"
+     "verification": "next9 26 Dec 2026 (upstream shape proof lease next-tranche + --help capture lease next7): bounded stdin wordlist shape -- bridge curated <=10 shabd stdin supply karta hai, -w /dev/stdin exact token executor temp-file substitution se asal file banta hai (SubOver precedent), -t 1 massdns concurrency, -wt 1 wildcard threads, -retries 1; derivation nominal 2/shabd (1 A query + 1 wildcard permutation) <=20, zyada shabd refuse. Operator badi wordlist legacy discover runner me hi hai, bridge brute bounded hi chalega"
     },
     {
      "phase": "discover",
@@ -616,7 +616,7 @@
       "-d",
       "{target}",
       "-w",
-      "{wordlist}",
+      "/dev/stdin",
       "-r",
       "{resolvers_file}",
       "-mode",
@@ -625,16 +625,16 @@
       "-json",
       "-duc",
       "-t",
-      "20",
+      "1",
       "-retries",
       "1",
       "-wt",
-      "10",
+      "1",
       "-sw"
      ],
-     "stdin": "",
+     "stdin": "wordlist",
      "flags_verified": true,
-     "verification": "lease next-tranche 25 Dec 2026 upstream shape proof: f3 wildcard-filtered title, -sw strict-wildcard argv; lease named"
+     "verification": "next9 26 Dec 2026 (upstream shape proof lease next-tranche + --help capture lease next7): bounded stdin wordlist shape -- bridge curated <=10 shabd stdin supply karta hai, -w /dev/stdin exact token executor temp-file substitution se asal file banta hai (SubOver precedent), -t 1 massdns concurrency, -wt 1 wildcard threads, -retries 1; derivation nominal 2/shabd (1 A query + 1 wildcard permutation) <=20, zyada shabd refuse. Operator badi wordlist legacy discover runner me hi hai, bridge brute bounded hi chalega"
     }
    ],
    "parse": {
@@ -2313,6 +2313,7 @@
       "-mc",
       "200,301,302,403",
       "-s",
+      "-json",
       "-rate",
       "5",
       "-t",
@@ -2347,6 +2348,29 @@
      "stdin": "wordlist",
      "flags_verified": true,
      "verification": "flags present in --help output captured from bin/ffuf"
+    },
+    {
+     "phase": "hunt",
+     "variant": "param-fuzz",
+     "argv": [
+      "-u",
+      "{url}",
+      "-w",
+      "{wordlist}",
+      "-mc",
+      "200,301,302,403",
+      "-s",
+      "-json",
+      "-rate",
+      "5",
+      "-t",
+      "2",
+      "-timeout",
+      "5"
+     ],
+     "stdin": "",
+     "flags_verified": true,
+     "verification": "flags present in --help output captured from bin/ffuf (ffuf 2.3.0); next10 lab: -s -json NDJSON stdout proven, -ac omitted (echo-endpoint calibration filtered all matches, NEXT10.md)"
     }
    ],
    "parse": {
@@ -2363,7 +2387,7 @@
     "fallback": "gobuster",
     "reason": "ffuf found 0 paths"
    },
-   "notes": "batch09: -t 2 (vendor 40), -ac auto-calibration (soft-404 lab: 6 FP -> 0), strategy argv always re-appends -rate 5 pins."
+   "notes": "batch09: -t 2 (vendor 40), -ac auto-calibration content fuzz par (soft-404 lab: 6 FP -> 0); next10: param-fuzz par -ac nahi (echo calibration sab filter), -s -json NDJSON hunt argv, common-paths bare-word waisa hi (DAG parser)."
   },
   {
    "name": "gobuster",
@@ -3908,16 +3932,18 @@
      "argv": [
       "-u",
       "{base_url}",
-      "-silent",
       "-json",
+      "-v",
       "-rl",
       "2",
       "-c",
-      "2"
+      "2",
+      "-t",
+      "5"
      ],
      "stdin": "",
      "flags_verified": true,
-     "verification": "flags present in --help output captured from bin/favirecon"
+     "verification": "next11 26 Dec 2026 lab: -silent verdict channel band karta tha (no-favicon aur hash-not-in-DB dono 0B degraded-empty); -json -v manual runner FaviReconArgs wali shape hai, verdict stderr par (Favicon not found / hash not found), -silent+-v incompatible FTL. flags present in --help output captured from bin/favirecon"
     }
    ],
    "parse": {
@@ -3935,7 +3961,7 @@
     "fallback": "",
     "reason": "no favicon hash matched a known technology; fingerprint proceeds from headers instead"
    },
-   "notes": "Favicon-hash fingerprinter; -u URL or -l list; -json machine output; -s silent.",
+   "notes": "Favicon-hash fingerprinter; -u URL or -l list; -json machine output stdout, -v verdict stderr (next11: -silent hataaya, verdict hi ran-clean proof hai).",
    "variants": [
     {
      "name": "default",
@@ -4450,6 +4476,28 @@
      "stdin": "",
      "flags_verified": false,
      "verification": "unverified: successor Lane-2 25 Dec 2026: upstream/Kali nikto 2.6.1 (2.5.0+) proves exact argv (-h host, -Format json, -Tuning 123bde d=WebService e=Admin Console, -Pause seconds, -ask no, -nointeractive, -o), LEKIN resolved VM binary is nikto 2.1.5 -Help captured 23 Dec 2026 does NOT match: -Format csv/htm/msf/nbe/txt/xml (no json), -Tuning a/b/c/x only, target -host+ (-h not listed); NOT flipped until install lane delivers >=2.5 binary at the resolved path (tools/testdata/help_next6.txt)"
+    },
+    {
+     "phase": "hunt",
+     "variant": "old-xml",
+     "argv": [
+      "-h",
+      "{base_url}",
+      "-Format",
+      "xml",
+      "-o",
+      "{output_file}",
+      "-Pause",
+      "0.2",
+      "-ask",
+      "no",
+      "-nointeractive",
+      "-Tuning",
+      "x4567890ac"
+     ],
+     "stdin": "",
+     "flags_verified": true,
+     "verification": "flags present in --help output captured from /usr/bin/nikto 2.1.5 (-Help: -Format xml, -Tuning x=reverse/exclude, -Pause, -ask, -nointeractive) + NEXT12 live twin scan 26 Dec 2026: exclusion tuning x4567890ac keeps categories 1/2/3/b only (old tuning is AND semantics, 123b = 21 checks), 2989 checks loaded, XML report parsed by parseNiktoXML; runner selects this argv only when the capability probe says the binary has no json format"
     }
    ],
    "parse": {
@@ -6379,6 +6427,57 @@
     "action": "skip",
     "reason": "smuggler returned 0 records: named degraded-empty, never clean-pass claim"
    }
+  },
+  {
+   "name": "cewl",
+   "binary": "cewl",
+   "category": "wordlists",
+   "class": "web-pipeline",
+   "inputs": "in-scope crawl base URL (live spider depth 2)",
+   "outputs": "wordlist.txt",
+   "downstream": [
+    "ffuf",
+    "gobuster",
+    "dirsearch"
+   ],
+   "bug_classes": [
+    "h02",
+    "h05",
+    "h06"
+   ],
+   "purpose": "Wordlist generator spidering in-scope bases depth2 (batch05 signal, -m 5 --lowercase); content-discovery input.",
+   "invocations": [
+    {
+     "phase": "discover",
+     "variant": "default",
+     "argv": [
+      "-d",
+      "2",
+      "-m",
+      "5",
+      "--lowercase",
+      "-w",
+      "{output_file}",
+      "{base_url}"
+     ],
+     "stdin": "",
+     "flags_verified": true,
+     "verification": "next9 26 Dec 2026 class flip: cewl live base spider karta hai, offline-analysis galat tha (exclusion reason khud kehta tha not offline). Flags VM binary --help capture verified lane L 25 Dec (CeWL 6.1 -d/-m/--lowercase/-w); signal-gated contract waisa hi, plain on-demand nahi; spider graph unbounded hai isliye lease-uncovered named rehta hai"
+    }
+   ],
+   "parse": {
+    "format": "lines",
+    "artifact": "wordlist.txt",
+    "fields": [
+     "word"
+    ],
+    "parser": ""
+   },
+   "empty": {
+    "action": "skip",
+    "reason": "cewl spidered base par 0 word mila: named degraded-empty, clean claim nahi"
+   },
+   "notes": "Signal runner (cewl.go): max 4 in-scope bases, same-host only, wordlist cap 20000. Traffic bhejta hai -- safe_note sach next9."
   }
  ],
  "non_web_excluded": [
@@ -6472,13 +6571,6 @@
    "category": "crypto",
    "class": "offline-analysis",
    "reason": "batch12-16 manual (offline-analysis): never auto-run in web hunt; see catalog safe_note + contract manual_note for approve/consent/redaction rules"
-  },
-  {
-   "name": "cewl",
-   "binary": "cewl",
-   "category": "wordlists",
-   "class": "offline-analysis",
-   "reason": "signal runner (cewl.go): max 4 in-scope http(s) bases, cewl -d 2 -m 5 --lowercase -w file base, same-host only, wordlist capped 20000. Not offline analysis - spiders live target."
   },
   {
    "name": "metasploit",

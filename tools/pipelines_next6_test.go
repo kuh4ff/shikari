@@ -45,9 +45,12 @@ func TestPipelinesNext6HelpVerifiedFlips(t *testing.T) {
 		}
 	}
 	pipe, ok := p.PipelineFor("nikto")
-	if !ok || len(pipe.Invocations) != 1 {
+	if !ok || len(pipe.Invocations) != 2 {
 		t.Fatalf("nikto pipeline missing/multi")
 	}
+	// NEXT12: default (json, 2.5+) stays unverified on 2.1.5;
+	// old-xml fallback is verified against the 2.1.5 -Help +
+	// live twin scan.
 	inv := pipe.Invocations[0]
 	if inv.FlagsVerified {
 		t.Error("nikto must stay flags_verified=false: 2.1.5 -Help does not match exact argv")
@@ -55,6 +58,15 @@ func TestPipelinesNext6HelpVerifiedFlips(t *testing.T) {
 	for _, want := range []string{"unverified", "nikto 2.1.5", "no json", "NOT flipped"} {
 		if !strings.Contains(inv.Verification, want) {
 			t.Errorf("nikto verification missing %q: %q", want, inv.Verification)
+		}
+	}
+	oldXML := pipe.Invocations[1]
+	if oldXML.Variant != "old-xml" || !oldXML.FlagsVerified {
+		t.Errorf("nikto old-xml variant=%q verified=%v, want old-xml/true", oldXML.Variant, oldXML.FlagsVerified)
+	}
+	for _, want := range []string{"--help", "2.1.5", "x4567890ac", "parseNiktoXML"} {
+		if !strings.Contains(oldXML.Verification, want) {
+			t.Errorf("nikto old-xml verification missing %q: %q", want, oldXML.Verification)
 		}
 	}
 	fixture, err := os.ReadFile("testdata/help_next6.txt")

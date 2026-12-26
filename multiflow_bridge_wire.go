@@ -175,6 +175,19 @@ func multiflowBridgeExecRequest(runDir string, s *core.Scope, job multiflow.Job,
 					req.Stdin = payload
 				}
 			}
+			// Next9: shuffledns brute bounded stdin
+			// wordlist -- curated <=10 shabd, derivation
+			// bound ke andar. Sirf shuffledns: ffuf ka
+			// wordlist stdin web-content hai, DNS label
+			// wahan galat supply hota.
+			if tool == "shuffledns" && plan.StdinKind == "wordlist" {
+				req.Stdin = core.ShufflednsBoundedWordlist
+			}
+			// Next10: dnsrecon brt bounded stdin wordlist
+			// (<=9 label, derivation nominal bound).
+			if tool == "dnsrecon" && plan.StdinKind == "wordlist" {
+				req.Stdin = core.DnsreconBoundedWordlist
+			}
 		}
 	}
 	return req, flow, tool, true

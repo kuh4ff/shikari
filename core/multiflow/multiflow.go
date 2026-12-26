@@ -334,7 +334,7 @@ func (w *Worklist) QueueLen() int { return len(w.queue) }
 func (w *Worklist) QueuedFlowIDs() []string {
 	qs := append([]queued(nil), w.queue...)
 	sort.SliceStable(qs, func(i, j int) bool {
-		return w.effectivePriority(qs[i]) > w.effectivePriority(qs[j])
+		return w.orderingPriority(qs[i]) > w.orderingPriority(qs[j])
 	})
 	seen := map[string]bool{}
 	var out []string
@@ -759,11 +759,22 @@ func (w *Worklist) effectivePriority(q queued) int {
 	return p
 }
 
+// orderingPriority is effectivePriority plus the NEXT8
+// distinct-tool-first repeat penalty (policy opt-in; nil
+// policy keeps exact legacy ordering).
+func (w *Worklist) orderingPriority(q queued) int {
+	p := w.effectivePriority(q)
+	if w.policy != nil && w.policy.DistinctToolFirst && w.spentByTool[q.job.Tool] > 0 {
+		p -= distinctToolRepeatPenalty
+	}
+	return p
+}
+
 func (w *Worklist) pop() queued {
 	best := 0
 	for i := 1; i < len(w.queue); i++ {
 		a, b := w.queue[i], w.queue[best]
-		pa, pb := w.effectivePriority(a), w.effectivePriority(b)
+		pa, pb := w.orderingPriority(a), w.orderingPriority(b)
 		switch {
 		case pa > pb:
 			best = i

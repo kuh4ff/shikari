@@ -14,9 +14,34 @@ import (
 	"errors"
 	"fmt"
 
+	bubbleskey "charm.land/bubbles/v2/key"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/huh/v2"
 )
+
+// formKeyMap is the huh keymap every SHIKARI form runs with
+// (NEXT14 human lane): huh's default Quit is ctrl+c only, so
+// Esc was a dead input inside target/auth/wizard/consent
+// forms even though the shell promises esc back/deny and the
+// install-consent card promises No/Esc = download 0. Esc now
+// aborts the form exactly like ctrl+c (ErrUserAborted); every
+// caller already treats that as back/deny, never as consent.
+func formKeyMap() *huh.KeyMap {
+	km := huh.NewDefaultKeyMap()
+	km.Quit = bubbleskey.NewBinding(
+		bubbleskey.WithKeys("ctrl+c", "esc"),
+		bubbleskey.WithHelp("esc/ctrl+c", "back"),
+	)
+	return km
+}
+
+// formViewHook puts every huh form on the alt screen (see
+// runObservedForm). Named so the regression test pins the
+// exact hook the runner installs.
+func formViewHook(v tea.View) tea.View {
+	v.AltScreen = true
+	return v
+}
 
 // runObservedForm runs one huh form under observer telemetry.
 // name is the stable form id (target.pick, auth.cookie, ...);
@@ -25,6 +50,16 @@ import (
 func runObservedForm(name string, form *huh.Form) error {
 	writeObserverEvent(observerEvent{Model: "huhForm", Kind: "form-start", Screen: name})
 	obs := &formObserver{name: name, wheel: map[string]*observerWheelBucket{}}
+	form.WithKeyMap(formKeyMap())
+	// Alt-screen (NEXT15 human lane): huh's View() is a plain
+	// string, so forms rendered inline under the dashboard /
+	// shell scrollback - card neeche, purani screen upar.
+	// WithViewHook is huh's supported hook into the tea.View;
+	// AltScreen makes the form own the screen like every
+	// other SHIKARI screen and restores the shell on exit.
+	// Accessible mode never reaches the tea program, so it
+	// is unaffected.
+	form.WithViewHook(formViewHook)
 	form.WithProgramOptions(tea.WithFilter(obs.filter))
 	err := form.Run()
 	obs.flushWheel()

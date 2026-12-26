@@ -26,6 +26,7 @@ import (
 	"time"
 
 	"shikari/core"
+	"shikari/tools"
 )
 
 type bundleOptions struct {
@@ -148,6 +149,16 @@ type bundleModel struct {
 	AutoApprove       bool
 	AutoApprovedGates []string
 	AutoApprovedCount int
+	// Resolution is the hunt-time binary-resolution snapshot
+	// from install-consent.json (NEXT14); nil when the run
+	// recorded none. Registry no-evidence classification reads
+	// this, not the report-time env.
+	Resolution *resolutionSnapshot
+	// Scheduling is the recorded per-flow scheduling verdict
+	// from multiflow-accounting.jsonl (NEXT16B); nil when the
+	// run recorded none. Registry no-evidence classification
+	// cites it instead of claiming the verdict unknown.
+	Scheduling map[string]*schedulingVerdict
 	// Report sections (23 Dec 2026): multiflow / manual / AI
 	// hisaab folded from run-dir journals + seed census.
 	Multiflow multiflowSummary
@@ -171,7 +182,58 @@ func (m *bundleModel) approvals() runApprovals {
 	if m == nil {
 		return runApprovals{}
 	}
-	return runApprovals{PayloadArmed: m.PayloadArmed, Source: m.PayloadApprovalSource, AutoApprove: m.AutoApprove}
+	return runApprovals{PayloadArmed: m.PayloadArmed, Source: m.PayloadApprovalSource, AutoApprove: m.AutoApprove, Resolution: m.Resolution, Scheduling: m.Scheduling}
+}
+
+// loadResolutionSnapshot reads install-consent.json (run dir,
+// then bundle journal/ dir) into per-tool hunt-time verdicts.
+// Installed-during-hunt overrides the plan's missing lane;
+// failed installs stay missing. A record with no verdicts at
+// all (plan-unavailable, empty) returns nil.
+func loadResolutionSnapshot(runDir string) *resolutionSnapshot {
+	for _, rel := range []string{"install-consent.json", filepath.Join("journal", "install-consent.json")} {
+		var rec installConsentRecord
+		if !readJSONFile(filepath.Join(runDir, rel), &rec) {
+			continue
+		}
+		snap := &resolutionSnapshot{
+			Present:         map[string]bool{},
+			Missing:         map[string]bool{},
+			PlatformBlocked: map[string]string{},
+			Source:          rel,
+			Generated:       rec.Generated,
+			GOOS:            rec.Plan.GOOS,
+		}
+		for _, name := range rec.Plan.PresentNames {
+			snap.Present[strings.ToLower(name)] = true
+		}
+		for _, lane := range [][]tools.ConsentTool{rec.Plan.Native, rec.Plan.WSL, rec.Plan.Manual} {
+			for _, row := range lane {
+				snap.Missing[strings.ToLower(row.Name)] = true
+			}
+		}
+		for _, row := range rec.Plan.Blocked {
+			why := row.SkipReason
+			if why == "" {
+				why = "platform-blocked at hunt time"
+			}
+			snap.PlatformBlocked[strings.ToLower(row.Name)] = why
+		}
+		for name := range rec.Failed {
+			snap.Missing[strings.ToLower(name)] = true
+		}
+		for _, name := range rec.Installed {
+			key := strings.ToLower(name)
+			snap.Present[key] = true
+			delete(snap.Missing, key)
+			delete(snap.PlatformBlocked, key)
+		}
+		if len(snap.Present)+len(snap.Missing)+len(snap.PlatformBlocked) == 0 {
+			return nil
+		}
+		return snap
+	}
+	return nil
 }
 
 // rejectedSplit splits the rejected partition into hard
@@ -493,6 +555,20 @@ func loadBundleModel(opts bundleOptions) (*bundleModel, error) {
 			}
 		}
 	}
+
+	// NEXT14: hunt-time resolution snapshot. install-consent.json
+	// is written by hunt before the first target request with the
+	// exact present/missing/platform verdict per catalog tool
+	// under the hunt env; the bundle ships it as journal/
+	// install-consent.json, so a report regenerated from the run
+	// dir OR the bundle dir classifies no-evidence rows from
+	// hunt truth. Absent/plan-unavailable = nil = named
+	// report-time fallback per row, never a silent env read.
+	m.Resolution = loadResolutionSnapshot(runDir)
+	// NEXT16B: recorded scheduling verdicts from
+	// multiflow-accounting.jsonl (run dir or bundle journal/
+	// dir). Absent = nil = NEXT15 honest-unknown per row.
+	m.Scheduling = loadSchedulingVerdicts(runDir)
 
 	var findings, cands []core.Candidate
 	readJSONFile(filepath.Join(runDir, "findings.json"), &findings)
@@ -926,7 +1002,7 @@ func buildScorecard(m *bundleModel, j *journalData) []hunterScore {
 	// Journal rows: latest status per module wins, except a
 	// completed run is never downgraded by a later skip note for
 	// a different invocation of the same module.
-	rank := map[string]int{"done": 6, "failed": 5, "timeout": 5, "degraded-empty": 4, "blocked": 3, "skipped": 2, "not-applicable": 1}
+	rank := map[string]int{"done": 6, "failed": 5, "timeout": 5, "degraded-empty": 4, "degraded:partial": 4, "blocked": 3, "blocked:approve": 3, "blocked:config": 3, "blocked:session": 3, "starved:no-surface": 3, "skipped": 2, "not-covered:other-command": 2, "not-applicable": 1}
 	if j != nil {
 		for _, r := range j.Records {
 			if r.Kind != "tool" && r.Kind != "hunter" && r.Kind != "checkpoint" {
@@ -939,9 +1015,25 @@ func buildScorecard(m *bundleModel, j *journalData) []hunterScore {
 			if candidateIDRe.MatchString(mod) || nonModuleJournalItem(mod) {
 				continue
 			}
+			st := r.Status
+			if r.Kind == "hunter" {
+				// NEXT17: hunter journal status is the event
+				// verdict (done/skipped), not the row state --
+				// a done-but-starved primary (BC03/BC39/PSW14
+				// no login surface) read done/ran-clean here,
+				// and the registry fold then took this
+				// scorecard row as ran-rank evidence and
+				// re-starved the row over its degraded:partial
+				// alternate. Derive the state from the reason,
+				// same as the registry fold.
+				st = normalizeHunterRowState(st, r.Reason)
+				if st == "ran" {
+					st = "done"
+				}
+			}
 			s := get(mod)
-			if rank[r.Status] >= rank[s.Status] {
-				s.Status = r.Status
+			if rank[st] >= rank[s.Status] {
+				s.Status = st
 				if r.Reason != "" {
 					s.Reason = r.Reason
 				}
@@ -966,12 +1058,16 @@ func buildScorecard(m *bundleModel, j *journalData) []hunterScore {
 			if s.Status == "no-signal" {
 				s.Status = "done"
 			}
+		case s.Status == "degraded:partial":
+			// NEXT17: alternate arm only -- never ran-clean.
+			s.Evaluation = "Degraded partial: alternate arm consumed real input, primary flow not tested (see reason) -- not proof of a clean scan, coverage gap until the named action unblocks the primary."
+			s.Fix = fixForReason(s.Reason)
 		case s.Status == "degraded-empty":
 			s.Evaluation = "Ran but delivered no answer on its declared channel (DEGRADED-EMPTY): not proof of a clean scan. Check the raw output / summary file in journal/artifacts before claiming coverage."
 			s.Fix = "Re-run this tool alone and read its raw output; empty output usually means the target surface or input list was empty, or the tool failed silently."
 		case s.Status == "done":
 			s.Evaluation = "Ran clean: journal record present, no candidates on the tested surface. Clean means nothing found here, not proof of absence everywhere."
-		case s.Status == "skipped" || s.Status == "blocked" || s.Status == "failed" || s.Status == "timeout" || s.Status == "not-applicable":
+		case s.Status == "skipped" || s.Status == "blocked" || s.Status == "failed" || s.Status == "timeout" || s.Status == "not-applicable" || s.Status == "starved:no-surface" || s.Status == "not-covered:other-command" || strings.HasPrefix(s.Status, "blocked:"):
 			s.Evaluation = "Did not complete: " + s.Status + ". Coverage gap until the fix below is applied and it re-runs."
 			s.Fix = fixForReason(s.Reason)
 		default:
@@ -1517,6 +1613,25 @@ func bundleLedgerFiles(m *bundleModel, runDir string) (map[string][]byte, map[st
 		}
 		if !copied {
 			files["journal/multiflow-jobs.jsonl"] = []byte("{\"status\":\"not-recorded\",\"reason\":\"multiflow-jobs.jsonl missing in run dir (multiflow off, no signal triggered a job, or pre-Lane-B run); job proof unavailable for this run -- seeded flows ka decision journal/routing-ledger.jsonl me hai\"}\n")
+		}
+	}
+	// NEXT16B: multiflow-accounting.jsonl bhi bundle me --
+	// registry rows ab is ledger ke recorded scheduling
+	// verdict cite karti hain, to bundle reader/regeneration
+	// ke paas wahi saboot hona chahiye (pehle ledger run dir
+	// me reh jata tha, bundle me sirf multiflow-jobs tha).
+	// Absent = named not-recorded, kabhi silent absence nahi.
+	{
+		copied := false
+		for _, cand := range []string{"multiflow-accounting.jsonl", filepath.Join("journal", "multiflow-accounting.jsonl"), filepath.Join("discovery", "multiflow-accounting.jsonl")} {
+			if data, err := os.ReadFile(filepath.Join(runDir, cand)); err == nil && len(data) > 0 {
+				files["journal/multiflow-accounting.jsonl"] = []byte(redactArtifactText("journal/multiflow-accounting.jsonl", data))
+				copied = true
+				break
+			}
+		}
+		if !copied {
+			files["journal/multiflow-accounting.jsonl"] = []byte("{\"status\":\"not-recorded\",\"reason\":\"multiflow-accounting.jsonl missing in run dir (multiflow off or pre-lane4 run); recorded scheduling verdict unavailable for this run, signal/not-scheduled rows keep the honest-unknown reason\"}\n")
 		}
 	}
 	// Lane J1: altflow.json + budget-tail.json ship in every
@@ -2159,7 +2274,7 @@ func howItWorkedDoc(m *bundleModel) *pdfDoc {
 	d.h1("3. Skipped, blocked and failed - reason and fix")
 	anyGap := false
 	for _, s := range m.Scorecard {
-		if s.Status == "skipped" || s.Status == "blocked" || s.Status == "failed" || s.Status == "timeout" || s.Status == "not-applicable" || s.Status == "no-signal" || s.Status == "degraded-empty" {
+		if s.Status == "skipped" || s.Status == "blocked" || s.Status == "failed" || s.Status == "timeout" || s.Status == "not-applicable" || s.Status == "no-signal" || s.Status == "degraded-empty" || s.Status == "degraded:partial" {
 			anyGap = true
 			d.h2(s.Module + " - " + s.Status)
 			if s.Reason != "" {

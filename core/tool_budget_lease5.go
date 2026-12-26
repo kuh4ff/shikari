@@ -75,7 +75,7 @@ func leaseNext5Rate(tool string, argv []string, stdin string) (int, bool) {
 func lease5ZaproxyRate(argv []string) (int, bool) {
 	// Shape: -cmd, ek -quickurl URL, -config keys sirf
 	// scanner.threadPerHost=1 + ek ratelimit rule.
-	if !argvHasFlag(argv, "-cmd") {
+	if !argvHasFlagBeforeTerminator(argv, "-cmd") { // NEXT16B
 		return 0, false
 	}
 	if argvHasFlag(argv, "-daemon", "-autorun", "-quickprogress") {

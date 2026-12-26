@@ -25,7 +25,7 @@ func laneBRows(t *testing.T) []registryRow {
 	return rows
 }
 
-// Census combine: 110 + 14 + 15 + 13 + 0 = 152, dedup by tool id.
+// Census combine: 111 + 14 + 14 + 13 + 0 = 152 (next9 cewl flip), dedup by tool id.
 func TestLaneBCatalogCensus(t *testing.T) {
 	rows := laneBRows(t)
 	byClass := map[string]int{}
@@ -46,8 +46,8 @@ func TestLaneBCatalogCensus(t *testing.T) {
 		byClass[r.Class]++
 	}
 	want := map[string]int{
-		tools.FlowWebPipeline: 110, tools.FlowCatalogOnly: 14,
-		tools.FlowOfflineAnalysis: 15, tools.FlowNetwork: 13,
+		tools.FlowWebPipeline: 111, tools.FlowCatalogOnly: 14,
+		tools.FlowOfflineAnalysis: 14, tools.FlowNetwork: 13,
 		tools.FlowWireless: 0,
 	}
 	total := 0
@@ -107,13 +107,14 @@ func TestLaneBNonWebRowsNamedReasonAction(t *testing.T) {
 	// Manual/feeds split OS-dependent hai: linux-only non-web
 	// tool Windows par not-applicable (manual bucket, WSL route
 	// reason me), Linux par blocked/skipped (feeds bucket).
-	// Dono pin gin kar: windows 40/2, linux 29/13.
-	wantManual, wantFeeds := 29, 13
+	// Dono pin gin kar: windows 39/2, linux 29/12 (next9:
+	// cewl web-pipeline, non-web 42->41).
+	wantManual, wantFeeds := 29, 12
 	if runtime.GOOS == "windows" {
-		wantManual, wantFeeds = 40, 2
+		wantManual, wantFeeds = 39, 2
 	}
-	if nonWeb != 42 || manual != wantManual || feeds != wantFeeds {
-		t.Errorf("non-web=%d manual=%d feeds=%d, want 42/%d/%d on %s (post delete-catalog)", nonWeb, manual, feeds, wantManual, wantFeeds, runtime.GOOS)
+	if nonWeb != 41 || manual != wantManual || feeds != wantFeeds {
+		t.Errorf("non-web=%d manual=%d feeds=%d, want 41/%d/%d on %s (post delete-catalog)", nonWeb, manual, feeds, wantManual, wantFeeds, runtime.GOOS)
 	}
 	// Keyword-trap regressions: pehle ye galat action dete the.
 	// awscli/beef-xss/aircrack-ng delete-catalog me gaye;
@@ -143,8 +144,8 @@ func TestLaneBReportMDClassHisaab(t *testing.T) {
 	}
 	for _, want := range []string{
 		"Tool classes -- catalog ka hisaab",
-		"web-pipeline: 110", "catalog-only: 14",
-		"offline-analysis: 15", "network: 13", "wireless: 0",
+		"web-pipeline: 111", "catalog-only: 14",
+		"offline-analysis: 14", "network: 13", "wireless: 0",
 		"class: catalog-only", "class: offline-analysis", "class: network",
 		"ek bhi tool miss nahi",
 	} {
@@ -187,8 +188,8 @@ func TestLaneBMultiflowMissHisaab(t *testing.T) {
 		t.Errorf("seeded tools=%d flows=%d, want 152/443", len(seededTools), totalFlows)
 	}
 	wantFlows := map[string]int{
-		tools.FlowWebPipeline: 338, tools.FlowCatalogOnly: 36,
-		tools.FlowOfflineAnalysis: 40, tools.FlowNetwork: 29,
+		tools.FlowWebPipeline: 341, tools.FlowCatalogOnly: 36,
+		tools.FlowOfflineAnalysis: 37, tools.FlowNetwork: 29,
 		tools.FlowWireless: 0,
 	}
 	for class, n := range wantFlows {

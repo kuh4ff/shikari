@@ -117,6 +117,15 @@ func sqlmapTargetFromCandidate(cd core.Candidate) (sqlmapTarget, string) {
 		// sirf --approve payloads par chal pada (lab proof);
 		// exploit-class gate sacred hai, woh faisla parent ka.
 		if !strings.Contains(cd.URL, "[PAYLOAD]") {
+			// NEXT15: reason sach karo -- twin EV-NOSQL-001 URL
+			// me %5BPAYLOAD%5D hai, "no placeholder" jhooth tha
+			// aur user ko placeholder rakhne ka galat action
+			// milta tha. Rebuild ab bhi held hai (upar NOTE:
+			// exploit-class gate sacred, faisla parent ka);
+			// sirf wajah ka naam sahi hai.
+			if strings.Contains(strings.ToUpper(cd.URL), "%5BPAYLOAD%5D") {
+				return sqlmapTarget{}, "query URL has only percent-encoded [PAYLOAD] placeholder (%5BPAYLOAD%5D), no literal [PAYLOAD] -- confirmer rebuild held (exploit-class gate decision pending)"
+			}
 			return sqlmapTarget{}, "query URL has no [PAYLOAD] placeholder"
 		}
 		return sqlmapTarget{

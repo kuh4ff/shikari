@@ -188,7 +188,7 @@ func BuildScanArgv(flowID, target string, attrs map[string]string, rate int) ([]
 			u = strings.TrimSuffix(u, "/") + "/FUZZ"
 		}
 		argv := []string{"ffuf", "-u", u, "-w", wl, "-mc", "200,301,302,403",
-			"-s", "-rate", r, "-t", "2", "-ac", "-timeout", "5"}
+			"-s", "-json", "-rate", r, "-t", "2", "-ac", "-timeout", "5"}
 		if hdr, herr := scanHeaderOptional(flowID, attrs); herr != nil {
 			return nil, herr
 		} else if hdr != "" {
@@ -234,7 +234,7 @@ func BuildScanArgv(flowID, target string, attrs map[string]string, rate int) ([]
 			return nil, scanGap(flowID, "domain (vhost suffix)")
 		}
 		return []string{"ffuf", "-u", base, "-H", "Host: FUZZ." + domain,
-			"-w", wl, "-mc", "200,301,302,403", "-s", "-rate", r,
+			"-w", wl, "-mc", "200,301,302,403", "-s", "-json", "-rate", r,
 			"-t", "2", "-ac", "-timeout", "5"}, nil
 
 	case "ffuf.param-fuzz":
@@ -254,9 +254,12 @@ func BuildScanArgv(flowID, target string, attrs map[string]string, rate int) ([]
 		q := u.Query()
 		q.Set(param, "FUZZ")
 		u.RawQuery = q.Encode()
+		// Next10: param-fuzz par -ac nahi -- echo endpoint
+		// calibration sab filter kar deti thi (lab proof
+		// NEXT10.md). -json NDJSON parser ke liye.
 		return []string{"ffuf", "-u", u.String(), "-w", wl,
-			"-mc", "200,301,302,403", "-s", "-rate", r, "-t", "2",
-			"-ac", "-timeout", "5"}, nil
+			"-mc", "200,301,302,403", "-s", "-json", "-rate", r, "-t", "2",
+			"-timeout", "5"}, nil
 
 	// ---- arjun ------------------------------------------
 	case "arjun.hidden-params", "arjun.json-body-params", "arjun.f3-import-mode",

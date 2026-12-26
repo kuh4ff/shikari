@@ -43,13 +43,14 @@ func leaseNext2Rate(tool string, argv []string) bool {
 		if urls != 1 || succURLTokens(argv) != 1 {
 			return false
 		}
-		if v, ok := argvFlagValue(argv, "--method"); ok &&
-			!strings.EqualFold(strings.TrimSpace(v), "GET") {
-			return false
-		}
-		if v, ok := argvFlagValue(argv, "-method"); ok &&
-			!strings.EqualFold(strings.TrimSpace(v), "GET") {
-			return false
+		// NEXT16B: har --method occurrence GET (duplicate
+		// GET phir POST pehle pass ho jata tha).
+		for _, name := range []string{"--method", "-method"} {
+			for _, v := range argvFlagValues(argv, name) {
+				if !strings.EqualFold(strings.TrimSpace(v), "GET") {
+					return false
+				}
+			}
 		}
 		return succFlagIntAtMost(argv, 1, "-threads", "--threads")
 	case "cdncheck":
@@ -104,10 +105,20 @@ func leaseNext2Rate(tool string, argv []string) bool {
 		// resolve hota hai (~2000 variant) -- woh f1
 		// registration-check shape named rehti hai; -r ke
 		// saath sirf local generation, network 0.
-		if !argvHasFlag(argv, "-r", "--no-resolve") {
+		if !argvHasFlagBeforeTerminator(argv, "-r", "--no-resolve") { // NEXT16B: -- ke baad -r positional hai
 			return false
 		}
 		if argvHasFlag(argv, "-p", "--popularity") {
+			return false
+		}
+		// NEXT17: urlcrazy Ruby OptionParser hai,
+		// --pop = --popularity abbreviation refusal
+		// se bachta tha (lab verify). Long
+		// allowlist: --no-resolve pin + value wale
+		// --format/--output/--keyboard exact,
+		// baaki refuse.
+		if argvLongNotAllowed(argv, "--no-resolve",
+			"--format", "--output", "--keyboard") {
 			return false
 		}
 		positional := 0

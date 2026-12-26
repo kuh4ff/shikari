@@ -301,7 +301,7 @@
     "darwin/arm64"
    ],
    "safe_note": "Passive-first enumeration; active brute-force only where the program allows it.",
-   "package": "github.com/shafiqaimanx/subEX@latest"
+   "package": "github.com/shafiqaimanx/subEX@v0.3.0"
   },
   {
    "name": "sigsubs",
@@ -315,7 +315,7 @@
     "darwin/arm64"
    ],
    "safe_note": "Passive-first enumeration; active brute-force only where the program allows it.",
-   "package": "github.com/drsigned/sigsubs/cmd/sigsubs@latest"
+   "package": "github.com/drsigned/sigsubs/cmd/sigsubs@v1.3.0"
   },
   {
    "name": "sdlookup",
@@ -555,7 +555,7 @@
     "darwin/arm64"
    ],
    "safe_note": "PINNED v1 grammar (--input/--complete/--output, --timeout int; installed binary help-verified 16 Dec). Catalog previously named /v2 whose flags differ (-input/-threads/-timeout duration): installing v2 would break every wired argv. Migrate to v2 only with argv+fixture change together.",
-   "package": "github.com/003random/getJS@latest"
+   "package": "github.com/003random/getJS@v1.0.0"
   },
   {
    "name": "sourcemapper",
@@ -670,6 +670,7 @@
    "safe_note": "Sends many requests; use only on authorized targets and throttle to avoid DoS.",
    "repo": "Sh1Yo/x8",
    "asset": "x86_64-linux-x8.gz",
+   "version": "v4.3.0",
    "asset_windows": "x86-windown-x8.zip"
   },
   {
@@ -797,7 +798,7 @@
     "darwin/arm64"
    ],
    "safe_note": "Offline URL dedup/normaliser on captured URL lists; output is a hygiene view, originals kept flagged superseded, never silently deleted. Query values redacted in samples, counts+drop reasons recorded, filters pinned+recorded.",
-   "package": "uro"
+   "package": "uro==1.0.2"
   },
   {
    "name": "unew",
@@ -811,7 +812,8 @@
     "darwin/arm64"
    ],
    "safe_note": "Canonical dedup-append utility. 0 new lines is success, not failure.",
-   "package": "github.com/dwisiswant0/unew@latest"
+   "package": "github.com/dwisiswant0/unew@latest",
+   "probe": "stdin"
   },
   {
    "name": "gf",
@@ -853,7 +855,7 @@
     "darwin/arm64"
    ],
    "safe_note": "Read-only reconnaissance; run only against in-scope targets.",
-   "package": "github.com/hakluke/hakip2host@latest"
+   "package": "github.com/hakluke/hakip2host@v0.0.0-20220427004646-da8b628d62c8"
   },
   {
    "name": "jsluice",
@@ -867,7 +869,7 @@
     "darwin/arm64"
    ],
    "safe_note": "Staged in-scope JS only, never remote URLs as args; secret values hashed, never stored or verified.",
-   "package": "github.com/BishopFox/jsluice/cmd/jsluice@latest"
+   "package": "github.com/BishopFox/jsluice/cmd/jsluice@v0.0.0-20240110145140-0ddfab153e06"
   },
   {
    "name": "jsleak",
@@ -979,7 +981,7 @@
     "darwin/arm64"
    ],
    "safe_note": "Dependency reachability check on captured Go source/binary. Vulnerability DB fetch is network egress - snapshot mode preferred, live DB only on explicit approve; GOPROXY=off for source mode. Only symbol-level hits are candidates.",
-   "package": "golang.org/x/vuln/cmd/govulncheck@latest"
+   "package": "golang.org/x/vuln/cmd/govulncheck@v1.11.0"
   },
   {
    "name": "interactsh-client",
@@ -1239,7 +1241,7 @@
     "windows/amd64"
    ],
    "safe_note": "Automated SQLi detection; use --batch --safe, never dump real user data.",
-   "package": "sqlmap"
+   "package": "sqlmap==1.10.12"
   },
   {
    "name": "nikto",
@@ -1302,6 +1304,7 @@
    "safe_note": "Recursive content discovery. Official Windows x86_64 release + WSL apt (either lane). --rate-limit is PER-DIRECTORY: pin -L 1 so per-directory equals the global per-host budget; defaults (50 threads, depth 4) never run. Authorized targets only.",
    "repo": "epi052/feroxbuster",
    "asset": "x86_64-linux-feroxbuster.tar.gz",
+   "version": "v2.14.0",
    "asset_windows": "x86_64-windows-feroxbuster.exe.zip"
   },
   {
@@ -1397,7 +1400,7 @@
    "platforms": [
     "linux/amd64"
    ],
-   "safe_note": "Wordlist generation only; feeds other tools and sends no traffic itself.",
+   "safe_note": "Live spider: cewl -d 2 -m 5 --lowercase -w <file> <base> in-scope base ko depth 2 spider karta hai (traffic bhejta hai, same-host only, max 4 bases, 300s/base); wordlist ffuf/gobuster/dirsearch ko feed hoti hai. Signal-gated, plain on-demand nahi.",
    "package": "cewl"
   },
   {
@@ -1495,7 +1498,7 @@
     "windows/amd64"
    ],
    "safe_note": "Manual proxy workbench, own traffic only; SHIKARI built-in intercept is hunt default. Loopback bind default, LAN/transparent/reverse/socks5 = approve+attest. Captures encrypted/redacted, CA per-engagement, cert-only export, addons pinned/reviewed only.",
-   "package": "mitmproxy"
+   "package": "mitmproxy==12.3.2"
   },
   {
    "name": "zaproxy",
@@ -1654,6 +1657,7 @@
    "safe_note": "JSON filter utility, manual only. Filters are code: --rawfile/$ENV read local files - forbidden in recipes. -r output can inject lines into host lists - re-validate scope after. Size cap, no slurp on large input.",
    "repo": "jqlang/jq",
    "asset": "jq-linux-amd64",
+   "version": "jq-1.8.2",
    "asset_windows": "jq-windows-amd64.exe"
   },
   {
@@ -1775,7 +1779,7 @@
     "windows/amd64"
    ],
    "safe_note": "MANUAL:infrastructure (batch06): manual validator transport only, never auto-run; apt httpie package provides http/https binaries.",
-   "package": "httpie"
+   "package": "httpie==3.2.4"
   },
   {
    "name": "gitleaks",
@@ -1790,6 +1794,7 @@
    "safe_note": "Secret scanner, feature-complete upstream (pin version). Official Windows x64 zip + WSL apt (either lane; native 8.30.1 verified). Verbs: git (history) / dir (files) / stdin; detect/protect deprecated since 8.19, never emit. Exit 1 = findings, not failure. Own repos/files only; found secrets are leads, rotate, never use.",
    "repo": "gitleaks/gitleaks",
    "asset": "gitleaks_{version}_linux_x64.tar.gz",
+   "version": "v8.30.1",
    "asset_windows": "gitleaks_{version}_windows_x64.zip"
   },
   {
@@ -1840,7 +1845,7 @@
     "darwin/arm64"
    ],
    "safe_note": "Sends many requests; use only on authorized targets and throttle to avoid DoS.",
-   "package": "dirsearch"
+   "package": "dirsearch==0.5.0"
   },
   {
    "name": "arjun",
@@ -1854,7 +1859,7 @@
     "darwin/arm64"
    ],
    "safe_note": "Sends many requests; use only on authorized targets and throttle to avoid DoS.",
-   "package": "arjun"
+   "package": "arjun==2.2.7"
   },
   {
    "name": "ghauri",
@@ -1868,7 +1873,7 @@
     "darwin/arm64"
    ],
    "safe_note": "Injection testing only on authorized targets; use non-destructive options and never dump real user data.",
-   "package": "git+https://github.com/r0oth3x49/ghauri.git",
+   "package": "git+https://github.com/r0oth3x49/ghauri.git@18e367781caca5f9783a242f34aa90164edc902a",
    "module": "ghauri"
   },
   {
@@ -1883,7 +1888,7 @@
     "darwin/arm64"
    ],
    "safe_note": "Public sources only; never use to harass, stalk or dox individuals.",
-   "package": "shodan"
+   "package": "shodan==1.31.0"
   },
   {
    "name": "censys",
@@ -1897,7 +1902,7 @@
     "darwin/arm64"
    ],
    "safe_note": "Public sources only; never use to harass, stalk or dox individuals.",
-   "package": "censys"
+   "package": "censys==2.3.0"
   },
   {
    "name": "cloud-enum",
@@ -1923,7 +1928,7 @@
     "darwin/arm64"
    ],
    "safe_note": "Offline scan of captured Python source only; hits are candidates, prove live before reporting. Zero files scanned = coverage FAILED, never clean.",
-   "package": "bandit"
+   "package": "bandit==1.9.4"
   },
   {
    "name": "trivy",
@@ -1938,6 +1943,7 @@
    "safe_note": "Manual offline artefact scanner (image/fs/SBOM/IaC you own or are authorized to review); DB download on first run is egress, stale-DB warning if skipped. Secret findings hash-only (rule+file+sha256, never raw match). Parse JSON regardless of exit code.",
    "repo": "aquasecurity/trivy",
    "asset": "trivy_{version}_Linux-64bit.tar.gz",
+   "version": "v0.77.0",
    "asset_windows": "trivy_{version}_windows-64bit.zip"
   },
   {
@@ -1952,7 +1958,8 @@
    ],
    "safe_note": "Passive-first enumeration; active brute-force only where the program allows it.",
    "repo": "findomain/findomain",
-   "asset": "findomain-{os}.zip"
+   "asset": "findomain-{os}.zip",
+   "version": "11.0.0"
   },
   {
    "name": "graphw00f",
@@ -2140,6 +2147,7 @@
    "safe_note": "Secret scan staged files offline, hash-only; --validate/--score-scope default hard-off, separate approve:secret-validation. Apache-2.0.",
    "repo": "praetorian-inc/titus",
    "asset": "titus-{os}-{arch}",
+   "version": "v1.3.1",
    "asset_windows": "titus-windows-amd64.exe",
    "asset_linux": "titus-linux-amd64"
   },

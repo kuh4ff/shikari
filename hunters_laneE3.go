@@ -152,16 +152,50 @@ func ChainHopState(probed bool, confirmed bool, blocked bool) string {
 // luna-off / partial-chunks is starved/blocked/degraded, never
 // ran-clean and never failed. Other statuses pass through.
 func normalizeHunterRowState(status, reason string) string {
+	d := strings.ToLower(reason)
+	if strings.Contains(d, "degraded:partial alternate-only") {
+		// NEXT17: an alternate-only detail is alternate-arm
+		// evidence by construction, whatever gate its closing
+		// "next: ..." action names (H06 --approve graphql,
+		// H03 own HAR, H24 shikari discover). The gate checks
+		// below read those words as the row state and erased
+		// the alternate work; the gate stays named in the
+		// reason and in the partial-cause breakup instead.
+		// A primary reason never carries this exact phrase.
+		return string(StateDegradedPartial)
+	}
+	if status == "blocked" {
+		// NEXT13: a gated module journals blocked with the
+		// exact missing approval/input ("needs --approve
+		// graphql", "needs --har <trace.har>"). Name which
+		// gate, same states the ran/failed relabel below
+		// mints, instead of a bare blocked the report cannot
+		// act on. Other blocked reasons pass through.
+		switch {
+		case strings.Contains(d, "needs --approve"):
+			return string(StateBlockedApprove)
+		case strings.Contains(d, "needs --har") ||
+			(strings.Contains(d, "config") && strings.Contains(d, "missing")):
+			return string(StateBlockedConfig)
+		}
+		return status
+	}
+	if status == "skipped" && strings.Contains(d, "other-command") {
+		// NEXT14: journal-evidence other-command hunters (H24/
+		// H36/H55/H60 in NEXT13 lab) read plain skipped although
+		// the no-evidence path mints not-covered:other-command
+		// for the identical shape -- one row, two truths.
+		return string(StateNotCovered)
+	}
 	if status != "ran" && status != "failed" && status != "done" {
 		return status
 	}
-	d := strings.ToLower(reason)
 	switch {
 	case strings.Contains(d, "other-command") || strings.Contains(d, "not covered by this hunt"):
 		return string(StateNotCovered)
-	case strings.Contains(d, "config") && strings.Contains(d, "missing"):
+	case strings.Contains(d, "needs --har") || (strings.Contains(d, "config") && strings.Contains(d, "missing")):
 		return string(StateBlockedConfig)
-	case strings.Contains(d, "approve") && (strings.Contains(d, "missing") || strings.Contains(d, "not granted") || strings.Contains(d, "required")):
+	case strings.Contains(d, "needs --approve") || (strings.Contains(d, "approve") && (strings.Contains(d, "missing") || strings.Contains(d, "not granted") || strings.Contains(d, "required"))):
 		return string(StateBlockedApprove)
 	case strings.Contains(d, "blocked:session") || strings.Contains(d, "no live session") || strings.Contains(d, "session-pair missing"):
 		return string(StateBlockedSession)

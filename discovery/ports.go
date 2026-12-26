@@ -933,14 +933,20 @@ func runToolCmdDirHard(outDir, name, dir string, timeoutSec, hardCapSec int, std
 		if blocked := classifyToolFailure(name, exit, errW.tailString()); blocked != "" {
 			note = blocked + ": " + note
 			if strings.HasPrefix(blocked, "CLEAN:") {
-				// Lane J1 clean negative (sourcemapper 404 map):
-				// degraded-empty, not failed; the remaining JS
-				// files still get checked (no breaker trip).
-				status = "degraded-empty"
-				note += "; degraded-empty (clean negative)"
+				// NEXT12: clean negative is a definitive verdict
+				// (sourcemapper: no sourcemap URL in the JS, or
+				// .map 404) -- the tool RAN and answered. It was
+				// degraded-empty (Lane J1), which reads as
+				// unproven; favirecon verdict precedent says a
+				// definitive negative is done, not degraded.
+				// Remaining JS files still get checked (no
+				// breaker trip: RunSourceMapper keys the breaker
+				// on failed/timeout only).
+				status = "ok"
+				note += "; clean negative (definitive verdict, exit 1 tolerated)"
 			}
 		}
-		if status != "degraded-empty" {
+		if status != "ok" {
 			status = "failed"
 		}
 	}
@@ -1009,7 +1015,13 @@ func runToolCmdDirHard(outDir, name, dir string, timeoutSec, hardCapSec int, std
 	if status != "ok" {
 		errStr = note
 	}
-	core.JournalToolRun(name, argv, exit, ms, buf.Bytes(), []byte(errW.tailString()), errStr)
+	if status == "ok" && exit != 0 {
+		// NEXT12 clean negative: exit 1 is the verdict, not a
+		// failure -- tolerated journal (raw exit still recorded).
+		core.JournalToolRunTolerated(name, argv, exit, ms, buf.Bytes(), []byte(errW.tailString()), note)
+	} else {
+		core.JournalToolRun(name, argv, exit, ms, buf.Bytes(), []byte(errW.tailString()), errStr)
+	}
 	if lease != nil {
 		core.ReportSubprocessOutcome(leaseHosts, buf.String()+" "+errW.tailString())
 		core.AddToolRequestsEstimate(int64(lease.Rate) * ms / 1000)
@@ -1066,6 +1078,12 @@ func toolChildEnv(env []string) []string {
 func classifyToolFailure(name string, exit int, stderrTail string) string {
 	lower := strings.ToLower(stderrTail)
 	switch {
+	case name == "sourcemapper" && strings.Contains(lower, "no sourcemap url found"):
+		// NEXT12 lab: twin app.js has no sourceMappingURL;
+		// sourcemapper fetched the JS and answered "No
+		// sourcemap URL found", exit 1. Definitive negative,
+		// same class as the 404-map case below -- was failed.
+		return "CLEAN:no-sourcemap (JS fetched, no sourceMappingURL in it; exit 1 is the verdict)"
 	case name == "sourcemapper" && strings.Contains(lower, "non-200 status code: 404") && strings.Contains(lower, "error parsing json"):
 		// Lane J1: the .map URL 404s and sourcemapper tries
 		// to parse the 404 body as JSON, exit 1. That is a

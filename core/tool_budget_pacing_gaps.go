@@ -122,6 +122,12 @@ func isPacingFlag(tool, name string) bool {
 	if notPacingTools[tool] {
 		return false
 	}
+	// NEXT14: jin tools ke paas asal delay/sleep/throttle
+	// flag hai hi nahi, un par invented flag naam pacing
+	// nahi hai (tool_budget_next14.go evidence).
+	if toolHasNoRateOrPacingFlag(tool) {
+		return false
+	}
 	if laneLPacingSeconds[tool][name] || laneLPacingMs[tool][name] ||
 		laneLPacingDuration[tool][name] {
 		return true
@@ -164,6 +170,9 @@ func argvParallelism(tool string, argv []string) (int, bool) {
 	par := 1
 	seen := false
 	for i, a := range argv {
+		if a == "--" {
+			break // NEXT16B: terminator ke baad positional
+		}
 		name, val, hasVal := a, "", false
 		if eq := strings.Index(a, "="); eq > 0 && strings.HasPrefix(a, "-") {
 			name, val, hasVal = a[:eq], a[eq+1:], true
@@ -175,7 +184,13 @@ func argvParallelism(tool string, argv []string) (int, bool) {
 		case "--threads", "-threads", "--worker", "--workers",
 			"--concurrency", "-concurrency", "--max-threads":
 			if n, err := strconv.Atoi(strings.TrimSpace(val)); err == nil && n > 0 {
-				par = n
+				// NEXT16B: duplicate long flag ka max
+				// (--threads 50 --threads 1 pehle par=1
+				// deta tha); short flag product pehle
+				// se conservative hai.
+				if !seen || n > par {
+					par = n
+				}
 				seen = true
 			}
 		case "-t", "-c", "-W", "-x", "-j":
@@ -204,11 +219,27 @@ func argvParallelism(tool string, argv []string) (int, bool) {
 
 // pacingRateFromArgv derives req/sec from pacing flags:
 // rate = ceil(parallelism * 1000 / delayMs), clamped 1..5 by
-// the caller. The slowest (largest) delay wins when several
-// pacing flags ride together.
+// the caller. NEXT16B: the fastest (smallest) delay wins --
+// duplicate pacing flags me tool kaunsi occurrence lega
+// per-tool hai, conservative reservation hi sach hai.
 func pacingRateFromArgv(tool string, argv []string) (int, bool) {
+	// NEXT15: wrapper/alias argv me asal tool no-pacing
+	// hai to invented --delay pacing nahi banta, chahe
+	// argv[0] python3/wsl hi kyun na ho.
+	if argvHasNoRateOrPacingTool(argv) {
+		return 0, false
+	}
+	if ratePacingAbbrevTrap(argv) {
+		// NEXT17: --thr 50 / --del 0.01 abbreviation
+		// tool asal flag padhta hai, pacing hisaab
+		// use dekhta hi nahi -- refuse.
+		return 0, false
+	}
 	delayMs := 0.0
 	for i, a := range argv {
+		if a == "--" {
+			break // NEXT16B: terminator ke baad pacing positional hai
+		}
 		name, val, hasVal := a, "", false
 		if eq := strings.Index(a, "="); eq > 0 && strings.HasPrefix(a, "-") {
 			name, val, hasVal = a[:eq], a[eq+1:], true
@@ -226,7 +257,11 @@ func pacingRateFromArgv(tool string, argv []string) (int, bool) {
 		if !ok {
 			return 0, false
 		}
-		if ms > delayMs {
+		// NEXT16B: sabse chhoti delay (sabse tez) --
+		// duplicate pacing flag me tool kaunsi lega
+		// per-tool hai; badi delay gin-na under-reserve
+		// jhootha lease tha (--sleep=1000 --sleep=10).
+		if delayMs == 0 || ms < delayMs {
 			delayMs = ms
 		}
 	}
@@ -291,6 +326,9 @@ func singleShotRate(tool string, argv []string) bool {
 // cannot outrun the granted lease slice:
 // delayMs >= parallelism * 1000 / grant.
 func rewritePacingForGrant(tool string, argv []string, grant int) []string {
+	if argvHasNoRateOrPacingTool(argv) {
+		return argv
+	}
 	par, ok := argvParallelism(tool, argv)
 	if !ok || grant < 1 {
 		return argv
@@ -298,6 +336,9 @@ func rewritePacingForGrant(tool string, argv []string, grant int) []string {
 	wantMs := float64(par) * 1000 / float64(grant)
 	out := append([]string{}, argv...)
 	for i, a := range out {
+		if a == "--" {
+			break // NEXT16B: positional token rewrite nahi
+		}
 		name, val, hasVal := a, "", false
 		if eq := strings.Index(a, "="); eq > 0 && strings.HasPrefix(a, "-") {
 			name, val, hasVal = a[:eq], a[eq+1:], true

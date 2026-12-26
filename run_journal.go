@@ -257,6 +257,38 @@ func loadRunJournal(runDir string) *journalData {
 					Status: st, Reason: redactBundleText(ev.Detail), TS: ev.TS,
 					DurationMS: ev.Ms, Source: "events.jsonl",
 				})
+			case "altflow_done":
+				// NEXT17: alternate-flow completion was silently
+				// dropped here -- the switch had no altflow_done
+				// case, so 43 alternate-ran hunters (NEXT16B lab)
+				// never reached the registry: 25 of them read
+				// skipped/starved/other-command/blocked although
+				// the alternate arm consumed real inventory and
+				// benign probes, and degraded:partial was 0.
+				// Lane J3's fold assumed altflow records arrive
+				// as hunter records; they arrive as their own
+				// event type by design (never a hunter_done, so
+				// distinct-hunter counting cannot inflate).
+				// Fold ONLY a consumed alternate (verdict done +
+				// degraded:partial alternate-only detail) as a
+				// hunter record with explicit degraded:partial
+				// status: rank 4 in the registry fold, so a
+				// genuine primary ran (6) still wins and the
+				// primary gate/surface reason is replaced by the
+				// alternate detail that names the one unblocking
+				// action. An alternate that consumed nothing
+				// (verdict skipped, no-surface detail) is not
+				// evidence of work and mints no record; its
+				// detail stays in journal/altflow.json.
+				if ev.Verdict == "done" && ev.Item != "" &&
+					strings.Contains(strings.ToLower(ev.Detail), "degraded:partial alternate-only") {
+					j.Records = append(j.Records, journalRecord{
+						ID: fmt.Sprintf("ev-altflow-%04d", len(j.Records)+1), Kind: "hunter",
+						Name: redactBundleText(ev.Item), Module: redactBundleText(ev.Item),
+						Status: "degraded:partial", Reason: redactBundleText(ev.Detail), TS: ev.TS,
+						DurationMS: ev.Ms, Source: "events.jsonl",
+					})
+				}
 			case "strategy_outcome":
 				// Final engine verdict per tool. Without this
 				// fold favirecon (verdict=error, every base
@@ -327,6 +359,7 @@ func loadRunJournal(runDir string) *journalData {
 	}
 	// 3. Checkpoints (hunter/step outcomes).
 	if data, err := os.ReadFile(filepath.Join(runDir, "checkpoints.jsonl")); err == nil {
+		var cks []ckptLine
 		for _, line := range strings.Split(string(data), "\n") {
 			line = strings.TrimSpace(line)
 			if line == "" {
@@ -339,11 +372,54 @@ func loadRunJournal(runDir string) *journalData {
 			if candidateIDRe.MatchString(ck.Item) {
 				continue // candidate IDs are never modules
 			}
+			cks = append(cks, ck)
+		}
+		// NEXT13 accounting audit: a "running" checkpoint is a
+		// start marker, not an outcome. Folding every running
+		// record as failed (rank 5) outranked the same module's
+		// real blocked/skipped verdict (rank 3/2), so gated
+		// modules that never ran (h06 needs --approve graphql,
+		// h08 race, burp-otp needs --har) reported registry
+		// "failed" -- 17 running folds vs 14 done + 3 skipped
+		// terminal records in the NEXT12 lab journal, every
+		// running superseded. A running record with a later
+		// terminal checkpoint for the same step+item is
+		// superseded and emits no journal record; only an
+		// orphan running (no later terminal: killed or
+		// interrupted mid-module) is failed, with the reason
+		// named instead of blank.
+		for i, ck := range cks {
+			status := normalizeJournalStatus(ck.Status)
+			reason := redactBundleText(ck.Detail)
+			if strings.EqualFold(strings.TrimSpace(ck.Status), "running") {
+				superseded := false
+				for _, later := range cks[i+1:] {
+					if later.Step == ck.Step && later.Item == ck.Item &&
+						!strings.EqualFold(strings.TrimSpace(later.Status), "running") {
+						superseded = true
+						break
+					}
+				}
+				if superseded {
+					continue
+				}
+				// Named even when the checkpoint detail is
+				// non-empty: the report bundle is generated
+				// while the report step itself is still
+				// running, so its own running record lands
+				// here with detail "md,html,sarif" -- a bare
+				// detail reads as a cryptic failure.
+				if reason == "" {
+					reason = "checkpoint still running at report time: module started but never finished (killed or interrupted mid-module)"
+				} else {
+					reason += " -- checkpoint still running at report time: step started but no terminal checkpoint yet (killed/interrupted, or this bundle was generated mid-step)"
+				}
+			}
 			j.Records = append(j.Records, journalRecord{
 				ID: fmt.Sprintf("ckpt-%04d", len(j.Records)+1), Kind: "checkpoint",
 				Name: redactBundleText(ck.Item), Module: redactBundleText(ck.Item),
-				Status: normalizeJournalStatus(ck.Status),
-				Reason: redactBundleText(ck.Detail), TS: ck.TS,
+				Status: status,
+				Reason: reason, TS: ck.TS,
 				Source: "checkpoints.jsonl",
 			})
 		}
@@ -795,6 +871,166 @@ type runApprovals struct {
 	// was granted this run, so a no-evidence tool is never
 	// classified blocked:approve-gated.
 	AutoApprove bool
+	// Resolution is the hunt-time binary-resolution snapshot
+	// (install-consent.json plan, NEXT14): which catalog tools
+	// resolved on the hunt machine under the hunt env. Report
+	// regeneration classifies no-evidence rows from THIS, never
+	// from the report-time PATH/HOME/SHIKARI_TOOLS_DIR -- NEXT13
+	// lab proof: one report re-run under a wrong env moved
+	// skipped 46->31 / blocked 61->76 although the hunt journal
+	// never changed. Nil (old run, plan-unavailable) falls back
+	// to live resolution and the reason says so.
+	Resolution *resolutionSnapshot
+	// Scheduling is the recorded per-flow scheduling verdict
+	// from multiflow-accounting.jsonl (NEXT16B): latest
+	// checkpoint per distinct flow, grouped by tool. The
+	// ledger existed since lane4 (443 distinct flows, states
+	// not-triggered/producer-missing/blocked/deferred/manual)
+	// but registry classification never read it, so 22 lab
+	// rows (signal 11 + not-scheduled 11) read "verdict
+	// journal me recorded nahi (unknown)" although the
+	// verdict WAS recorded -- and several statuses were
+	// wrong against it (sslscan/whois/openssl/sigsubs flows
+	// all not-applicable on an IP-literal plain-http twin,
+	// testssl/dnsrecon approve-required, cloud-enum/gotator/
+	// s3enum missing-input). Nil/absent ledger (old run,
+	// multiflow off) keeps the NEXT15 honest-unknown reason.
+	Scheduling map[string]*schedulingVerdict
+}
+
+// schedulingFlowVerdict is one distinct seeded flow's latest
+// recorded scheduling verdict.
+type schedulingFlowVerdict struct {
+	FlowID string
+	State  string
+	Reason string
+}
+
+// schedulingVerdict groups one tool's distinct-flow verdicts
+// from multiflow-accounting.jsonl (latest checkpoint per flow;
+// the ledger appends hunt-start/post-modules/pre-external
+// snapshots of the same 443 flows, so last record per flow_id
+// wins -- counting every line would triple-count).
+type schedulingVerdict struct {
+	Tool       string
+	Checkpoint string
+	Source     string
+	Flows      []schedulingFlowVerdict
+}
+
+// detail renders every distinct flow verdict, ek-ek, so the
+// registry reason carries the recorded cause per flow instead
+// of a guessed label.
+func (v *schedulingVerdict) detail() string {
+	parts := make([]string, 0, len(v.Flows))
+	for _, f := range v.Flows {
+		parts = append(parts, f.FlowID+" ["+f.State+"] "+f.Reason)
+	}
+	return strings.Join(parts, "; ")
+}
+
+// loadSchedulingVerdicts reads multiflow-accounting.jsonl
+// (run dir, then bundle journal/ dir, then discovery/) into
+// per-tool latest-checkpoint verdicts. A tool with any
+// executed/ran/failed flow gets NO verdict: classify only
+// runs on no-journal-evidence rows, and an executed flow
+// contradicting that absence must not be papered over by a
+// scheduling label. Absent/empty ledger returns nil.
+func loadSchedulingVerdicts(runDir string) map[string]*schedulingVerdict {
+	for _, rel := range []string{"multiflow-accounting.jsonl", filepath.Join("journal", "multiflow-accounting.jsonl"), filepath.Join("discovery", "multiflow-accounting.jsonl")} {
+		data, err := os.ReadFile(filepath.Join(runDir, rel))
+		if err != nil || len(data) == 0 {
+			continue
+		}
+		type rec struct {
+			Checkpoint string `json:"checkpoint"`
+			FlowID     string `json:"flow_id"`
+			Tool       string `json:"tool"`
+			State      string `json:"state"`
+			Reason     string `json:"reason"`
+			Executed   bool   `json:"executed"`
+		}
+		latest := map[string]rec{}
+		var order []string
+		for _, line := range strings.Split(string(data), "\n") {
+			line = strings.TrimSpace(line)
+			if line == "" {
+				continue
+			}
+			var r rec
+			if json.Unmarshal([]byte(line), &r) != nil || r.FlowID == "" || r.Tool == "" {
+				continue
+			}
+			if _, ok := latest[r.FlowID]; !ok {
+				order = append(order, r.FlowID)
+			}
+			latest[r.FlowID] = r // append order: last checkpoint wins
+		}
+		if len(latest) == 0 {
+			return nil
+		}
+		out := map[string]*schedulingVerdict{}
+		executed := map[string]bool{}
+		for _, flowID := range order {
+			r := latest[flowID]
+			key := strings.ToLower(strings.TrimSpace(r.Tool))
+			if r.Executed || r.State == "ran" || r.State == "failed" {
+				executed[key] = true
+				continue
+			}
+			v := out[key]
+			if v == nil {
+				v = &schedulingVerdict{Tool: r.Tool, Source: rel}
+				out[key] = v
+			}
+			v.Checkpoint = r.Checkpoint
+			v.Flows = append(v.Flows, schedulingFlowVerdict{FlowID: r.FlowID, State: r.State, Reason: r.Reason})
+		}
+		for key := range executed {
+			delete(out, key)
+		}
+		for _, v := range out {
+			sort.Slice(v.Flows, func(i, k int) bool { return v.Flows[i].FlowID < v.Flows[k].FlowID })
+		}
+		if len(out) == 0 {
+			return nil
+		}
+		return out
+	}
+	return nil
+}
+
+// resolutionSnapshot is the per-tool hunt-time resolution
+// verdict from install-consent.json. A name absent from every
+// map has NO verdict (subset plan, pre-present_names record,
+// tool added to the catalog after the hunt): classification
+// falls back to report-time resolution for that row only and
+// names the fallback in the reason.
+type resolutionSnapshot struct {
+	Present         map[string]bool   // resolved at hunt time (incl. installed during hunt)
+	Missing         map[string]bool   // native/wsl/manual lane: binary did not resolve at hunt time
+	PlatformBlocked map[string]string // blocked lane: name -> hunt-time platform skip reason
+	Source          string            // artifact the snapshot was read from
+	Generated       string            // hunt-time timestamp from the record
+	GOOS            string            // hunt machine OS
+}
+
+// verdict returns (present, platformReason, known) for a tool.
+func (s *resolutionSnapshot) verdict(name string) (bool, string, bool) {
+	if s == nil {
+		return false, "", false
+	}
+	key := strings.ToLower(strings.TrimSpace(name))
+	if s.Present[key] {
+		return true, "", true
+	}
+	if why, ok := s.PlatformBlocked[key]; ok {
+		return false, why, true
+	}
+	if s.Missing[key] {
+		return false, "", true
+	}
+	return false, "", false
 }
 
 // classifyToolNoEvidence returns (status, reason) for a catalog
@@ -814,7 +1050,27 @@ func classifyToolNoEvidence(t tools.Tool, contract tools.ToolContract, hasContra
 			manualWhy += ": " + contract.ManualNote
 		}
 	}
-	if !t.SupportsCurrentOS() {
+	// NEXT14: hunt-time snapshot verdict wins over report-time
+	// env. Known verdict = the hunt machine's truth (present /
+	// missing / platform-blocked); live Resolve + WSL probe run
+	// only for rows the snapshot does not know.
+	snapPresent, snapPlatformWhy, snapKnown := approvals.Resolution.verdict(t.Name)
+	resNote := " (no hunt-time resolution snapshot for this tool; binary resolved at report time, so this row can move with PATH/HOME/SHIKARI_TOOLS_DIR)"
+	if snapKnown {
+		src := approvals.Resolution.Source
+		if src == "" {
+			src = "install-consent.json"
+		}
+		resNote = " (hunt-time resolution snapshot: " + src + "; report-time PATH/HOME/SHIKARI_TOOLS_DIR not consulted)"
+	}
+	if snapKnown && snapPlatformWhy != "" {
+		reason := "not-applicable: " + snapPlatformWhy + resNote
+		if manualWhy != "" {
+			reason += "; also " + manualWhy
+		}
+		return "not-applicable", reason
+	}
+	if !snapKnown && !t.SupportsCurrentOS() {
 		reason := "not-applicable: " + t.PlatformReason(runtime.GOOS)
 		if distro, ok := tools.WSLAvailable(); ok && distro != "" {
 			reason += "; WSL route: distro " + distro + " is present, run it inside WSL (wsl -d " + distro + ")"
@@ -829,7 +1085,11 @@ func classifyToolNoEvidence(t tools.Tool, contract tools.ToolContract, hasContra
 	if manual {
 		return "not-applicable", "not-applicable: " + manualWhy + " -- contract says it never auto-runs; not covered by this run"
 	}
-	if _, _, ok := tools.Resolve(t.Binary); !ok {
+	resolved := snapPresent
+	if !snapKnown {
+		_, _, resolved = tools.Resolve(t.Binary)
+	}
+	if !resolved {
 		note := ""
 		if hasContract && contract.ApproveGate == "payload" && approvals.PayloadArmed {
 			src := approvals.Source
@@ -842,7 +1102,7 @@ func classifyToolNoEvidence(t tools.Tool, contract tools.ToolContract, hasContra
 		} else if hasContract && contract.ApproveGate != "" && contract.ApproveGate != "none" {
 			note = "also approve-gated (contract approve_gate=" + contract.ApproveGate + ", no approval was recorded in this run); next action: " + approveGateNextAction(contract.ApproveGate) + "; "
 		}
-		return "blocked", "blocked: missing -- " + note + "binary " + t.Binary + " not installed/resolved on this machine (install: shikari tools install " + t.Name + "); not covered by this run"
+		return "blocked", "blocked: missing -- " + note + "binary " + t.Binary + " not installed/resolved on this machine (install: shikari tools install " + t.Name + "); not covered by this run" + resNote
 	}
 	// Lane H1 P3: payload approval WAS recorded for this run
 	// (0.143: 562 payload_sent, yet 8 payload tools read
@@ -861,17 +1121,83 @@ func classifyToolNoEvidence(t tools.Tool, contract tools.ToolContract, hasContra
 		}
 		approvalNote = "payload approval was recorded in this run (" + src + "); "
 	} else if hasContract && contract.ApproveGate != "" && contract.ApproveGate != "none" {
-		return "blocked", "blocked: approve-gated -- contract approve_gate=" + contract.ApproveGate + " and no approval was recorded in this run; not covered; next action: " + approveGateNextAction(contract.ApproveGate)
+		return "blocked", "blocked: approve-gated -- contract approve_gate=" + contract.ApproveGate + " and no approval was recorded in this run; not covered; next action: " + approveGateNextAction(contract.ApproveGate) + resNote
+	}
+	// NEXT15: disjunction hatao. "signal did not fire OR was
+	// not scheduled" / "(not scheduled / no surface / budget)"
+	// ek row par teen wajah ek saath bolta tha -- journal me
+	// asal scheduling verdict recorded hi nahi hai, to sach
+	// yahi hai ki woh unknown hai; contract deps named hain
+	// taaki reader signal surface khud check kar sake
+	// (cewl=in-scope crawl base, openssl=fallback-only,
+	// gitlab-subdomains=GitLab PAT -- teeno pehle ek jaise
+	// signal-gated dikhte the).
+	depsNote := ""
+	if hasContract && len(contract.Deps) > 0 {
+		depsNote = "; contract deps/signal: " + strings.Join(contract.Deps, "; ")
+	}
+	// NEXT16B: recorded scheduling verdict hai to wahi sach
+	// hai, unknown nahi. Status bhi verdict se banta hai:
+	// saare flow not-applicable = row not-applicable (IP-
+	// literal/plain-http twin par sslscan/whois/openssl/
+	// sigsubs skipped nahi the, surface hi nahi thi); koi
+	// flow approve-required = blocked approve-gated (gate
+	// sacred, scheduling use unlock nahi karta); missing-
+	// input = blocked config-missing (placeholder/input
+	// named hai); lease-uncovered = skipped lease named
+	// (cewl spider lease slice derive nahi hota, chalana
+	// per-host lease bypass hota); baaki not-triggered/
+	// signal-absent = skipped signal, recorded wajah ke
+	// saath. Ran kabhi nahi banta isse: verdict sirf
+	// non-run ki wajah hai, coverage nahi.
+	if v := approvals.Scheduling[strings.ToLower(strings.TrimSpace(t.Name))]; v != nil && len(v.Flows) > 0 {
+		allNA, anyApprove, anyMissing, anyLease, anySignal := true, false, false, false, false
+		for _, f := range v.Flows {
+			low := strings.ToLower(f.Reason)
+			if !strings.HasPrefix(low, "not-applicable:") && f.State != "not-applicable" {
+				allNA = false
+			}
+			switch {
+			case strings.Contains(low, "approve-required:"):
+				anyApprove = true
+			case strings.Contains(low, "missing-input:"):
+				anyMissing = true
+			case strings.Contains(low, "lease-uncovered:"):
+				anyLease = true
+			case strings.Contains(low, "not-triggered:") || strings.Contains(low, "signal-absent:"):
+				anySignal = true
+			}
+		}
+		src := v.Source
+		if src == "" {
+			src = "multiflow-accounting.jsonl"
+		}
+		base := "recorded scheduling verdict (" + src + ", checkpoint " + v.Checkpoint + ", " +
+			fmt.Sprintf("%d", len(v.Flows)) + " distinct flow, latest per flow): " + v.detail()
+		switch {
+		case allNA:
+			return "not-applicable", "not-applicable: " + base + depsNote + "; not covered by this run" + resNote
+		case anyApprove:
+			return "blocked", "blocked: approve-gated -- " + approvalNote + base + depsNote + "; not covered; approve gate sacred hai, scheduling verdict use unlock nahi karta" + resNote
+		case anyMissing:
+			return "blocked", "blocked: config-missing -- " + base + depsNote + "; not covered" + resNote
+		case anyLease:
+			return "skipped", "skipped: lease-uncovered -- " + base + depsNote + "; not covered" + resNote
+		case anySignal:
+			return "skipped", "skipped: signal-gated -- " + approvalNote + base + depsNote + "; not covered" + resNote
+		default:
+			return "skipped", "skipped: recorded-scheduling-verdict -- " + approvalNote + base + depsNote + "; not covered" + resNote
+		}
 	}
 	if hasContract && contract.Trigger == "signal" {
-		return "skipped", "skipped: signal-gated -- " + approvalNote + "contract trigger=signal (flow " + contract.FlowClass + ") and its signal did not fire or was not scheduled in this command; not covered"
+		return "skipped", "skipped: signal-gated -- " + approvalNote + "contract trigger=signal (flow " + contract.FlowClass + "); this run journal has no record for it, so signal-vs-scheduling verdict journal me recorded nahi hai (unknown, guessed nahi)" + depsNote + "; not covered" + resNote
 	}
 	phase := toolPhaseFor(t.Category)
 	flow := ""
 	if hasContract && contract.FlowClass != "" {
 		flow = ", flow " + contract.FlowClass
 	}
-	return "skipped", "skipped: not-scheduled-this-command -- " + approvalNote + "installed, but scheduled by the " + phase + " phase" + flow + "; this run journal has no record for it (not scheduled / no surface / budget in this run), treat as not covered"
+	return "skipped", "skipped: not-scheduled-this-command -- " + approvalNote + "installed, but scheduled by the " + phase + " phase" + flow + "; this run journal has no record for it, so exact scheduling cause (phase/surface/budget) journal me recorded nahi hai (unknown, guessed nahi)" + depsNote + "; treat as not covered" + resNote
 }
 
 // approveGateNextAction is the exact operator action that
@@ -935,6 +1261,35 @@ func registryReasonPreferred(oldReason, newReason string) bool {
 			strings.Contains(low, "signal-gated --")
 	}
 	return generic(oldReason) && !generic(newReason)
+}
+
+// alsoMissingNote (NEXT15): gate-first runners (metasploit
+// approve, smuggler twin-proof) binary resolve karne se pehle
+// hi ruk jaate hain -- gate sacred hai, woh order sahi hai.
+// Par registry row sirf gate bolti thi jabki binary bhi
+// hunt-time missing tha: next_action "approve karo" padh kar
+// user approve karta, phir bhi tool nahi chalta. Snapshot
+// missing verdict + reason me missing ka koi zikr nahi =
+// doosra blocker named karo. NA/manual rows par nahi
+// (install wahan galat action hai), ran par kabhi nahi.
+func alsoMissingNote(status, reason, name string, snap *resolutionSnapshot) string {
+	if status != "blocked" && status != "skipped" {
+		return ""
+	}
+	present, platformWhy, known := snap.verdict(name)
+	if !known || present || platformWhy != "" {
+		return ""
+	}
+	// Binary-missing ka zikr hi suppress karega, generic
+	// "missing" nahi: smuggler ka "twin proof file missing"
+	// binary ki baat hi nahi karta.
+	low := strings.ToLower(reason)
+	for _, marker := range []string{"binary not", "not installed", "not resolved", "binary missing", "missing binary"} {
+		if strings.Contains(low, marker) {
+			return ""
+		}
+	}
+	return "; also: binary hunt-time snapshot me missing tha (install-consent.json) -- gate/proof ke baad install bhi lagega (shikari tools install " + name + "), sirf approve se nahi chalega"
 }
 
 // buildRegistryAccounting accounts for every registry row:
@@ -1115,6 +1470,7 @@ func buildRegistryAccounting(m *bundleModel, j *journalData) []registryRow {
 		}
 	}
 	var rows []registryRow
+	approvals := m.approvals()
 	if cat, err := tools.DefaultCatalog(); err == nil {
 		for _, t := range cat.Tools {
 			row := registryRow{ID: t.Name, Kind: "tool", Name: t.Name, Module: "tools_" + t.Name}
@@ -1139,10 +1495,17 @@ func buildRegistryAccounting(m *bundleModel, j *journalData) []registryRow {
 				// contract + resolution data instead of one
 				// generic no-record line.
 				contract, hasContract := contractsByName[strings.ToLower(t.Name)]
-				row.Status, row.Reason = classifyToolNoEvidence(t, contract, hasContract, m.approvals())
+				row.Status, row.Reason = classifyToolNoEvidence(t, contract, hasContract, approvals)
+			}
+			// NEXT15: doosra blocker (missing binary) named,
+			// pehla blocker (gate/proof) named_state me rehta hai.
+			if note := alsoMissingNote(row.Status, row.Reason, t.Name, approvals.Resolution); note != "" {
+				row.Reason += note
 			}
 			// Lane B catalog hisaab: class + named state +
 			// one user action on every tool row, ran or not.
+			// Also-missing action suffix stamp ke andar hai
+			// (reconcile re-stamp use udata nahi).
 			stampRegistryRowClass(&row, contractsByName[strings.ToLower(t.Name)].FlowClass)
 			rows = append(rows, row)
 		}

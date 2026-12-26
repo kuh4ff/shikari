@@ -227,7 +227,12 @@ func (s *Server) handleRoot(w http.ResponseWriter, r *http.Request) {
 	notCacheable(w)
 	w.Header().Set("Content-Type", "text/html")
 	w.WriteHeader(http.StatusOK)
-	_, _ = w.Write([]byte("<html><body>SHIKARI Twin — seeded test target. No real data.</body></html>"))
+	// Next11 fixture sach: seeded JS chunk (/static/app.js)
+	// kisi page se referenced hi nahi tha, isliye getJS/subjs
+	// (page se script-src extraction) twin par hamesha
+	// degraded-empty rehte the -- asal app apna bundle root
+	// se load karti hai. Script tag wahi chain proof karta hai.
+	_, _ = w.Write([]byte(`<html><head><script src="/static/app.js"></script></head><body>SHIKARI Twin — seeded test target. No real data.</body></html>`))
 }
 
 // handlePublic is the SEEDED H13 signal: the response becomes

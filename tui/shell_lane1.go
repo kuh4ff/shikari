@@ -417,6 +417,7 @@ type ShellState struct {
 	Reduced          bool
 	Hover            string
 	Pressed          string
+	MouseOff         bool // m toggled the mouse off; footer says so
 }
 
 func padVisible(s string, w int) string {
@@ -507,9 +508,31 @@ func tabSegWidths(st ShellState) []int {
 	return ws
 }
 
+// visibleButtons dedups button chips for drawing: a chip shows
+// only its label, so two FooterActions with the same label +
+// action (key aliases, e.g. sessions capture on enter AND a)
+// drew two identical chips side by side (NEXT14 human lane:
+// "[ capture test-a ]  [ capture test-a ]"). The alias keys
+// stay live in the registry (registryKeyAction reads
+// st.Buttons, not the drawn chips); only the duplicate chip
+// is dropped.
+func visibleButtons(st ShellState) []FooterAction {
+	seen := map[string]bool{}
+	var out []FooterAction
+	for _, b := range st.Buttons {
+		k := b.Action + "\x00" + b.Label
+		if seen[k] {
+			continue
+		}
+		seen[k] = true
+		out = append(out, b)
+	}
+	return out
+}
+
 func buttonSegWidths(st ShellState) []int {
 	var ws []int
-	for _, b := range st.Buttons {
+	for _, b := range visibleButtons(st) {
 		ws = append(ws, lipgloss.Width("[ "+b.Label+" ]"))
 	}
 	return ws
@@ -692,6 +715,9 @@ func RenderShell(st ShellState, w, h int, reg *HitRegistry) string {
 	meta := ""
 	if w >= 120 {
 		meta = "mouse: on"
+		if st.MouseOff {
+			meta = "mouse: off"
+		}
 	}
 	avail := w - 4
 	if meta != "" {
@@ -985,12 +1011,14 @@ func shellRenderMain(st ShellState, l ShellLayout, tok ShellTokens, reg *HitRegi
 		put(row, "   "+joinChips(parts))
 		row++
 	}
-	// Buttons, wrapping with 2-col gap, never dropped.
+	// Buttons, wrapping with 2-col gap, never dropped
+	// (identical alias chips deduped by visibleButtons).
+	visButtons := visibleButtons(st)
 	for _, group := range shellWrapGroups(buttonSegWidths(st), m.W-7) {
 		x := m.X + 4
 		var parts []string
 		for _, i := range group {
-			b := st.Buttons[i]
+			b := visButtons[i]
 			chip, cw := RenderButtonChip(b.Label, b.Action, "", b.Enabled, x, m.Y+row, st.Hover, st.Pressed, reg)
 			parts = append(parts, chip)
 			x += cw + 2

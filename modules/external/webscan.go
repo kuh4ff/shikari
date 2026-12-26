@@ -203,7 +203,12 @@ const (
 	testsslTimeout = 900 * time.Second
 	sslscanTimeout = 120 * time.Second
 	niktoTimeout   = 300 * time.Second
-	wpscanTimeout  = 300 * time.Second
+	// NEXT12: old-nikto XML fallback runs the full intended
+	// category set (exclusion tuning, ~2989 checks lab) at
+	// -Pause 0.2 = ~600s/base; 900s bounds it (flow timeoutS
+	// 1200). Modern json path keeps 300s.
+	niktoOldTimeout = 900 * time.Second
+	wpscanTimeout   = 300 * time.Second
 )
 
 // Caps. Stored lists are capped so a huge result cannot bloat a
@@ -1566,6 +1571,72 @@ func normaliseRefs(v any) string {
 	}
 }
 
+// niktoOldArgv is the NEXT12 fallback argv for nikto <2.5
+// (no -Format json; lab 2.1.5 rejected the seeded argv with
+// "Invalid output format", exit 0, no report -- a failed row,
+// not a scan). Old tuning is AND semantics (every char must
+// be in the item's tuning string, nikto_core.plugin
+// set_scan_items), so "123b" selects only 21 checks; the
+// exclusion form x4567890ac keeps exactly the intended
+// categories 1/2/3/b (interesting/misconfig/info/software-id)
+// and excludes injection/RFI/DoS/cmd/SQLi/upload/auth/source
+// -inclusion. Lab 26 Dec 2026 twin: 2989 checks loaded, 2888
+// requests, 6 items, XML report parsed below. -Pause 0.2 and
+// -ask no -nointeractive unchanged.
+func niktoOldArgv(base, outFile string) []string {
+	return []string{"-h", base, "-Format", "xml", "-o", outFile, "-Pause", "0.2", "-ask", "no", "-nointeractive", "-Tuning", "x4567890ac"}
+}
+
+type niktoXMLScan struct {
+	Details []struct {
+		Items []struct {
+			ID          string `xml:"id,attr"`
+			OSVDBID     string `xml:"osvdbid,attr"`
+			Method      string `xml:"method,attr"`
+			Description string `xml:"description"`
+			URI         string `xml:"uri"`
+		} `xml:"item"`
+	} `xml:"scandetails"`
+}
+
+// parseNiktoXML parses a nikto 2.1.x -Format xml report
+// (<niktoscan><scandetails><item id osvdbid method>
+// <description/><uri/></item>). Same contract as parseNikto:
+// entries with no concrete id or empty msg are dropped, an
+// unparseable report is an error, never 0 findings. The
+// item id (e.g. 999100 header, 999972 httpoptions) is the
+// concrete id; osvdbid is 0 on old builds and only a
+// fallback reference.
+func parseNiktoXML(data []byte) ([]NiktoFinding, error) {
+	var scan niktoXMLScan
+	if err := xml.Unmarshal(data, &scan); err != nil {
+		return nil, fmt.Errorf("nikto: unparseable -Format xml output: %v", err)
+	}
+	var out []NiktoFinding
+	seen := map[string]bool{}
+	for _, d := range scan.Details {
+		for _, it := range d.Items {
+			id := strings.TrimSpace(it.ID)
+			if id == "" || id == "0" {
+				id = strings.TrimSpace(it.OSVDBID)
+			}
+			msg := strings.TrimSpace(it.Description)
+			if id == "" || id == "0" || msg == "" {
+				continue
+			}
+			method := strings.TrimSpace(it.Method)
+			u := strings.TrimSpace(it.URI)
+			key := strings.Join([]string{id, method, u, msg}, "\n")
+			if seen[key] {
+				continue
+			}
+			seen[key] = true
+			out = append(out, NiktoFinding{ID: id, Method: method, URL: u, Msg: msg})
+		}
+	}
+	return out, nil
+}
+
 // runNiktoBase runs nikto once and returns parsed findings.
 // Batch04 pins: -Pause 0.2 (seconds delay = 5 req/s budget; the
 // old argv ran at vendor speed), -ask no -nointeractive (never
@@ -1582,11 +1653,26 @@ func runNiktoBase(lt linuxTool, base string, strat *strategy.Strategy) ([]NiktoF
 		return nil, fmt.Errorf("nikto: cannot make temp dir: %w", err)
 	}
 	defer os.RemoveAll(tmp)
+	// NEXT12: capability probe BEFORE launch. Old nikto
+	// (<2.5, no json) gets the XML fallback argv instead of
+	// dying argv-rejected; the probe is the same one the
+	// failure path used, just moved ahead of the exec so no
+	// failed journal row is minted for a scan that can run.
+	oldNikto := false
+	if !lt.viaWSL && len(lt.argv) > 0 {
+		oldNikto = tools.CapabilityError("nikto", lt.argv[0]) != ""
+	}
 	outFile := filepath.Join(tmp, "nikto.json")
 	argv := []string{"-h", base, "-Format", "json", "-o", lt.path(outFile), "-Pause", "0.2", "-ask", "no", "-nointeractive", "-Tuning", "123bde"}
-	out, _, timedOut, runErr := runResolvedToolStrat(lt, niktoTimeout, -1, strat, argv...)
+	timeout := niktoTimeout
+	if oldNikto {
+		outFile = filepath.Join(tmp, "nikto.xml")
+		argv = niktoOldArgv(base, lt.path(outFile))
+		timeout = niktoOldTimeout
+	}
+	out, _, timedOut, runErr := runResolvedToolStrat(lt, timeout, -1, strat, argv...)
 	if timedOut {
-		return nil, fmt.Errorf("nikto timed out after %s on %s", niktoTimeout, base)
+		return nil, fmt.Errorf("nikto timed out after %s on %s", timeout, base)
 	}
 	// Lane suitefix-C: old nikto (2.1.5) has no json format.
 	if strings.Contains(string(out), "Invalid output format") {
@@ -1607,6 +1693,9 @@ func runNiktoBase(lt linuxTool, base string, strat *strategy.Strategy) ([]NiktoF
 			}
 		}
 		return nil, fmt.Errorf("nikto: no -Format json output for %s", base)
+	}
+	if oldNikto {
+		return parseNiktoXML(data)
 	}
 	return parseNikto(data)
 }
@@ -1832,6 +1921,15 @@ var wpPathSignals = []string{
 // both missing means "not fingerprinted" and wpscan NEVER runs
 // blind.
 func looksWordPress(inv discovery.Inventory, s *core.Scope, runDir string) (bool, string) {
+	return looksWordPressFor("wpscan", inv, s, runDir)
+}
+
+// looksWordPressFor is looksWordPress naming the gated tool
+// in its negative reason. NEXT13 audit: wpprobe shares this
+// gate and its registry row read "wpprobe: not fingerprinted
+// as WordPress ... — wpscan never runs blind", the wrong
+// tool named in the one reason the user acts on.
+func looksWordPressFor(tool string, inv discovery.Inventory, s *core.Scope, runDir string) (bool, string) {
 	if data, err := os.ReadFile(filepath.Join(runDir, "discovery", "whatweb.json")); err == nil {
 		var sum WhatWebSummary
 		if err := json.Unmarshal(data, &sum); err == nil {
@@ -1866,7 +1964,7 @@ func looksWordPress(inv discovery.Inventory, s *core.Scope, runDir string) (bool
 	if n > 0 {
 		return true, fmt.Sprintf("inventory holds %d WordPress path(s) (e.g. %s)", n, example)
 	}
-	return false, "not fingerprinted as WordPress (no WordPress plugin in discovery/whatweb.json, no wp- paths in the inventory) — wpscan never runs blind"
+	return false, "not fingerprinted as WordPress (no WordPress plugin in discovery/whatweb.json, no wp- paths in the inventory) — " + tool + " never runs blind"
 }
 
 // parseWPScan parses a wpscan --format json report. The report

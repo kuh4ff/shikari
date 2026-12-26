@@ -384,6 +384,18 @@ func PlanFlowExec(req FlowExecRequest) FlowExecOutcome {
 			if line == "" {
 				continue
 			}
+			// Next9: wordlist stdin line label hai, host
+			// nahi (shuffledns brute: shabd -d domain ke
+			// neeche judta hai, domain upar scope-checked
+			// hai). Label shape derivation bound me
+			// validate hoti hai; dot/slash wala shabd
+			// yahan bhi refuse, scope se bahar nahi jayega.
+			if res.StdinKind == "wordlist" {
+				if strings.ContainsAny(line, "./: ") {
+					return gap("scope", "stdin wordlist line "+line+" is not a single label (fail-closed, whole run blocked)")
+				}
+				continue
+			}
 			h := variantTargetHost(line)
 			if h == "" || req.Scope == nil || !req.Scope.HostAllowed(h) {
 				return gap("scope", "stdin line host "+h+" not in scope (fail-closed, whole run blocked)")
@@ -562,6 +574,21 @@ func ClassifySeededFlows(template FlowExecRequest) FlowExecClassification {
 			req := template
 			req.FlowID = f.ID
 			req.DryRun = true
+			// Next9 census mirror: bridge shuffledns
+			// brute ko curated bounded stdin wordlist
+			// supply karta hai; census wahi supply
+			// mirror kare warna cover census me dikhega
+			// hi nahi (template stdin host line hai).
+			if strings.HasPrefix(f.ID, "shuffledns.") &&
+				(strings.Contains(f.ID, "brute") ||
+					strings.Contains(f.ID, "wildcard")) {
+				req.Stdin = core.ShufflednsBoundedWordlist
+			}
+			// Next10 census mirror: dnsrecon brt bridge
+			// supply waisa hi.
+			if f.ID == "dnsrecon.f3-t-brt-brute-wildcard" {
+				req.Stdin = core.DnsreconBoundedWordlist
+			}
 			out := PlanFlowExec(req)
 			cls.Total++
 			cls.Outcomes = append(cls.Outcomes, out)

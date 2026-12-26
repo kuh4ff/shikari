@@ -175,6 +175,12 @@ func allApprovals() map[string]bool {
 // stamp nahi karte — bina operator OAST named
 // missing-input. Har scenario built -3, missing +3;
 // lease 43/24/44, approve 135, manual 38 unchanged.
+// Next9 (26 Dec): shuffledns f2/f3 bounded stdin
+// wordlist (curated <=10, -w /dev/stdin, -t/-wt 1)
+// lease cover -- lease 43->41 distinct, auto
+// 24->23 (f3 auto, f2 approve:bruteforce waisa hi),
+// windows no-wsl 24->22, wsl 44->42. Approve 135 /
+// manual 38 unchanged -- gate sacred proof.
 func TestFlowExecClassifyCounts(t *testing.T) {
 	scenarios := []struct {
 		name  string
@@ -182,33 +188,33 @@ func TestFlowExecClassifyCounts(t *testing.T) {
 		built int
 		gaps  map[string]int
 	}{
-		{"auto-only linux", func(r *FlowExecRequest) {}, 238, map[string]int{"approve-required": 135, "lease-uncovered": 24, "manual": 38, "missing-input": 7, "secret-input": 1}},
+		{"auto-only linux", func(r *FlowExecRequest) {}, 239, map[string]int{"approve-required": 135, "lease-uncovered": 23, "manual": 38, "missing-input": 7, "secret-input": 1}},
 		{"all-approve confirmed linux allowUnverified", func(r *FlowExecRequest) {
 			r.Approvals = allApprovals()
 			r.ApproveConfirmed = true
 			r.AllowUnverified = true
-		}, 349, map[string]int{"lease-uncovered": 43, "manual": 38, "missing-input": 11, "platform": 1, "secret-input": 1}},
+		}, 352, map[string]int{"lease-uncovered": 40, "manual": 38, "missing-input": 11, "platform": 1, "secret-input": 1}},
 		{"all-approve confirmed linux verified-only", func(r *FlowExecRequest) {
 			r.Approvals = allApprovals()
 			r.ApproveConfirmed = true
-		}, 345, map[string]int{"flags-unverified": 4, "lease-uncovered": 43, "manual": 38, "missing-input": 11, "platform": 1, "secret-input": 1}},
+		}, 348, map[string]int{"flags-unverified": 4, "lease-uncovered": 40, "manual": 38, "missing-input": 11, "platform": 1, "secret-input": 1}},
 		{"all-approve NOT confirmed linux allowUnverified", func(r *FlowExecRequest) {
 			r.Approvals = allApprovals()
 			r.AllowUnverified = true
-		}, 238, map[string]int{"approve-required": 135, "lease-uncovered": 24, "manual": 38, "missing-input": 7, "secret-input": 1}},
+		}, 239, map[string]int{"approve-required": 135, "lease-uncovered": 23, "manual": 38, "missing-input": 7, "secret-input": 1}},
 		{"all-approve confirmed windows no-wsl allowUnverified", func(r *FlowExecRequest) {
 			r.Approvals = allApprovals()
 			r.ApproveConfirmed = true
 			r.AllowUnverified = true
 			r.GOOS = "windows"
-		}, 268, map[string]int{"lease-uncovered": 24, "manual": 38, "missing-input": 4, "platform": 108, "secret-input": 1}},
+		}, 270, map[string]int{"lease-uncovered": 22, "manual": 38, "missing-input": 4, "platform": 108, "secret-input": 1}},
 		{"all-approve confirmed windows wsl allowUnverified", func(r *FlowExecRequest) {
 			r.Approvals = allApprovals()
 			r.ApproveConfirmed = true
 			r.AllowUnverified = true
 			r.GOOS = "windows"
 			r.WSLAvailable = true
-		}, 349, map[string]int{"lease-uncovered": 44, "manual": 38, "missing-input": 11, "secret-input": 1}},
+		}, 352, map[string]int{"lease-uncovered": 41, "manual": 38, "missing-input": 11, "secret-input": 1}},
 	}
 	for _, sc := range scenarios {
 		req := fullFlowExecTemplate()
@@ -382,8 +388,10 @@ func TestFlowExecAuditDimensions(t *testing.T) {
 	// dup group) missing-input named — built 352->349,
 	// distinct argv 185->184, dup 80/247->79/244,
 	// lease-covered 281->278. Lease-uncovered 43 wahi.
-	if cls.Built != 349 || len(argvSeen) != 184 || dupGroups != 79 || dupFlows != 244 ||
-		offlineBuilt != 72 || leaseBuilt != 278 || len(binaryMismatch) != 13 {
+	// Next10: dnsrecon brt bounded-stdin built +1 distinct
+	// argv, lease-covered +1, lease-uncovered 41->40.
+	if cls.Built != 352 || len(argvSeen) != 186 || dupGroups != 80 || dupFlows != 246 ||
+		offlineBuilt != 72 || leaseBuilt != 281 || len(binaryMismatch) != 13 {
 		t.Fatalf("executor-built drift: built=%d distinctArgv=%d dup=%d/%d offline=%d lease=%d binaryMismatch=%d",
 			cls.Built, len(argvSeen), dupGroups, dupFlows, offlineBuilt, leaseBuilt, len(binaryMismatch))
 	}

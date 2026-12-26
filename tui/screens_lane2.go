@@ -925,8 +925,9 @@ type Lane2Model struct {
 	hits          *HitRegistry
 	hover         string
 	pressed       string
-	frame         int // animation clock (globe + flow nodes)
-	phaseSel      int // flow node last clicked (graphs/flows)
+	frame         int  // animation clock (globe + flow nodes)
+	mouseOff      bool // m toggles mouse reporting (keymap mouse.toggle)
+	phaseSel      int  // flow node last clicked (graphs/flows)
 	phaseSelSet   bool
 	blurred       bool // terminal unfocused: animation tick paused
 }
@@ -1027,6 +1028,7 @@ func (m Lane2Model) State() ShellState {
 			st.BreadcrumbAction = "back"
 		}
 	}
+	st.MouseOff = m.mouseOff
 	st.Verbose = m.Verbose
 	st.Frame = m.frame
 	st.Reduced = currentMotionPrefs().Reduced
@@ -1050,7 +1052,9 @@ func (m Lane2Model) View() tea.View {
 	}
 	v := tea.NewView(RenderShell(m.State(), w, h, m.hits))
 	v.AltScreen = true
-	v.MouseMode = tea.MouseModeCellMotion
+	if !m.mouseOff {
+		v.MouseMode = tea.MouseModeCellMotion
+	}
 	v.ReportFocus = true
 	return v
 }
@@ -1161,6 +1165,17 @@ func (m Lane2Model) runShellCommand(raw string) Lane2Model {
 		m.pushReturn()
 		m.Screen, m.LaneAFrame, m.LaneATab, m.Sel, m.Note = "lanea", 12, 0, 0, ""
 		return m
+	case "tools":
+		// The setup-tools detail frame (9) already exists in
+		// all-screens; :tools from main used to dead-end in a
+		// "runs on the live hunt screen" note instead of
+		// opening it (NEXT14 human lane). Open the frame;
+		// install/run actions still belong to the live screen
+		// and the note says so.
+		m.pushReturn()
+		m.Screen, m.LaneAFrame, m.LaneATab, m.Sel = "lanea", 9, 0, 0
+		m.Note = "tools detail below - install consent is asked at hunt start (default No); per-tool run/install actions run on the live hunt screen"
+		return m
 	case "windows":
 		return m.gotoScreen("windows")
 	case "palette":
@@ -1190,7 +1205,7 @@ func (m Lane2Model) runShellCommand(raw string) Lane2Model {
 		return m.Dispatch("back")
 	case "validate", "reject", "export", "copy", "stop", "pause",
 		"mouse", "hunter", "tool", "finding", "payloads", "waf",
-		"stuck", "scope", "proxy", "endpoints", "tools", "manual",
+		"stuck", "scope", "proxy", "endpoints", "manual",
 		"oast", "reportgen":
 		m.Note = ":" + name + " runs on the live hunt screen - start or resume a hunt first (enter on new hunt)"
 	default:
@@ -1276,6 +1291,17 @@ func (m Lane2Model) Dispatch(action string) Lane2Model {
 		m.Note = action + " BLOCKED in shell - copy/open runs from the report bundle, inspector text is redacted display only"
 	case action == "verbose.cycle":
 		m.Verbose = m.Verbose.Cycle()
+	case action == "mouse.toggle":
+		// Keymap m = mouse.toggle was a no-action note in
+		// the shell while help marked it [OK] (NEXT16B).
+		// Real toggle: View drops MouseMode, footer meta
+		// flips to "mouse: off"; keyboard parity is full.
+		m.mouseOff = !m.mouseOff
+		if m.mouseOff {
+			m.Note = "mouse off - keyboard only (m toggles back, ? help)"
+		} else {
+			m.Note = "mouse on - sidebar, rows, buttons, footer clickable (m toggles)"
+		}
 	case strings.HasPrefix(action, "phase."):
 		// Flow-node click: land on graphs/flows with that phase
 		// selected and its real status named. Never fakes a
@@ -1507,7 +1533,11 @@ func (m Lane2Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					return m, tea.Quit
 				}
 			case key == "backspace" || key == "ctrl+u" || key == "ctrl+w":
-				m.CmdInput, _ = editText(m.CmdInput, key)
+				if m.CmdInput == "" {
+					m.Note = "key " + key + ": command line is already empty - type a command, enter runs, esc cancels"
+				} else {
+					m.CmdInput, _ = editText(m.CmdInput, key)
+				}
 			case key == "space":
 				m.CmdInput += " "
 			case len(key) == 1 && key[0] >= 32 && key[0] < 127:
@@ -1522,9 +1552,14 @@ func (m Lane2Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// enter runs the selected command, esc closes.
 		// Digits/q/v/? type into the filter here instead of
 		// navigating away mid-word.
-		if m.Screen == "palette" && !IsPaletteKey(key) {
+		if m.Screen == "palette" {
 			filtered := FilterPalette(m.Data.Palette, m.PalQuery)
 			switch {
+			case key == "ctrl+k":
+				// Already open: re-pressing the opener used
+				// to gotoScreen("palette") and wipe the
+				// typed filter (NEXT16B live). Keep it.
+				m.Note = "palette already open - type to filter, ctrl+p/up select, esc closes"
 			case key == "esc":
 				m = m.Dispatch("palette.close")
 			case key == "enter":
@@ -1533,16 +1568,59 @@ func (m Lane2Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					return m, tea.Quit
 				}
 			case key == "backspace" || key == "ctrl+u" || key == "ctrl+w":
-				m.PalQuery, _ = editText(m.PalQuery, key)
+				if m.PalQuery == "" {
+					m.Note = "key " + key + ": palette filter is already empty - type to filter, esc closes"
+				} else {
+					m.PalQuery, _ = editText(m.PalQuery, key)
+				}
 				m.Sel = 0
 			case key == "down" || key == "ctrl+n":
 				if m.Sel < len(filtered)-1 {
 					m.Sel++
+				} else if len(filtered) == 0 {
+					m.Note = "palette: no command matches the filter - backspace to clear it"
+				} else {
+					m.Note = "palette: already at the last command - enter runs it, esc closes"
 				}
 			case key == "up" || key == "ctrl+p":
 				if m.Sel > 0 {
 					m.Sel--
+				} else {
+					m.Note = "palette: already at the first command - type to filter, enter runs it"
 				}
+			case key == "pgdn" || key == "pgdown" || key == "pagedown" || key == "ctrl+d":
+				// Page keys move the selection a page in the
+				// filtered list (filter kept); the pane-behind
+				// scroll they used to do was silent (NEXT17).
+				if len(filtered) == 0 {
+					m.Note = "palette: no command matches the filter - backspace to clear it"
+				} else if m.Sel >= len(filtered)-1 {
+					m.Note = "palette: already at the last command - enter runs it, esc closes"
+				} else {
+					m.Sel += 10
+					if m.Sel > len(filtered)-1 {
+						m.Sel = len(filtered) - 1
+					}
+					m.Note = "palette pgdn: selection paged down, filter kept - enter runs, esc closes"
+				}
+			case key == "pgup" || key == "pageup":
+				if m.Sel <= 0 {
+					m.Note = "palette: already at the first command - type to filter, enter runs it"
+				} else {
+					m.Sel -= 10
+					if m.Sel < 0 {
+						m.Sel = 0
+					}
+					m.Note = "palette pgup: selection paged up, filter kept - enter runs, esc closes"
+				}
+			case key == "home":
+				m.Sel = 0
+				m.Note = "palette home: first command selected, filter kept"
+			case key == "end":
+				if len(filtered) > 0 {
+					m.Sel = len(filtered) - 1
+				}
+				m.Note = "palette end: last command selected, filter kept"
 			case m.PalQuery == "" && len(key) == 1 && key[0] >= '0' && key[0] <= '9':
 				// Sidebar digit jump survives on an empty
 				// filter (no command name starts with a
@@ -1558,6 +1636,11 @@ func (m Lane2Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			case len(key) == 1 && key[0] >= 32 && key[0] < 127:
 				m.PalQuery += key
 				m.Sel = 0
+			default:
+				// No default here meant left/tab/delete/
+				// ctrl+a/f1 were silent dead keys in the
+				// palette (NEXT17 live). Name the exits.
+				m.Note = "key " + key + ": palette is type to filter / up/down/pgdn/pgup select / enter run / esc close"
 			}
 			return m, nil
 		}
@@ -1575,15 +1658,51 @@ func (m Lane2Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				} else {
 					m.Note = "search: already at the last result - enter opens it, esc returns"
 				}
-			case key == "up" || key == "ctrl+p":
+			case key == "up":
+				// ctrl+p is the palette opener here, not up
+				// (IsPaletteKey bypass above); the old alias
+				// was unreachable dead code (NEXT16B).
 				if m.Sel > 2 {
 					m.Sel--
 				} else {
 					m.Sel = 2
 					m.Note = "search: first result selected - enter opens it, type to filter"
 				}
+			case key == "pgdn" || key == "pgdown" || key == "pagedown" || key == "ctrl+d":
+				if last := len(m.State().Rows) - 1; m.Sel < last {
+					m.Sel += 10
+					if m.Sel > last {
+						m.Sel = last
+					}
+					m.Note = "search pgdn: selection paged down, query kept - enter opens it"
+				} else {
+					m.Note = "search: already at the last result - enter opens it, esc returns"
+				}
+			case key == "pgup" || key == "pageup":
+				if m.Sel > 2 {
+					m.Sel -= 10
+					if m.Sel < 2 {
+						m.Sel = 2
+					}
+					m.Note = "search pgup: selection paged up, query kept - enter opens it"
+				} else {
+					m.Sel = 2
+					m.Note = "search: first result selected - enter opens it, type to filter"
+				}
+			case key == "home":
+				m.Sel = 2
+				m.Note = "search home: first result selected, query kept"
+			case key == "end":
+				if last := len(m.State().Rows) - 1; last > 2 {
+					m.Sel = last
+				}
+				m.Note = "search end: last result selected, query kept"
 			case key == "backspace" || key == "ctrl+u" || key == "ctrl+w":
-				m.Query, _ = editText(m.Query, key)
+				if m.Query == "" {
+					m.Note = "key " + key + ": search query is already empty - type to filter, esc returns"
+				} else {
+					m.Query, _ = editText(m.Query, key)
+				}
 				m.Sel = 2
 			case key == "space":
 				m.Query += " "
@@ -1592,7 +1711,7 @@ func (m Lane2Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.Query += key
 				m.Sel = 2
 			default:
-				m.Note = "key " + key + ": search is type / down / up / enter open / esc back"
+				m.Note = "key " + key + ": search is type / down / up / pgdn / pgup / home / end / enter open / esc back"
 			}
 			return m, nil
 		}
@@ -1629,6 +1748,8 @@ func (m Lane2Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 		case key == "v":
 			m = m.Dispatch("verbose.cycle")
+		case key == "m":
+			m = m.Dispatch("mouse.toggle")
 		case key == "tab" && m.Screen == "graphs":
 			m = m.Dispatch("graphs.tab")
 		case key == "tab" && m.Screen == "targets":
@@ -1658,7 +1779,9 @@ func (m Lane2Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			} else {
 				m.Note = "already at the bottom row - g top, q back, ? help"
 			}
-		case key == "up" || key == "k" || key == "ctrl+p":
+		case key == "up" || key == "k":
+			// ctrl+p opens the palette (case above), it is
+			// not an up alias outside the palette itself.
 			if m.Sel > 0 {
 				m.Sel--
 				m.Note = ""
@@ -1701,6 +1824,19 @@ func (m Lane2Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m = m.Dispatch("shell.refresh")
 		case len(key) == 1 && key[0] >= '1' && key[0] <= '9':
 			m = m.gotoScreen(Lane2Screens()[key[0]-'1'].ID)
+		case key == "f" || key == "M" || key == "R" || key == "space":
+			// Live-hunt keys (keymap registry): honest
+			// DEGRADED in the shell, never a fake filter/
+			// pause/report. A drawn segment advertising
+			// the key (R resume on start) already won
+			// above via registryKeyAction.
+			what := map[string]string{
+				"f":     "verbose.filter cycles the live stream chips",
+				"M":     "markdown toggle switches the live log centre",
+				"R":     "report generate runs on a finished hunt",
+				"space": "live pause freezes the live display",
+			}[key]
+			m.Note = "key " + key + ": " + what + " - DEGRADED in shell, it runs on the live hunt screen (? help)"
 		default:
 			// Dead input is never silent: name the key, the
 			// screen, and the three exits that always work.

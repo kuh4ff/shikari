@@ -23,6 +23,7 @@ package tools
 
 import (
 	"fmt"
+	"os"
 	"runtime"
 	"sort"
 	"strings"
@@ -68,6 +69,22 @@ type ConsentPlan struct {
 	// ("" = whole catalog). Tools outside the subset are not
 	// counted anywhere in this plan.
 	Subset string `json:"subset,omitempty"`
+	// PresentNames is the distinct sorted list behind the
+	// Present count (NEXT8). Hunt-next7 present counts
+	// varied run to run (82/55/66) with no record of WHICH
+	// tools resolved or under what resolution env, so the
+	// variance was undiagnosable from the bundle. The plan
+	// now carries the names plus the exact resolution
+	// inputs, so any future variance diffs in one look.
+	PresentNames []string `json:"present_names,omitempty"`
+	// ResolutionDirs is Resolve's search order at plan time
+	// (bundled, SHIKARI_TOOLS_DIR, home bins, exe dir, src
+	// bin, $PATH); PathEnv/ToolsDirEnv/HomeDir are the raw
+	// env values that order was derived from.
+	ResolutionDirs []string `json:"resolution_dirs,omitempty"`
+	PathEnv        string   `json:"path_env,omitempty"`
+	ToolsDirEnv    string   `json:"shikari_tools_dir_env,omitempty"`
+	HomeDir        string   `json:"home_dir,omitempty"`
 }
 
 // Installable is the distinct count one consent would install.
@@ -187,7 +204,12 @@ func PlanInstallConsent(cat *Catalog, contracts []ToolContract, subsetSpec strin
 		byName[strings.ToLower(c.Name)] = c
 	}
 	subset, unknown := consentSubset(cat, subsetSpec)
-	plan := ConsentPlan{Bundled: BundledDir(), GOOS: runtime.GOOS, Subset: strings.TrimSpace(subsetSpec)}
+	plan := ConsentPlan{Bundled: BundledDir(), GOOS: runtime.GOOS, Subset: strings.TrimSpace(subsetSpec),
+		ResolutionDirs: ResolutionOrder(), PathEnv: os.Getenv("PATH"),
+		ToolsDirEnv: os.Getenv("SHIKARI_TOOLS_DIR")}
+	if home, err := os.UserHomeDir(); err == nil {
+		plan.HomeDir = home
+	}
 	_, wslOK := WSLAvailable()
 	var wslBins []string
 	wslPending := map[string]ConsentTool{}
@@ -207,6 +229,7 @@ func PlanInstallConsent(cat *Catalog, contracts []ToolContract, subsetSpec strin
 		if t.SupportsCurrentOS() {
 			if _, _, ok := Resolve(t.Binary); ok {
 				plan.Present++
+				plan.PresentNames = append(plan.PresentNames, t.Name)
 				continue
 			}
 		}
@@ -257,6 +280,7 @@ func PlanInstallConsent(cat *Catalog, contracts []ToolContract, subsetSpec strin
 			row := wslPending[b]
 			if present[b] {
 				plan.Present++
+				plan.PresentNames = append(plan.PresentNames, row.Name)
 				continue
 			}
 			plan.WSL = append(plan.WSL, row)
@@ -269,6 +293,7 @@ func PlanInstallConsent(cat *Catalog, contracts []ToolContract, subsetSpec strin
 	sortTools(plan.WSL)
 	sortTools(plan.Manual)
 	sortTools(plan.Blocked)
+	sort.Strings(plan.PresentNames)
 	for _, r := range plan.Native {
 		plan.EstBytes += r.EstBytes
 	}

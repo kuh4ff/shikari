@@ -47,6 +47,12 @@ func laneLHostScan(tool string, argv []string, addHost func(string), addURL func
 		// (file path hostname regex se fail hota hai, list
 		// shape host invent nahi karti).
 		"cdncheck": {"-i", "-input", "--input"},
+		// Next9: shuffledns -d domain hi lease host hai
+		// (brute stdin shabd label hain, host nahi).
+		"shuffledns": {"-d", "-domain"},
+		// Next10: dnsrecon brt stdin shabd label hain,
+		// lease host -d domain hai.
+		"dnsrecon": {"-d", "--domain"},
 	}
 	for i, a := range argv {
 		name, val, hasVal := a, "", false
@@ -105,6 +111,11 @@ func argvHasFlag(argv []string, names ...string) bool {
 
 func argvFlagValue(argv []string, name string) (string, bool) {
 	for i, a := range argv {
+		if a == "--" {
+			// NEXT16B: terminator ke baad flag positional
+			// hai, pin/type value nahi (parser-sach).
+			break
+		}
 		n, val, hasVal := a, "", false
 		if eq := strings.Index(a, "="); eq > 0 && strings.HasPrefix(a, "-") {
 			n, val, hasVal = a[:eq], a[eq+1:], true
@@ -147,6 +158,12 @@ func passiveLeaseRate(tool string, argv []string, stdin string) bool {
 	switch tool {
 	case "assetfinder":
 		// --subs-only <domain>: passive sources only
+		// NEXT17: refused naam ka abbreviation
+		// (--reso) bhi refuse, parser-config par
+		// bharosa nahi.
+		if argvAbbrevOfKnown(argv, "--resolve") {
+			return false
+		}
 		return !argvHasFlag(argv, "-r", "--resolve")
 	case "chaos", "asnmap", "github-subdomains", "gitlab-subdomains", "sigsubs":
 		// -d <domain> dataset/code-search query, no target fetch
@@ -167,6 +184,13 @@ func passiveLeaseRate(tool string, argv []string, stdin string) bool {
 		if argvHasFlag(argv, "-active", "--active", "-brute", "--brute", "-alts", "--alts", "-aw", "-w") {
 			return false
 		}
+		// NEXT17: --act jaisa abbreviation bhi
+		// refuse (fail-closed, parser-config
+		// bharosa nahi).
+		if argvAbbrevOfKnown(argv, "--active", "--brute", "--alts",
+			"-active", "-brute", "-alts") {
+			return false
+		}
 		_, ok := argvFlagValue(argv, "-d")
 		return ok
 	case "findomain":
@@ -176,17 +200,37 @@ func passiveLeaseRate(tool string, argv []string, stdin string) bool {
 			"--http-status", "--pscan", "--screenshots", "--rate-limit") {
 			return false
 		}
+		// NEXT17: clap infer_long_args config par
+		// bharosa nahi -- refused naam ka
+		// abbreviation (--reso/--rate-lim) refuse.
+		if argvAbbrevOfKnown(argv, "--resolve", "--ip",
+			"--wordlist", "--http-status", "--pscan",
+			"--screenshots", "--rate-limit") {
+			return false
+		}
 		_, ok := argvFlagValue(argv, "-t")
 		return ok
 	case "theharvester":
 		// crtsh-only source = cert-transparency query; any
 		// other source set may fetch/search wider, refuse.
-		v, ok := argvFlagValue(argv, "-b")
-		return ok && strings.TrimSpace(v) == "crtsh"
+		// NEXT16B: duplicate -b (crtsh phir google) tool
+		// parser aakhri leta hai -- ek hi occurrence.
+		// NEXT17: theHarvester argparse hai, --sou
+		// google abbreviation (aur exact-long source
+		// duplicate) -b pin se bach jaata tha. Long
+		// allowlist khaali: proven shape -d/-b short
+		// hi hai, har --long refuse.
+		if argvLongNotAllowed(argv) {
+			return false
+		}
+		vals := argvFlagValues(argv, "-b")
+		return len(vals) == 1 && strings.TrimSpace(vals[0]) == "crtsh"
 	case "gau", "waybackurls":
 		// archive dataset query for the stdin target domain;
 		// no target fetch. gau threads must stay 1/absent.
-		if v, ok := argvFlagValue(argv, "--threads"); ok && strings.TrimSpace(v) != "1" {
+		// NEXT16B: har --threads occurrence <=1 (duplicate
+		// 1 phir 50 pehle pass ho jata tha).
+		if !succFlagIntAtMost(argv, 1, "--threads", "-threads") {
 			return false
 		}
 		return stdinHasHostLine(stdin)
@@ -218,6 +262,14 @@ func fewShotLeaseRate(tool string, argv []string) bool {
 		if argvHasFlag(argv, "--target-file", "-f", "--file") {
 			return false
 		}
+		// NEXT17: --target-f abbreviation refusal
+		// se bachta tha. Long allowlist: --target
+		// aur bounded mode --fast/--deep/--baseline
+		// exact (count upar named), baaki refuse.
+		if argvLongNotAllowed(argv, "--target",
+			"--fast", "--deep", "--baseline") {
+			return false
+		}
 		n := 0
 		for _, a := range argv {
 			if a == "-t" || strings.HasPrefix(a, "-t=") || strings.HasPrefix(a, "--target=") {
@@ -237,11 +289,26 @@ func fewShotLeaseRate(tool string, argv []string) bool {
 	case "webanalyze":
 		// -host single URL, -worker 1, -crawl 0: one page
 		// fetch + local tech matching, no crawl fan-out.
-		w, wok := argvFlagValue(argv, "-worker")
-		c, cok := argvFlagValue(argv, "-crawl")
+		// NEXT16B: -worker/-crawl ki har occurrence wahi
+		// pin value (duplicate 1 phir 10 / 0 phir 3 pehle
+		// pehli occurrence se pass ho jata tha).
+		ws := argvFlagValues(argv, "-worker")
+		cs := argvFlagValues(argv, "-crawl")
 		_, hok := argvFlagValue(argv, "-host")
-		return hok && wok && strings.TrimSpace(w) == "1" &&
-			cok && strings.TrimSpace(c) == "0"
+		if !hok || len(ws) == 0 || len(cs) == 0 {
+			return false
+		}
+		for _, w := range ws {
+			if strings.TrimSpace(w) != "1" {
+				return false
+			}
+		}
+		for _, c := range cs {
+			if strings.TrimSpace(c) != "0" {
+				return false
+			}
+		}
+		return true
 	}
 	return false
 }

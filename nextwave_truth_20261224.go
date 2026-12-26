@@ -700,6 +700,10 @@ func applyRegistryToScore(s *hunterScore, r *registryRow) {
 	case strings.HasPrefix(r.Status, "starved"):
 		s.Evaluation = "Starved: no surface to probe in this run (see reason) -- NOT ran, NOT clean. Coverage hole until surface exists."
 		s.Fix = r.NextAction
+	case r.Status == "degraded:partial":
+		// NEXT17: alternate arm only, primary not tested.
+		s.Evaluation = "Degraded partial: alternate arm consumed real input, primary flow not tested (see reason) -- NOT ran-clean, coverage gap until the named action unblocks the primary."
+		s.Fix = r.NextAction
 	case r.Status == "degraded-empty" || strings.HasPrefix(r.Status, "degraded"):
 		s.Evaluation = "Degraded: ran but delivered no usable answer / inconclusive (see reason) -- not proof of a clean scan."
 		s.Fix = r.NextAction
