@@ -301,6 +301,14 @@ func (p *multiflowParseState) addLive(host, rawURL string, status int, tech []st
 	if status == 200 {
 		attrs["knownfiles"] = "true"
 	}
+	// surface.tls: an https URL with a real status proves a
+	// TLS endpoint answered; http mints nothing (NEXT25).
+	if ru, err := url.Parse(rawURL); err == nil &&
+		strings.EqualFold(ru.Scheme, "https") && ru.Hostname() != "" {
+		p.addSignal("surface.tls", host,
+			multiflow.Fingerprint(host, "tls", "httpx-url"),
+			map[string]string{"host": host, "via": "httpx-https-url"})
+	}
 	p.addSignal("host.live", host,
 		multiflow.Fingerprint(host, "live", p.job.Tool, attrs["tech"], attrs["status"]),
 		attrs)
@@ -345,6 +353,18 @@ func (p *multiflowParseState) addPort(host string, port int, proto, service stri
 	}
 	p.addSignal("port.open", host,
 		multiflow.Fingerprint(host, proto, strconv.Itoa(port)), attrs)
+	if lane3TLSSurface(service, port) {
+		p.addSignal("surface.tls", host,
+			multiflow.Fingerprint(host, "tls", strings.ToLower(service), strconv.Itoa(port)),
+			map[string]string{"host": host, "service": strings.ToLower(service),
+				"port": strconv.Itoa(port), "via": "port-row"})
+	}
+	if lane3SMTPSurface(service) {
+		p.addSignal("port.smtp", host,
+			multiflow.Fingerprint(host, "smtp", strings.ToLower(service), strconv.Itoa(port)),
+			map[string]string{"host": host, "service": strings.ToLower(service),
+				"port": strconv.Itoa(port), "via": "port-row"})
+	}
 	if service != "" {
 		p.addSignal("service.identified", host,
 			multiflow.Fingerprint(host, proto, strconv.Itoa(port), strings.ToLower(service), ""),
@@ -449,6 +469,11 @@ func (p *multiflowParseState) addURL(raw string) {
 	// dedups to one job instead of two.
 	p.addSignal("endpoint.selected", raw,
 		multiflow.Fingerprint(raw, "GET", strings.Join(params, ",")), attrs)
+	if strings.EqualFold(u.Scheme, "https") {
+		p.addSignal("surface.tls", host,
+			multiflow.Fingerprint(host, "tls", "crawl-url"),
+			map[string]string{"host": host, "via": "crawl-https-url"})
+	}
 	p.addSignal("url.corpus", host,
 		multiflow.Fingerprint(host, "url", raw),
 		map[string]string{"url": capAttr(raw), "host": host, "count": "1"})

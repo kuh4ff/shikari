@@ -19,9 +19,11 @@ package tools
 // finding.
 
 import (
+	"encoding/json"
 	"os"
 	"os/user"
 	"path/filepath"
+	"strings"
 )
 
 // GFPatternDirs are the dirs gf itself reads pattern
@@ -64,12 +66,49 @@ var GFBundledPatterns = map[string]string{
 	"lfi":      `{"flags":"-iE","pattern":"(file|path|template|include|doc|document|folder|dir|load|read)="}`,
 }
 
-// GFPatternInstalled reports a pattern file on disk, or
-// a bundled class (installable on the execute path).
+// gfPatternBodyUsable reports whether a pattern file body
+// actually carries a pattern. A "{}" / empty-pattern stub
+// (NEXT25 lab: /root/.config/gf/xss.json was exactly "{}")
+// is junk, not an operator pattern: gf itself dies on it
+// ("contains no pattern(s)"), and treating it as operator
+// content poisoned the supply forever -- the bundled
+// pattern never installed and every gf run degraded.
+// Only a body with a non-empty "pattern" string -- or a
+// non-empty "patterns" array, the other shape gfNativeMatch
+// accepts (NEXT25 merge: treating that shape as junk made
+// the supply overwrite a real operator file with the
+// bundled pattern) -- counts as operator content that must
+// never be overwritten.
+func gfPatternBodyUsable(body string) bool {
+	var doc struct {
+		Pattern  string   `json:"pattern"`
+		Patterns []string `json:"patterns"`
+	}
+	if err := json.Unmarshal([]byte(body), &doc); err != nil {
+		return false
+	}
+	if strings.TrimSpace(doc.Pattern) != "" {
+		return true
+	}
+	for _, p := range doc.Patterns {
+		if strings.TrimSpace(p) != "" {
+			return true
+		}
+	}
+	return false
+}
+
+func gfPatternFileUsable(path string) bool {
+	data, err := os.ReadFile(path)
+	return err == nil && gfPatternBodyUsable(string(data))
+}
+
+// GFPatternInstalled reports a usable pattern file on
+// disk, or a bundled class (installable on the execute
+// path). A junk stub file does not count.
 func GFPatternInstalled(class string) bool {
 	for _, dir := range GFPatternDirs() {
-		if st, err := os.Stat(filepath.Join(dir, class+".json")); err == nil &&
-			!st.IsDir() && st.Size() > 0 {
+		if gfPatternFileUsable(filepath.Join(dir, class+".json")) {
 			return true
 		}
 	}
@@ -90,7 +129,8 @@ func GFEnsureBundledPattern(class string) {
 	body := ""
 	for _, dir := range dirs {
 		p := filepath.Join(dir, class+".json")
-		if data, err := os.ReadFile(p); err == nil && len(data) > 0 {
+		if data, err := os.ReadFile(p); err == nil &&
+			gfPatternBodyUsable(string(data)) {
 			body = string(data)
 			break
 		}
@@ -104,7 +144,10 @@ func GFEnsureBundledPattern(class string) {
 	}
 	for _, dir := range dirs {
 		p := filepath.Join(dir, class+".json")
-		if st, err := os.Stat(p); err == nil && !st.IsDir() && st.Size() > 0 {
+		// Usable operator pattern: never overwritten. A
+		// junk stub ("{}") is replaced by the supplied
+		// body -- gf cannot run on it at all.
+		if gfPatternFileUsable(p) {
 			continue
 		}
 		if err := os.MkdirAll(dir, 0o755); err == nil {

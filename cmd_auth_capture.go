@@ -21,9 +21,38 @@ import (
 	"path/filepath"
 	"time"
 
+	"shikari/core"
 	"shikari/core/browser"
 	"shikari/core/sessions"
 )
+
+// captureLoginURL derives the login page URL (NEXT25). The
+// user-typed origin (scheme+host+port from --target, else the
+// scope seed_origin) is preserved: before, --target
+// http://127.0.0.1:12925 silently opened https://127.0.0.1/login
+// (port+scheme dropped, connection refused on a healthy lab
+// target - live-caught NEXT25). Explicit --login-url wins.
+func captureLoginURL(explicit, targetRaw, scopeOrigin, target string) string {
+	if explicit != "" {
+		return explicit
+	}
+	if origin, host, err := core.ParseSeedOrigin(targetRaw); err == nil && origin != "" && host == target {
+		return origin + "/login"
+	}
+	if scopeOrigin != "" {
+		if origin, host, err := core.ParseSeedOrigin(scopeOrigin); err == nil && origin != "" && host == target {
+			return origin + "/login"
+		}
+	}
+	return "https://" + target + "/login"
+}
+
+func chromeVersionOrUnknown(path string) string {
+	if v := chromeVersion(path); v != "" {
+		return v
+	}
+	return "unreadable"
+}
 
 func cmdAuthCapture(args []string) error {
 	role := flagVal(args, "--role", "test-a")
@@ -34,15 +63,18 @@ func cmdAuthCapture(args []string) error {
 	if role != "test-a" && role != "test-b" && role != "test-admin" {
 		return fmt.Errorf("auth capture: --role must be test-a, test-b or test-admin (got %q) - IDOR needs two distinct own accounts: capture test-a first, then test-b", role)
 	}
-	target := sessions.NormalizeTarget(flagVal(args, "--target", ""))
-	if target == "" {
-		if sc, err := loadScope(args); err == nil {
+	targetRaw := flagVal(args, "--target", "")
+	target := sessions.NormalizeTarget(targetRaw)
+	scopeOrigin := ""
+	if sc, err := loadScope(args); err == nil {
+		scopeOrigin = sc.SeedOrigin
+		if target == "" {
 			target = sessions.NormalizeTarget(sc.Target)
 		}
 	}
-	loginURL := flagVal(args, "--login-url", "")
-	if loginURL == "" && target != "" {
-		loginURL = "https://" + target + "/login"
+	loginURL := ""
+	if target != "" {
+		loginURL = captureLoginURL(flagVal(args, "--login-url", ""), targetRaw, scopeOrigin, target)
 	}
 	if target == "" {
 		return fmt.Errorf("usage: shikari auth capture --role test-a --target <host> [--login-url <url>] --own-account (target = the host you own/are authorized to test)")
@@ -63,12 +95,24 @@ func cmdAuthCapture(args []string) error {
 	}
 	defer os.RemoveAll(profile)
 	drv := browser.NewCDPLoginDriver(chromePath, filepath.Join(profile, "p"))
+	drv.ScreenshotPath = flagVal(args, "--screenshot", "")
 	defer drv.Close()
+	// NEXT25 observability: exactly which Chrome, which page,
+	// which isolated profile - "Chrome PASS" alone proved
+	// nothing about how auth capture opens (user order).
+	fmt.Printf("auth capture: opening %s in Chrome at %s (version %s), isolated profile %s\n",
+		loginURL, chromePath, chromeVersionOrUnknown(chromePath), filepath.Join(profile, "p"))
 	res, err := sessions.CaptureViaBrowserLogin(drv, sessions.CaptureRequest{
 		Role: role, Target: target, LoginURL: loginURL, OwnAccount: true,
 	})
+	if info := drv.LaunchInfo(); info.CDPPort != "" {
+		fmt.Printf("auth capture: Chrome launched headed, CDP port %s, flags %s\n", info.CDPPort, info.Flags)
+	}
 	if err != nil {
 		return err
+	}
+	if res.Warning != "" {
+		fmt.Println("auth capture: warning - " + res.Warning)
 	}
 	// 3. Identity probe: guest-refused /me-class route se
 	// IdentityHash. Na mile to named unknown - fake nahi.

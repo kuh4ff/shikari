@@ -120,9 +120,14 @@ func main() {
 	cmd, args := normalizeArgs(argv)
 	maybeChdirHome(cmd, args, homeFlag)
 	if len(argv) == 0 {
-		// Bare `shikari`: cached update notice (24h cache,
-		// background refresh, offline silent) before the TUI.
-		bareUpdateNotice()
+		// Bare `shikari`: update popup card before the TUI when
+		// a newer release is known (NEXT25; fresh cache = no
+		// network, stale/missing = one bounded named check,
+		// SHIKARI_NO_UPDATE_CHECK opts out, non-TTY = plain
+		// stderr line). Ctrl+C on the card quits outright.
+		if maybeUpdatePopup() == "quit" {
+			return
+		}
 	}
 	if cmd == "--help" || cmd == "-h" {
 		usage()
@@ -4527,6 +4532,16 @@ func cmdHunt(args []string) error {
 		case "a01":
 			got, _ := a01.GuestProbe(c, inv)
 			cands = append(cands, got...)
+			// NEXT25: auth-only vertical BAC - low-privilege
+			// own session reading an admin surface guest is
+			// refused. Needs live sessions; none = no claim.
+			if len(liveSessions) > 0 {
+				adm := a01.AuthenticatedAdminProbe(c, inv, liveSessions)
+				if len(adm) > 0 {
+					fmt.Printf("a01: authenticated admin probe: %d candidate(s) (guest refused, low-privilege session 200)\n", len(adm))
+				}
+				cands = append(cands, adm...)
+			}
 			// Deep IDOR replay (plan/56): extract-first, then
 			// test every candidate with every live cookie in
 			// turn. liveSessions excludes expired cookies (the

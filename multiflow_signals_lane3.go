@@ -98,6 +98,41 @@ func lane3TechKinds(tech string) []string {
 	return out
 }
 
+// lane3TLSSurface reports whether an observed service row
+// proves a TLS surface on the host: an https/ssl/tls service
+// name on any port, or a well-known TLS port (443/8443/9443)
+// open. A plain http service or an http URL never mints it --
+// TLS tools (tlsx/sslscan/sslyze/testssl/openssl s_client)
+// gated on surface.tls must not fire zabardasti on an
+// HTTP-only target (NEXT25 orch lane). The probe itself still
+// verifies the handshake; this signal is applicability, not a
+// TLS verdict.
+func lane3TLSSurface(service string, port int) bool {
+	switch strings.ToLower(strings.TrimSpace(service)) {
+	case "https", "ssl", "tls", "ssl/http", "https-alt":
+		return true
+	}
+	switch port {
+	case 443, 8443, 9443:
+		return true
+	}
+	return false
+}
+
+// lane3SMTPSurface reports whether an observed service row
+// proves an SMTP surface: the service NAME must say so
+// (smtp/submission/smtps). A bare open 25/465/587 with no
+// service identification mints nothing -- swaks waits for the
+// nmap service row instead of guessing from the port number
+// (false-positive control, NEXT25 orch lane).
+func lane3SMTPSurface(service string) bool {
+	switch strings.ToLower(strings.TrimSpace(service)) {
+	case "smtp", "submission", "smtps", "smtp/submission":
+		return true
+	}
+	return false
+}
+
 func lane3IDParam(params []string) (string, bool) {
 	for _, p := range params {
 		lp := strings.ToLower(strings.TrimSpace(p))
@@ -206,6 +241,14 @@ func multiflowLane3Signals(f multiflowFacts) []multiflow.Signal {
 						map[string]string{"ip": pub, "host": name})
 				}
 			}
+			// surface.tls: the host's own observed URL is
+			// https -- a TLS endpoint answered on this host.
+			if u, err := url.Parse(strings.TrimSpace(h.URL)); err == nil &&
+				strings.EqualFold(u.Scheme, "https") && u.Hostname() != "" {
+				add("surface.tls", name,
+					multiflow.Fingerprint(name, "tls", "host-url"),
+					map[string]string{"host": name, "via": "host-url-https"})
+			}
 			for _, tech := range h.Tech {
 				for _, kind := range lane3TechKinds(tech) {
 					add(kind, name,
@@ -244,6 +287,22 @@ func multiflowLane3Signals(f multiflowFacts) []multiflow.Signal {
 			svc := strings.ToLower(strings.TrimSpace(sv.Service))
 			if host == "" {
 				continue
+			}
+			if lane3TLSSurface(svc, sv.Port) {
+				add("surface.tls", host,
+					multiflow.Fingerprint(host, "tls", svc, strconv.Itoa(sv.Port)),
+					map[string]string{
+						"service": svc, "port": strconv.Itoa(sv.Port),
+						"host": host, "via": "service-row",
+					})
+			}
+			if lane3SMTPSurface(svc) {
+				add("port.smtp", host,
+					multiflow.Fingerprint(host, "smtp", svc, strconv.Itoa(sv.Port)),
+					map[string]string{
+						"service": svc, "port": strconv.Itoa(sv.Port),
+						"host": host, "via": "service-row",
+					})
 			}
 			if multiflowLoginServices[svc] {
 				add("port.login-service", host,
@@ -344,6 +403,14 @@ func multiflowLane3Signals(f multiflowFacts) []multiflow.Signal {
 			add("endpoint.api-schema", u,
 				multiflow.Fingerprint(u, "api-schema"),
 				map[string]string{"url": u, "host": host, "schema_url": u})
+		}
+		// ep.URL only: the constructed endpoint URL defaults
+		// to https://host/path, which is NOT TLS evidence.
+		if parsed, err := url.Parse(strings.TrimSpace(ep.URL)); err == nil &&
+			strings.EqualFold(parsed.Scheme, "https") && host != "" {
+			add("surface.tls", host,
+				multiflow.Fingerprint(host, "tls", "endpoint-url"),
+				map[string]string{"host": host, "via": "endpoint-url-https"})
 		}
 		if bucket, ok := lane3BucketOf(u); ok {
 			attrs := map[string]string{"bucket": bucket, "via_host": host, "url": u}
@@ -836,6 +903,9 @@ func multiflowSignalCensus() []SignalProducerRow {
 		"ip.dedicated":           {"lane3-conditional"},
 		"cidr.in-scope":          {"lane3-conditional"},
 		"dns.cname-dangling":     {"lane3-conditional"},
+		// NEXT25 orch lane applicability gates.
+		"surface.tls": {"lane3", "toolparse"},
+		"port.smtp":   {"lane3", "toolparse"},
 	}
 	flowCount := map[string]map[string]bool{}
 	for _, set := range tools.SeedFlowRegistry().Sets {

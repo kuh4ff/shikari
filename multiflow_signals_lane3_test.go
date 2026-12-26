@@ -241,8 +241,10 @@ func TestLane3ParseToolOutput(t *testing.T) {
 // seeded precondition kind classified, distinct counts only.
 func TestLane3SignalCensus(t *testing.T) {
 	rows := multiflowSignalCensus()
-	if len(rows) != 52 {
-		t.Fatalf("distinct seeded signal kinds = %d, want 52 (post delete-catalog)", len(rows))
+	// 52 post delete-catalog + surface.tls + port.smtp
+	// (NEXT25 orch applicability gates).
+	if len(rows) != 54 {
+		t.Fatalf("distinct seeded signal kinds = %d, want 54", len(rows))
 	}
 	byProducer := map[string]int{}
 	flowsByProducer := map[string]int{}

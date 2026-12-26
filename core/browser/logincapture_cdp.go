@@ -8,7 +8,9 @@ import (
 	"bufio"
 	"context"
 	"fmt"
+	"net"
 	"os"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"time"
@@ -16,6 +18,7 @@ import (
 	"github.com/chromedp/cdproto/cdp"
 	"github.com/chromedp/cdproto/network"
 	"github.com/chromedp/chromedp"
+	"github.com/chromedp/chromedp/remote"
 
 	"shikari/core/sessions"
 )
@@ -28,7 +31,26 @@ type CDPLoginDriver struct {
 	alloc      context.CancelFunc
 	navCancel  context.CancelFunc
 	WaitEnter  func() error // test seam; default stdin Enter
+	// ScreenshotPath, when set, saves a PNG of the login page
+	// right after it opens (NEXT25 proof the page really
+	// rendered; also user-visible evidence). Empty = none.
+	ScreenshotPath string
+	launch         LaunchInfo
 }
+
+// LaunchInfo is how Chrome was actually opened (NEXT25):
+// binary, isolated profile, the CDP port Chrome chose, and
+// the flags SHIKARI passed (chromedp adds its own defaults
+// on top; this never claims to be the full argv).
+type LaunchInfo struct {
+	ChromePath string
+	ProfileDir string
+	CDPPort    string
+	Flags      string
+	Headless   bool
+}
+
+func (d *CDPLoginDriver) LaunchInfo() LaunchInfo { return d.launch }
 
 func NewCDPLoginDriver(chromePath, profileDir string) *CDPLoginDriver {
 	return &CDPLoginDriver{chromePath: chromePath, profileDir: profileDir}
@@ -49,6 +71,16 @@ func (d *CDPLoginDriver) OpenLogin(url string) error {
 	if problem := ProfileLockProblem(d.profileDir); problem != "" {
 		return fmt.Errorf("%s", problem)
 	}
+	// NEXT25: pick the CDP port ourselves. Chrome for Testing
+	// 153 writes no DevToolsActivePort file, so the port
+	// Chrome chose was unobservable ("Chrome PASS" proved
+	// nothing about the launch). A free loopback port passed
+	// explicitly is recordable and verifiable.
+	cdpPort := ""
+	if ln, err := net.Listen("tcp", "127.0.0.1:0"); err == nil {
+		cdpPort = fmt.Sprint(ln.Addr().(*net.TCPAddr).Port)
+		_ = ln.Close()
+	}
 	opts := append(chromedp.DefaultExecAllocatorOptions[:],
 		chromedp.ExecPath(d.chromePath),
 		chromedp.UserDataDir(d.profileDir),
@@ -60,6 +92,11 @@ func (d *CDPLoginDriver) OpenLogin(url string) error {
 	)
 	if os.Geteuid() == 0 {
 		opts = append(opts, chromedp.Flag("no-sandbox", true))
+	}
+	if cdpPort != "" {
+		// Explicit port => websocket allocator (chromedp
+		// v0.24 needs the remote dialer for that path).
+		opts = append(opts, chromedp.Flag("remote-debugging-port", cdpPort), remote.WebSocket)
 	}
 	allocCtx, allocCancel := chromedp.NewExecAllocator(context.Background(), opts...)
 	d.alloc = allocCancel
@@ -75,12 +112,47 @@ func (d *CDPLoginDriver) OpenLogin(url string) error {
 	if err := chromedp.Do(navCtx, chromedp.Navigate(url)); err != nil {
 		return fmt.Errorf("chrome could not open the login page (%v) - next step: %s", err, ClassifyChromeLaunchError(err.Error()))
 	}
+	// NEXT25: record how Chrome actually launched (binary,
+	// isolated profile, CDP port we passed, SHIKARI flags).
+	d.launch = LaunchInfo{
+		ChromePath: d.chromePath,
+		ProfileDir: d.profileDir,
+		CDPPort:    cdpPort,
+		Headless:   headless,
+		Flags: fmt.Sprintf("--user-data-dir=%s --remote-debugging-port=%s --headless=%v --no-first-run --disable-dev-shm-usage --disable-gpu --proxy-bypass-list=<-loopback>%s",
+			d.profileDir, cdpPort, headless, map[bool]string{true: " --no-sandbox (root)", false: ""}[os.Geteuid() == 0]),
+	}
+	if d.ScreenshotPath != "" {
+		if err := d.Screenshot(d.ScreenshotPath); err != nil {
+			return fmt.Errorf("auth capture: login page opened but screenshot %s failed: %w", d.ScreenshotPath, err)
+		}
+		fmt.Println("auth capture: login page screenshot saved to " + d.ScreenshotPath)
+	}
 	fmt.Println("auth capture: browser khula hai - apne test account se login karo, phir yaha Enter dabao")
 	if d.WaitEnter != nil {
 		return d.WaitEnter()
 	}
 	_, err := bufio.NewReader(os.Stdin).ReadString('\n')
 	return err
+}
+
+// Screenshot saves a PNG of the current page (NEXT25).
+func (d *CDPLoginDriver) Screenshot(path string) error {
+	if d.ctx == nil {
+		return fmt.Errorf("browser not open")
+	}
+	ctx, cancel := context.WithTimeout(d.ctx, 30*time.Second)
+	defer cancel()
+	buf, err := chromedp.Run(ctx, chromedp.CaptureScreenshot())
+	if err != nil {
+		return err
+	}
+	if dir := filepath.Dir(path); dir != "" && dir != "." {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			return err
+		}
+	}
+	return os.WriteFile(path, buf, 0o644)
 }
 
 // EvalJS runs JS in the login page. Lab/test seam only (the

@@ -17,6 +17,21 @@ import (
 	"charm.land/huh/v2"
 )
 
+// squashView makes rendered-panel text comparable across
+// line wraps: box-drawing borders are dropped and every
+// whitespace run collapses to one space, so a phrase split
+// across wrapped lines still matches as one substring.
+func squashView(s string) string {
+	s = strings.Map(func(r rune) rune {
+		switch r {
+		case '│', '╭', '╮', '╰', '╯', '─', '┌', '┐', '└', '┘', '├', '┤', '┼', '█':
+			return ' '
+		}
+		return r
+	}, s)
+	return strings.Join(strings.Fields(s), " ")
+}
+
 // deadPID returns a pid that is provably dead: a child that
 // exited and was reaped.
 func deadPID(t *testing.T) int {
@@ -70,13 +85,19 @@ func TestNext24DeadHuntPickerInterrupted(t *testing.T) {
 			t.Fatalf("summary missing %q:\n%s", want, text)
 		}
 	}
-	// Picker row + inspector name it too.
+	// Picker row + inspector name it too. Wrap-insensitive:
+	// the inspector sentence wraps at panel width, and where
+	// it wraps depends on the resume path length (a long
+	// TMPDIR splits "Delete\n(d) works"), so compare with
+	// box borders dropped and whitespace collapsed. The UI
+	// text itself is whole; only the assert was brittle.
 	m := NewSessionModel(base, "")
 	m.width, m.height = 140, 42
 	m.cursor = 1
 	view := stripANSI(m.View().Content)
+	squashed := squashView(view)
 	for _, want := range []string{fmt.Sprintf("interrupted (pid %d dead)", pid), "partial results", "Delete (d) works"} {
-		if !strings.Contains(view, want) {
+		if !strings.Contains(squashed, squashView(want)) {
 			t.Fatalf("picker view missing %q:\n%s", want, view)
 		}
 	}

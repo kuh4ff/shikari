@@ -48,6 +48,11 @@ type CaptureResult struct {
 	CookieCount  int
 	TokenCount   int
 	IdentityHash string
+	// Warning names a stored-but-unproven capture (NEXT25):
+	// cookies exist but none looks like an auth cookie and no
+	// token was found - the classic pre-login tracking cookie
+	// stored as a "session". Stored, never silently trusted.
+	Warning string
 }
 
 func CaptureViaBrowserLogin(d LoginDriver, req CaptureRequest) (CaptureResult, error) {
@@ -83,13 +88,29 @@ func CaptureViaBrowserLogin(d LoginDriver, req CaptureRequest) (CaptureResult, e
 		headers["Authorization"] = "Bearer " + val
 	}
 	if len(kept) == 0 && len(headers) == 0 {
-		return CaptureResult{}, fmt.Errorf("auth capture %s: no cookies or tokens after login - login incomplete, nothing stored", req.Role)
+		return CaptureResult{}, fmt.Errorf("auth capture %s: no cookies or tokens after login - login incomplete, nothing stored. Next step: re-run the same capture command, finish the login in the Chrome window (credentials/MFA/captcha), and press Enter only after the logged-in page is visible; if the site sets no cookie/token at all, use the paste fallback `shikari auth add --role %s --paste`", req.Role, req.Role)
 	}
 	sess := Session{Role: req.Role, Target: req.Target, Cookies: kept}
 	if len(headers) > 0 {
 		sess.Headers = headers
 	}
-	return CaptureResult{Session: sess, CookieCount: len(kept), TokenCount: len(headers)}, nil
+	res := CaptureResult{Session: sess, CookieCount: len(kept), TokenCount: len(headers)}
+	if len(headers) == 0 && !hasAuthLookingCookie(kept) {
+		res.Warning = "stored cookies do not look like an auth session (no session/auth/token cookie, no storage token) - this may be a pre-login tracking cookie; verify with `shikari auth test`, and if it is not live re-capture after a completed login"
+	}
+	return res, nil
+}
+
+func hasAuthLookingCookie(cookies []Cookie) bool {
+	for _, c := range cookies {
+		n := strings.ToLower(c.Name)
+		for _, k := range []string{"session", "auth", "token", "jwt", "sid", "login", "identity", "remember"} {
+			if strings.Contains(n, k) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func looksAuthToken(name string) bool {

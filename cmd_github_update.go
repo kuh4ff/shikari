@@ -351,6 +351,13 @@ type ghUpdateCache struct {
 	CheckedAt  time.Time `json:"checked_at"`
 	Latest     string    `json:"latest"`
 	ReleaseURL string    `json:"release_url,omitempty"`
+	// NEXT25 popup choices, persisted beside the check result:
+	// SkippedVersion = "Skip this version" (never pop up for it
+	// again; a newer release still pops up). LaterVersion +
+	// LaterUntil = "Later" snooze for that version only.
+	SkippedVersion string    `json:"skipped_version,omitempty"`
+	LaterVersion   string    `json:"later_version,omitempty"`
+	LaterUntil     time.Time `json:"later_until,omitempty"`
 }
 
 func ghUpdateCachePath() string {
@@ -389,11 +396,24 @@ func saveUpdateCache(rel *ghRelease) {
 	if path == "" {
 		return
 	}
-	data, err := json.Marshal(ghUpdateCache{
+	next := ghUpdateCache{
 		CheckedAt:  ghUpdateNow().UTC(),
 		Latest:     rel.version(),
 		ReleaseURL: rel.HTMLURL,
-	})
+	}
+	// Preserve the user's popup choices across a cache refresh:
+	// a Skip/Later for the version still latest must survive,
+	// or the popup would nag again on the next start. A choice
+	// for an older version is dropped (newer release pops up).
+	if old, ok := loadUpdateCache(); ok {
+		if old.SkippedVersion == next.Latest {
+			next.SkippedVersion = old.SkippedVersion
+		}
+		if old.LaterVersion == next.Latest {
+			next.LaterVersion, next.LaterUntil = old.LaterVersion, old.LaterUntil
+		}
+	}
+	data, err := json.Marshal(next)
 	if err != nil {
 		return
 	}
@@ -427,7 +447,7 @@ func cachedUpdateNotice() (notice string, stale bool) {
 		return "", true
 	}
 	stale = ghUpdateNow().Sub(c.CheckedAt) > ghUpdateCacheTTL
-	if compareSemver(version, c.Latest) < 0 {
+	if compareSemver(version, c.Latest) < 0 && !updateChoiceSuppresses(c, c.Latest) {
 		notice = updateNoticeLine(version, c.Latest, c.ReleaseURL)
 	}
 	return notice, stale

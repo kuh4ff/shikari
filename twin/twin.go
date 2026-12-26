@@ -140,6 +140,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/idor-candidates", s.handleIDORCandidates)
 	mux.HandleFunc("/api/user/me", s.handleUserMe)
 	mux.HandleFunc("/admin", s.handleAdmin)
+	mux.HandleFunc("/api/admin/users", s.handleAdminUsers)
 	mux.HandleFunc("/api/health", s.handleHealth)
 	mux.HandleFunc("/api/search", s.handleSearch)
 	// Bug-class probe hubs (plan/39 §1) — the first 8 inventory
@@ -459,6 +460,21 @@ func (s *Server) handleUserMe(w http.ResponseWriter, r *http.Request) {
 // and sessions alike — the guest probe must not flag it.
 func (s *Server) handleAdmin(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusForbidden, `{"error":"forbidden","seeded":true}`)
+}
+
+// handleAdminUsers is the SEEDED vertical broken-access-
+// control signal (NEXT25): an admin user-list that any
+// low-privilege seeded session (buyer/seller) can read.
+// Guest gets 401, so guest-only probing sees nothing - the
+// bug exists only on the authenticated surface, which is
+// exactly why auth capture must work before hunt can find
+// this class. /admin stays the clean 403 control.
+func (s *Server) handleAdminUsers(w http.ResponseWriter, r *http.Request) {
+	if role(r) == "" {
+		writeJSON(w, http.StatusUnauthorized, `{"error":"unauthorized","seeded":true}`)
+		return
+	}
+	writeJSON(w, http.StatusOK, `{"admin":true,"users":[{"user":"twin-a","role":"buyer"},{"user":"twin-b","role":"buyer"}],"seeded":true}`)
 }
 
 func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {

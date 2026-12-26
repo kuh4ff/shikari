@@ -76,6 +76,9 @@ func flowRoutingStoreSignals(runDir string) tools.FlowSignals {
 			signals["host.live"] = 0.9
 			signals["host.resolved"] = 0.9
 		}
+		if strings.HasPrefix(strings.ToLower(strings.TrimSpace(h.URL)), "https://") {
+			signals["surface.tls"] = 0.9
+		}
 		for _, tech := range h.Tech {
 			if t := strings.ToLower(strings.TrimSpace(tech)); t != "" {
 				signals["tech:"+t] = 0.8
@@ -95,6 +98,12 @@ func flowRoutingStoreSignals(runDir string) tools.FlowSignals {
 		signals["port.open"] = 0.95
 		if loginServices[strings.ToLower(strings.TrimSpace(sv.Service))] {
 			signals["port.login-service"] = 0.9
+		}
+		if lane3TLSSurface(sv.Service, sv.Port) {
+			signals["surface.tls"] = 0.95
+		}
+		if lane3SMTPSurface(sv.Service) {
+			signals["port.smtp"] = 0.95
 		}
 	}
 	for _, cd := range st.Candidates {

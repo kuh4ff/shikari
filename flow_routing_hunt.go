@@ -102,6 +102,11 @@ func flowRoutingSignals(inv discovery.Inventory, liveSessions int) tools.FlowSig
 		if kind == "api" || ep.Protocol == "graphql" {
 			signals["surface.api"] = 0.9
 		}
+		// surface.tls only from an observed https endpoint
+		// URL; an http inventory never selects TLS flows.
+		if strings.HasPrefix(strings.ToLower(strings.TrimSpace(ep.URL)), "https://") {
+			signals["surface.tls"] = 0.9
+		}
 		if kind == "static" && strings.HasSuffix(strings.ToLower(ep.Path), ".js") {
 			signals["js.bundle"] = 0.9
 		}

@@ -50,6 +50,9 @@ blocked_paths: []
 	// The twin is its own collaborator in a lab run (plan/84
 	// Batch B): the SSRF probe loop sends markers to the twin's
 	// /oast/<token> and checks /oast-check/<token> for the hit.
+	// NEXT25: seed_origin preserves scheme+port so auth capture
+	// and hunt open http://127.0.0.1:<port>, not https://127.0.0.1.
+	scope += fmt.Sprintf("seed_origin: http://127.0.0.1:%d\n", port)
 	scope += fmt.Sprintf("oast_url: http://127.0.0.1:%d\n", port)
 	if err := os.WriteFile(filepath.Join(dir, "config", "scope.yaml"), []byte(scope), 0o644); err != nil {
 		return err
