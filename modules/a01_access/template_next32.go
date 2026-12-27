@@ -19,10 +19,12 @@ package a01_access
 // Approved probe discipline mirrors the GET arm: owner baseline
 // (own harvested object only), cross session same method+URL,
 // guest control same method, semantic verdict (status alone
-// never leaks, empty bodies uncertain), then signal-2 repeat +
+// never leaks; NEXT33 empty-body baselines classify by
+// cross/guest differential as named uncertain), then signal-2 repeat +
 // benign controls in reconfirmLeak before any candidate.
 
 import (
+	"fmt"
 	"strings"
 
 	"shikari/core"
@@ -78,11 +80,11 @@ func probeMethodWrite(c *core.Client, cand IDORCandidate, a, b core.Session) (Pa
 	pairID := pairIDFor(method+" "+cand.Endpoint.URL, a.Role, b.Role)
 	pr := PairResult{A: a.Role, B: b.Role, Control: "no-baseline", PairID: pairID, Verdict: "uncertain"}
 	base, err := sendMethodAs(c, cand, a, pairID, "baseline-a", true)
-	if err != nil || (base.Status != 200 && base.Status != 201) || core.IsBlocked(base) || authz.IsEmptyBody(base.Body) {
+	if err != nil || !isSuccessStatus(base.Status) || core.IsBlocked(base) {
 		if err == nil {
 			pr.ABase = base.Status
 		}
-		pr.Note = method + " owner baseline not 200/201 with a body - write surface not proven readable by owner, status alone never leaks"
+		pr.Note = fmt.Sprintf("%s owner baseline HTTP %d not a success - write surface not proven accepted for owner, named uncertain (no-baseline), status alone never leaks", method, pr.ABase)
 		return pr, ""
 	}
 	pr.ABase = base.Status
@@ -95,6 +97,15 @@ func probeMethodWrite(c *core.Client, cand IDORCandidate, a, b core.Session) (Pa
 	guestStatus, guestBody := 0, ""
 	if guest, gerr := sendMethodGuest(c, cand, pairID, true); gerr == nil && !core.IsBlocked(guest) {
 		guestStatus, guestBody = guest.Status, guest.Body
+	}
+	if isEmptySuccess(base) {
+		// NEXT33: 204/empty-body write surface (share-create
+		// class). Cross + guest already probed above behind
+		// the approve gate; classify by differential. Status
+		// alone never leaks, no candidate without body/effect
+		// proof (uncertain_next33.go).
+		classifyEmptyBaseline(&pr, method+" template-write", base, other, guestStatus, guestBody, a.Markers)
+		return pr, base.Body
 	}
 	sem := authz.SemanticVerdict(authz.SemanticInput{
 		BaselineStatus: base.Status, BaselineBody: base.Body,

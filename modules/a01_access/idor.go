@@ -183,10 +183,16 @@ type DeepReport struct {
 	SentinelState string `json:"sentinel_state,omitempty"`
 	SentinelNote  string `json:"sentinel_note,omitempty"`
 	// Advanced lane: object discovery account + swap matrix.
-	Discovered   int                `json:"discovered_candidates,omitempty"`
-	Discovery    []DiscoveryRecord  `json:"discovery,omitempty"`
-	Matrix       []MatrixCellRecord `json:"swap_matrix,omitempty"`
-	MatrixCounts map[string]int     `json:"swap_matrix_counts,omitempty"`
+	// NEXT33: named uncertain accounting. Uncertain counts
+	// distinct method+URL rows with an uncertain pair and no
+	// leak; UncertainRows names each pair + reason. Uncertain
+	// is never a candidate.
+	Uncertain     int                `json:"uncertain_distinct,omitempty"`
+	UncertainRows []UncertainRecord  `json:"uncertain_rows,omitempty"`
+	Discovered    int                `json:"discovered_candidates,omitempty"`
+	Discovery     []DiscoveryRecord  `json:"discovery,omitempty"`
+	Matrix        []MatrixCellRecord `json:"swap_matrix,omitempty"`
+	MatrixCounts  map[string]int     `json:"swap_matrix_counts,omitempty"`
 }
 
 // bumpIDBy returns the URL with its numeric id shifted by delta
@@ -269,11 +275,11 @@ func probeOneKind(c *core.Client, rawURL string, a, b core.Session, kind string)
 	pairID := pairIDFor(rawURL, a.Role, b.Role)
 	pr := PairResult{A: a.Role, B: b.Role, Control: "no-baseline", PairID: pairID}
 	base, err := getAs(c, rawURL, a, pairID, "baseline-a")
-	if err != nil || base.Status != 200 || core.IsBlocked(base) {
+	if err != nil || !isSuccessStatus(base.Status) || core.IsBlocked(base) {
 		if err == nil {
 			pr.ABase = base.Status
 		}
-		pr.Note = "A baseline not 200 - endpoint not readable by owner"
+		pr.Note = fmt.Sprintf("A baseline HTTP %d not a success - endpoint not readable by owner, named uncertain (no-baseline), never clean", pr.ABase)
 		pr.Verdict = "uncertain"
 		return pr, ""
 	}
@@ -288,6 +294,13 @@ func probeOneKind(c *core.Client, rawURL string, a, b core.Session, kind string)
 	guestStatus, guestBody := 0, ""
 	if guest, gerr := getGuest(c, rawURL, pairID); gerr == nil && !core.IsBlocked(guest) {
 		guestStatus, guestBody = guest.Status, guest.Body
+	}
+	if isEmptySuccess(base) {
+		// NEXT33: 204/empty-body baseline still probes cross +
+		// guest and classifies by differential; status alone
+		// never leaks (uncertain_next33.go).
+		classifyEmptyBaseline(&pr, "GET", base, other, guestStatus, guestBody, a.Markers)
+		return pr, base.Body
 	}
 	// Object ownership known only for harvested id routes;
 	// gated routes need a marker to rise above uncertain.
@@ -720,6 +733,7 @@ func DeepReplayWithOpts(c *core.Client, inv discovery.Inventory, sessions []core
 		}
 		out = kept
 	}
+	summarizeUncertain(rep)
 	rep.MatrixCounts = map[string]int{}
 	for _, cell := range rep.Matrix {
 		rep.MatrixCounts[cell.Verdict]++

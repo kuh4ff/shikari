@@ -738,7 +738,13 @@ type idorReport struct {
 	Extracted      int                   `json:"extracted"`
 	Tested         int                   `json:"tested"`
 	Leaked         int                   `json:"leaked"`
-	Endpoints      []a01.EndpointResult  `json:"endpoints"`
+	// NEXT33: named uncertain accounting (distinct
+	// method+URL + per-pair reason rows). Uncertain is
+	// never a candidate; it must survive the wrapper into
+	// idor-report.json instead of being dropped here.
+	Uncertain     int                   `json:"uncertain_distinct,omitempty"`
+	UncertainRows []a01.UncertainRecord `json:"uncertain_rows,omitempty"`
+	Endpoints     []a01.EndpointResult  `json:"endpoints"`
 	// Cookie fix (3 Dec 2026): which flow ran, which expired
 	// sessions were skipped (G4), and the one-account record.
 	Mode           string                `json:"mode,omitempty"` // two-account|one-account|skipped-no-session
@@ -752,6 +758,8 @@ func newIDORReport(live []sessions.LiveResult, selection string, rep *a01.DeepRe
 		r.Extracted = rep.Extracted
 		r.Tested = rep.Tested
 		r.Leaked = rep.Leaked
+		r.Uncertain = rep.Uncertain
+		r.UncertainRows = rep.UncertainRows
 		r.Endpoints = rep.Endpoints
 	}
 	if r.Endpoints == nil {

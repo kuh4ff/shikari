@@ -5,6 +5,35 @@ All notable changes to SHIKARI are recorded here. Versions are semantic
 (build new117 ships as 0.117.0). Entries state what was verified, and say so
 when something is not yet proven.
 
+## [0.162.30] - 2026-12-27
+
+NEXT33, cumulative on v0.162.29 (nothing dropped; every earlier
+fix carries forward). Lease honesty hardened again: new
+fake-cover trap family closed (rate/delay/multiplier suffixes,
+negation and speed synonyms, pacing-parallelism round 5,
+code-load concat/camel/digit forms, daemon/watch/loop forms,
+host-widening bare values, abbreviation round 4, colon/plus
+pins, count synonyms, env code-load, and host-list truncation
+refused on 500+ host overflow); uncovered stays honest 40/443,
+honest cover 0, no gate unlocked. Tools: specific-signal
+applicability stays 128/152, generic-only 24 census-pinned
+(no title-guess moves); one correctness fix - cloudlist.f1
+lost a wrong own-account auth gate that made the flow
+unselectable even with a provider key; keys gate stays sacred
+(test-pinned). Hunt: 204/empty-body IDOR verdict honesty -
+empty baseline now uses cross+guest differential, cross empty
+success is named uncertain-empty-body with reason (status alone
+is never a leak, never a candidate), marker oracle stays
+inside the two-signal gate, uncertain rows are named with
+reasons in the report. Lab-seeded: approve-on leaked 1
+distinct, uncertain 3 distinct method+URL, write without
+approve ran 0, literal {id} probes 0. Registry 274 (122
+hunters + 152 tools), flows 443, approve 135 / manual 38,
+external ran 28/152 in lab hunt (not inflated). Exploit and
+share-write without approval ran 0 (tested). Real-target auth,
+whole-catalog one-hunt, Windows fresh-machine proof still
+unproven. Payable 0.
+
 ## [0.162.29] - 2026-12-27
 
 NEXT32 + Human16228 fix wave, cumulative on v0.162.28 (nothing

@@ -41,7 +41,10 @@ func TestSeededCensusDistinctCounts(t *testing.T) {
 	if c.Platforms["wsl"] != 137 || c.Platforms["either"] != 306 {
 		t.Fatalf("platforms = %v", c.Platforms)
 	}
-	if c.Auth["own-session"] != 20 || c.Auth["own-account"] != 1 {
+	// NEXT33: cloudlist auth own-account -> "" (provider
+	// credential is the keys gate, not a web session; the
+	// own-account value blocked it forever as no-session).
+	if c.Auth["own-session"] != 20 || c.Auth["own-account"] != 0 {
 		t.Fatalf("auth = %v", c.Auth)
 	}
 	// ALLRUN successor Lane2 (25 Dec): gotator 2 + mapcidr 3

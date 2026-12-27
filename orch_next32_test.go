@@ -141,7 +141,7 @@ func TestNext32ApplicabilityGatesSeeded(t *testing.T) {
 var next32GenericOnlyNA = map[string]string{
 	"assetfinder":  "passive producer, scope.root sahi; related-roots f2 scope-decision queue hand-off hai, scope.multi-root gate ulta hoga",
 	"cewl":         "live-base spider, host.live correctness gate NEXT32; f2 auth own-session gate pehle se",
-	"cloudlist":    "own-account auth + provider key gate pehle se hai; diff-vs-recon host.resolved generic hai",
+	"cloudlist":    "provider key gate pehle se hai (NEXT33: own-account auth web-session block tha, hataya); diff-vs-recon host.resolved generic hai",
 	"corsy":        "any live endpoint can carry CORS headers, surface.api/session gate non-API/unauth CORS miss karta",
 	"feroxbuster":  "approve:payloads + calibration hi sach hai; tech.known extension daava title/argv me hai hi nahi, gate fake hoga; f3 resume own-run state hai",
 	"findomain":    "passive producer, scope.root sahi; f2 monitoring-diff ko prior-run baseline chahiye jo store facts me hai hi nahi (first-seen field nahi)",

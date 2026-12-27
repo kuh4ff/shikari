@@ -75,6 +75,17 @@ type oastSummary struct {
 // idor-report.json. Before, report.md had no auth/IDOR
 // section at all -- a pair-live hunt and a dead-test-b hunt
 // differed only in a coverage-line clause.
+// uncertainRowSummary is one NEXT33 named uncertain pair
+// from idor-report.json (method+URL, pair, control, reason).
+type uncertainRowSummary struct {
+	Method  string `json:"method"`
+	URL     string `json:"url"`
+	A       string `json:"a_role"`
+	B       string `json:"b_role"`
+	Control string `json:"control"`
+	Reason  string `json:"reason"`
+}
+
 type authIDORSummary struct {
 	Recorded       bool
 	LiveSessions   int
@@ -86,6 +97,8 @@ type authIDORSummary struct {
 	Extracted      int
 	Tested         int
 	Leaked         int
+	Uncertain      int
+	UncertainRows  []uncertainRowSummary
 	Selection      string
 	Mode           string
 	SkippedExpired []string
@@ -113,12 +126,14 @@ func loadAuthIDORSummary(runDir string) authIDORSummary {
 	}
 	if data, err := os.ReadFile(filepath.Join(runDir, "idor-report.json")); err == nil {
 		var rep struct {
-			Extracted      int      `json:"extracted"`
-			Tested         int      `json:"tested"`
-			Leaked         int      `json:"leaked"`
-			Selection      string   `json:"selection"`
-			Mode           string   `json:"mode"`
-			SkippedExpired []string `json:"skipped_expired"`
+			Extracted      int                   `json:"extracted"`
+			Tested         int                   `json:"tested"`
+			Leaked         int                   `json:"leaked"`
+			Uncertain      int                   `json:"uncertain_distinct"`
+			UncertainRows  []uncertainRowSummary `json:"uncertain_rows"`
+			Selection      string                `json:"selection"`
+			Mode           string                `json:"mode"`
+			SkippedExpired []string              `json:"skipped_expired"`
 			Live           []struct {
 				Role  string `json:"role"`
 				State string `json:"state"`
@@ -127,6 +142,7 @@ func loadAuthIDORSummary(runDir string) authIDORSummary {
 		if json.Unmarshal(data, &rep) == nil {
 			s.IDORRecorded = true
 			s.Extracted, s.Tested, s.Leaked = rep.Extracted, rep.Tested, rep.Leaked
+			s.Uncertain, s.UncertainRows = rep.Uncertain, rep.UncertainRows
 			s.Selection, s.Mode = rep.Selection, rep.Mode
 			s.SkippedExpired = rep.SkippedExpired
 			for _, l := range rep.Live {
@@ -436,6 +452,18 @@ func reportSectionsMD(m *bundleModel) string {
 		if au.IDORRecorded {
 			fmt.Fprintf(&b, "- IDOR swap (hunt auto-use of stored sessions, own objects only): extracted %d candidate endpoint(s), tested %d, leaked %d distinct endpoint(s). Selection: %s. Leaked = candidate evidence for validate, payable 0 claimed until confirmed.\n",
 				au.Extracted, au.Tested, au.Leaked, redactBundleText(au.Selection))
+			if au.Uncertain > 0 || len(au.UncertainRows) > 0 {
+				fmt.Fprintf(&b, "- IDOR uncertain: %d distinct method+URL row(s), %d named pair row(s) - uncertain is NOT a candidate and NOT clean; each row below carries its reason (204/empty-body status alone never leaks).\n",
+					au.Uncertain, len(au.UncertainRows))
+				for i, row := range au.UncertainRows {
+					if i >= 20 {
+						fmt.Fprintf(&b, "- IDOR uncertain: +%d more named row(s) in idor-report.json (uncertain_rows).\n", len(au.UncertainRows)-20)
+						break
+					}
+					fmt.Fprintf(&b, "- IDOR uncertain (named, not candidate): %s %s pair %s->%s control=%s reason: %s\n",
+						row.Method, redactBundleText(row.URL), row.A, row.B, row.Control, redactBundleText(row.Reason))
+				}
+			}
 			if len(au.SkippedExpired) > 0 {
 				fmt.Fprintf(&b, "- Expired session(s) skipped: %s - re-capture each (`shikari auth capture --role <role> --target <host> --own-account`), verify `shikari auth test`, re-run.\n", strings.Join(au.SkippedExpired, ", "))
 			}

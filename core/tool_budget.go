@@ -142,12 +142,21 @@ func SecretProofExcerpt(tool string, data []byte) string {
 // capped so a huge wordlist cannot mint thousands of host gates.
 func BudgetFromArgv(argv []string, stdin string) (hosts []string, rate int, ok bool) {
 	seen := map[string]bool{}
+	hostOverflow := false
 	addHost := func(h string) {
 		h = strings.ToLower(strings.TrimSpace(strings.TrimSuffix(h, ".")))
-		if h == "" || seen[h] || len(hosts) >= 500 {
+		if h == "" || seen[h] {
 			return
 		}
 		if !hostnameRe.MatchString(h) {
+			return
+		}
+		if len(hosts) >= 500 {
+			// NEXT33: 500 se zyada distinct host chup-
+			// chaap kaatna bache host ko reserve hi
+			// nahi karta tha -- overflow par refuse
+			// whole (tool_budget_next33.go evidence).
+			hostOverflow = true
 			return
 		}
 		seen[h] = true
@@ -161,6 +170,14 @@ func BudgetFromArgv(argv []string, stdin string) (hosts []string, rate int, ok b
 	tool := ""
 	if len(argv) > 0 {
 		tool = ToolNameFromArgv0(argv[0])
+	}
+	if argvNext33Trap(argv) {
+		// NEXT33: suffix/negation/code-load-concat/
+		// daemon/host-widening/abbrev round-4/env
+		// code-load shape bound ko argv se bahar le
+		// jaata hai -- refuse whole
+		// (tool_budget_next33.go).
+		return nil, 0, false
 	}
 	if argvNext32Trap(argv) {
 		// NEXT32: abbrev round-3 / plural-suffix /
@@ -384,7 +401,7 @@ func BudgetFromArgv(argv []string, stdin string) (hosts []string, rate int, ok b
 			}
 		}
 	}
-	if len(hosts) == 0 {
+	if len(hosts) == 0 || hostOverflow {
 		return nil, 0, false
 	}
 	if rate > 5 {
@@ -406,6 +423,11 @@ func RewriteArgvRate(argv []string, rate int) []string {
 	out := append([]string{}, argv...)
 	if rate < 1 {
 		rate = 1
+	}
+	if argvNext33Trap(out) {
+		// NEXT33: trap argv rewrite nahi hota, partial
+		// grant use outrun karega.
+		return out
 	}
 	if argvNext32Trap(out) {
 		// NEXT32: trap argv rewrite nahi hota, partial

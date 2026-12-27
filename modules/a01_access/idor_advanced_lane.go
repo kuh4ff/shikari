@@ -325,6 +325,17 @@ func reconfirmLeak(c *core.Client, cand IDORCandidate, a, b core.Session, pr *Pa
 	}
 	cells = append(cells, cell)
 	if !repeatLeaks {
+		if isEmptySuccess(repeat) {
+			// NEXT33: the repeat reproduced the status but
+			// carried no body — that is not a reproduced
+			// leak and not a plain failure either. Named
+			// uncertain-empty-body, never a candidate.
+			cell.Actual = fmt.Sprintf("repeat cross-request returned empty success HTTP %d - status reproduced, no body/effect proof", repeat.Status)
+			cells[len(cells)-1] = cell
+			pr.Leak, pr.Verdict, pr.Control = false, "uncertain", controlUncertainEmptyBody
+			pr.Note += fmt.Sprintf("; signal-2 repeat returned empty success HTTP %d - status alone never leaks, downgraded to named uncertain-empty-body, no candidate", repeat.Status)
+			return cells
+		}
 		pr.Leak, pr.Verdict, pr.Control = false, "uncertain", "reconfirm-failed"
 		pr.Note += "; signal-2 repeat did not reproduce - downgraded to uncertain, no candidate"
 		return cells
@@ -345,6 +356,16 @@ func reconfirmLeak(c *core.Client, cand IDORCandidate, a, b core.Session, pr *Pa
 		authz.Similarity(baseBody, guest.Body) >= authz.SimilarityThreshold {
 		guestOK = false
 	}
+	// NEXT33: on a state-changing arm a guest empty success
+	// (204) means the guest write was accepted — the guest
+	// control fails even though no body came back. A guest
+	// empty success on a read arm proves nothing either way
+	// and is named on the cell below instead.
+	guestEmptyAccepted := err == nil && isEmptySuccess(guest) &&
+		(cand.Kind == "body-id" || isStateChangingMethod(methodOf(cand.Endpoint)))
+	if guestEmptyAccepted {
+		guestOK = false
+	}
 	gcell := MatrixCellRecord{Endpoint: cand.Endpoint.URL, Arm: "anon", Actor: "no-session",
 		Expected: "deny", Actual: "guest did not receive owner object", Verdict: "as-expected"}
 	if guest != nil {
@@ -352,11 +373,17 @@ func reconfirmLeak(c *core.Client, cand IDORCandidate, a, b core.Session, pr *Pa
 	}
 	if !guestOK {
 		gcell.Actual, gcell.Verdict = "guest receives the same object - public/generic", "uncertain"
+		if guestEmptyAccepted {
+			gcell.Actual = fmt.Sprintf("guest empty success HTTP %d on a state-changing arm - guest write accepted, public/generic", guest.Status)
+		}
+	} else if isEmptySuccess(guest) {
+		gcell.Actual = fmt.Sprintf("guest empty success HTTP %d (no object body) - guest control inconclusive on body, named", guest.Status)
+		gcell.Verdict = "uncertain"
 	}
 	cells = append(cells, gcell)
 	if !guestOK {
 		pr.Leak, pr.Verdict, pr.Control = false, "uncertain", "public-endpoint"
-		pr.Note += "; benign guest control receives the same body - public/generic, downgraded"
+		pr.Note += "; benign guest control receives the same body or empty-accepted write - public/generic, downgraded to named uncertain"
 		return cells
 	}
 	pr.Signals = append(pr.Signals, "control:guest denied")
@@ -478,6 +505,8 @@ func probeBodyID(c *core.Client, cand IDORCandidate, a, b core.Session, idPool [
 		return pr, ""
 	}
 	var base *core.Result
+	var emptyBase *core.Result
+	emptyID := ""
 	tried := 0
 	for _, id := range idPool {
 		if tried >= 5 {
@@ -485,16 +514,38 @@ func probeBodyID(c *core.Client, cand IDORCandidate, a, b core.Session, idPool [
 		}
 		tried++
 		res, err := postBodyID(c, cand, id, a, pairID, "baseline-a")
-		if err == nil && res.Status == 200 && !core.IsBlocked(res) && !authz.IsEmptyBody(res.Body) {
+		if err == nil && isSuccessStatus(res.Status) && !core.IsBlocked(res) && !authz.IsEmptyBody(res.Body) {
 			base, pr.ObjectID = res, id
 			break
+		}
+		if err == nil && isEmptySuccess(res) && !core.IsBlocked(res) && emptyBase == nil {
+			// NEXT33: remember the first empty-success own id;
+			// if no body baseline exists it still gets the
+			// cross+guest differential classification below
+			// instead of a generic no-baseline burial.
+			emptyBase, emptyID = res, id
 		}
 		if err == nil {
 			pr.ABase = res.Status
 		}
 	}
+	if base == nil && emptyBase != nil {
+		pr.ABase, pr.ObjectID = emptyBase.Status, emptyID
+		other, err := postBodyID(c, cand, emptyID, b, pairID, "swapped-b")
+		if err != nil {
+			pr.Note = "body-id " + cand.Param + ": B probe errored after empty owner baseline"
+			return pr, ""
+		}
+		pr.BCross = other.Status
+		guestStatus, guestBody := 0, ""
+		if guest, gerr := postBodyIDGuest(c, cand, emptyID, pairID); gerr == nil && !core.IsBlocked(guest) {
+			guestStatus, guestBody = guest.Status, guest.Body
+		}
+		classifyEmptyBaseline(&pr, "body-id "+cand.Param, emptyBase, other, guestStatus, guestBody, a.Markers)
+		return pr, ""
+	}
 	if base == nil {
-		pr.Note = "body-id: owner baseline not 200 for any harvested own id in " + cand.Param
+		pr.Note = fmt.Sprintf("body-id: owner baseline HTTP %d, no success for any harvested own id in %s - named uncertain (no-baseline)", pr.ABase, cand.Param)
 		return pr, ""
 	}
 	pr.ABase = base.Status
@@ -533,12 +584,15 @@ func matrixCellsForPair(cand IDORCandidate, pr PairResult) []MatrixCellRecord {
 	owner := MatrixCellRecord{Endpoint: cand.Endpoint.URL, Arm: "owner", Actor: pr.A,
 		Expected: "allow", Status: pr.ABase, Verdict: "uncertain",
 		Actual: fmt.Sprintf("owner baseline HTTP %d", pr.ABase)}
-	if pr.ABase == 200 {
+	if isSuccessStatus(pr.ABase) {
 		owner.Verdict = "as-expected"
+		if pr.Control == controlUncertainEmptyBody || pr.Control == controlUncertainEmptyBaseline {
+			owner.Actual = fmt.Sprintf("owner baseline HTTP %d empty success (no body) - empty-baseline differential, see pair note", pr.ABase)
+		}
 	}
 	cross := MatrixCellRecord{Endpoint: cand.Endpoint.URL, Arm: "cross", Actor: pr.B,
 		Expected: "deny", Status: pr.BCross,
-		Actual: fmt.Sprintf("cross HTTP %d, verdict %s", pr.BCross, pr.Verdict)}
+		Actual: fmt.Sprintf("cross HTTP %d, verdict %s (%s)", pr.BCross, pr.Verdict, pr.Control)}
 	switch pr.Verdict {
 	case "leak":
 		cross.Verdict = "leak"
