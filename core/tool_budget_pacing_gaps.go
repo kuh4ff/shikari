@@ -366,6 +366,11 @@ func pacingRateFromArgv(tool string, argv []string) (int, bool) {
 	if argvHasNoRateOrPacingTool(argv) {
 		return 0, false
 	}
+	if argvNext32Trap(argv) {
+		// NEXT32: abbrev/concurrency-positional shape
+		// pacing bound jhootha banata hai.
+		return 0, false
+	}
 	if argvNext31Trap(argv) {
 		// NEXT31: synonym-code-load shape pacing bound
 		// jhootha banata hai.

@@ -163,12 +163,13 @@ func TestNext30CensusGenericOnlyNA(t *testing.T) {
 	if rows != 406 || len(toolsSeen) != 152 {
 		t.Fatalf("seed census rows=%d tools=%d, want 406/152", rows, len(toolsSeen))
 	}
-	// NEXT31 superseded this pin: nine more tools moved
-	// (116->125 specific, 36->27 generic-only); the NEXT30
-	// NA map below is historical, current map is
-	// next31GenericOnlyNA in orch_next31_test.go.
-	if len(specific) != 125 {
-		t.Fatalf("specific=%d, want 125 distinct (NEXT31)", len(specific))
+	// NEXT31 superseded this pin (116->125, 36->27), then
+	// NEXT32 moved gau/gf/nmap (125->128 specific,
+	// 27->24 generic-only); the NEXT30 NA map below is
+	// historical, current map is next32GenericOnlyNA in
+	// orch_next32_test.go.
+	if len(specific) != 128 {
+		t.Fatalf("specific=%d, want 128 distinct (NEXT32)", len(specific))
 	}
 	var genericOnly []string
 	for tool := range toolsSeen {
@@ -177,8 +178,8 @@ func TestNext30CensusGenericOnlyNA(t *testing.T) {
 		}
 	}
 	sort.Strings(genericOnly)
-	if len(genericOnly) != 27 {
-		t.Fatalf("generic-only=%d %v, want 27 (NEXT31)", len(genericOnly), genericOnly)
+	if len(genericOnly) != 24 {
+		t.Fatalf("generic-only=%d %v, want 24 (NEXT32)", len(genericOnly), genericOnly)
 	}
 	for _, tool := range genericOnly {
 		if next30GenericOnlyNA[tool] == "" {
@@ -188,7 +189,9 @@ func TestNext30CensusGenericOnlyNA(t *testing.T) {
 	moved31 := map[string]bool{"alterx": true, "gotator": true,
 		"gospider": true, "gowitness": true, "dnsrecon": true,
 		"dnsx": true, "shuffledns": true, "wfuzz": true,
-		"cdncheck": true}
+		"cdncheck": true,
+		// NEXT32 moves (wajah orch_next32_test.go header).
+		"gau": true, "gf": true, "nmap": true}
 	for tool := range next30GenericOnlyNA {
 		if moved31[tool] {
 			if !specific[tool] {

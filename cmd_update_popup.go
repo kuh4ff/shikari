@@ -143,9 +143,9 @@ func decideUpdatePopup(ctx context.Context) (info *updatePopupInfo, checkErr err
 			!updateChoiceSuppresses(c, c.Latest) && reexeced != c.Latest {
 			return &updatePopupInfo{Current: version, Latest: c.Latest,
 				ReleaseURL: c.ReleaseURL, Source: "stale cache (refresh failed)",
-				Note: fmt.Sprintf("offline/unreachable: refresh failed within %s (%v) — showing the cached result; Update now will retry the download", timeout, err)}, nil
+				Note: fmt.Sprintf("%s: refresh failed within %s (%v) — showing the cached result; Update now will retry the download", updateCheckFailureKind(err), timeout, err)}, nil
 		}
-		return nil, fmt.Errorf("update check: offline or GitHub unreachable within %s (%v) — continuing on shikari %s, no update applied; `shikari update --check` retries", timeout, err, version)
+		return nil, fmt.Errorf("update check: %s within %s (%v) — continuing on shikari %s, no update applied; `shikari update --check` retries", updateCheckFailureKind(err), timeout, err, version)
 	}
 	latest := rel.version()
 	if compareSemver(version, latest) >= 0 {

@@ -161,9 +161,13 @@ func downloadResumableOnce(ctx context.Context, url, assetName string) (string, 
 	if offset > 0 {
 		req.Header.Set("Range", fmt.Sprintf("bytes=%d-", offset))
 	}
-	resp, err := http.DefaultClient.Do(req)
+	client, cerr := downloadHTTPClient(0)
+	if cerr != nil {
+		return "", fmt.Errorf("download %s failed: %w (partial kept at %s; retry resumes)", url, cerr, part)
+	}
+	resp, err := client.Do(req)
 	if err != nil {
-		return "", fmt.Errorf("download %s failed: %w (partial kept at %s; retry resumes)", url, err, part)
+		return "", fmt.Errorf("download %s failed: %s (partial kept at %s; retry resumes)", url, RedactProxySecrets(err.Error()), part)
 	}
 	defer resp.Body.Close()
 	resumed := false
@@ -179,7 +183,11 @@ func downloadResumableOnce(ctx context.Context, url, assetName string) (string, 
 		downloadProgressf("download %s: already complete (%s, resuming finalize)", label, HumanBytes(offset))
 		return finalizePart(part, assetName)
 	default:
-		return "", fmt.Errorf("download %s: HTTP %d (partial kept at %s; retry resumes)", url, resp.StatusCode, part)
+		hint := ""
+		if resp.StatusCode == http.StatusProxyAuthRequired {
+			hint = " - proxy authentication required: the proxy named by HTTP(S)_PROXY/ALL_PROXY rejected the credentials in that env value (credentials withheld); fix the proxy env user:pass or unset it for a direct connection, then retry"
+		}
+		return "", fmt.Errorf("download %s: HTTP %d%s (partial kept at %s; retry resumes)", url, resp.StatusCode, hint, part)
 	}
 	total := int64(0)
 	if resp.ContentLength > 0 {

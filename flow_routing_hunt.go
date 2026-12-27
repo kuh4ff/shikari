@@ -90,6 +90,15 @@ func flowRoutingSignals(inv discovery.Inventory, liveSessions int) tools.FlowSig
 	if len(inv.Endpoints) > 0 {
 		signals["host.candidate"] = 0.7
 		signals["host.resolved"] = 0.7
+		// NEXT32 ledger parity: the multiflow recon
+		// producer mints url.corpus from inventory
+		// endpoints (count>=1 per host); the ledger
+		// never did, so corpus-transform flows
+		// (gf/qsreplace/unfurl/unew/gau.f3) stayed
+		// signal-absent:url.corpus in the ledger on
+		// exactly the corpus they consume. Empty
+		// inventory mints nothing.
+		signals["url.corpus"] = 0.85
 	}
 	if nonStatic > 0 {
 		signals["host.live"] = 0.8

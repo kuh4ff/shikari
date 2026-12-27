@@ -162,6 +162,7 @@ type VariantResult struct {
 // every pair's result, and the deep variants when it leaked.
 type EndpointResult struct {
 	URL      string          `json:"url"`
+	Method   string          `json:"method,omitempty"` // NEXT32: GET and POST rows on one URL are distinct records
 	Kind     string          `json:"kind"`
 	Pairs    []PairResult    `json:"pairs"`
 	Variants []VariantResult `json:"variants,omitempty"`
@@ -425,7 +426,7 @@ func DeepReplayWithOpts(c *core.Client, inv discovery.Inventory, sessions []core
 	seenURL := map[string]bool{}
 	n := 0
 	for _, cand := range cands {
-		er := EndpointResult{URL: cand.Endpoint.URL, Kind: cand.Kind, Pairs: []PairResult{}}
+		er := EndpointResult{URL: cand.Endpoint.URL, Method: methodOf(cand.Endpoint), Kind: cand.Kind, Pairs: []PairResult{}}
 		if cand.Kind == "list" {
 			// List/search scan (improvement 7): not probed
 			// as an object, but B's list response is scanned
@@ -460,7 +461,25 @@ func DeepReplayWithOpts(c *core.Client, inv discovery.Inventory, sessions []core
 			continue
 		}
 		if cand.Kind == "path-template" {
-			er.Skipped = "path-template: no own object id harvested from sibling list - slot never probed literally, named not clean"
+			er.Skipped = methodOf(cand.Endpoint) + " path-template: no own object id harvested from sibling list - slot never probed literally, named not clean"
+			rep.Endpoints = append(rep.Endpoints, er)
+			continue
+		}
+		// NEXT32 template-write arm: an expanded state-changing
+		// template row (or concrete write object row) runs only
+		// behind --approve idor-write. Without it: named
+		// gated-not-run, ran 0. DELETE is refused by design
+		// even approved (destructive; POST/PUT/PATCH carry the
+		// write-authz signal), same as write method-swap.
+		if cand.Kind != "body-id" && isStateChangingMethod(methodOf(cand.Endpoint)) &&
+			(!opts.ApproveWrite || methodOf(cand.Endpoint) == "DELETE") {
+			if methodOf(cand.Endpoint) == "DELETE" && opts.ApproveWrite {
+				er.Skipped = "DELETE template-write refused by design (destructive, even approved) - planned, not run, named"
+			} else {
+				er.Skipped = methodOf(cand.Endpoint) + " template-write arm gated: state-changing method on own harvested object may mutate state - needs --approve idor-write (planned, not run, named)"
+			}
+			rep.Matrix = append(rep.Matrix, MatrixCellRecord{Endpoint: cand.Endpoint.URL, Arm: "template-write",
+				Actor: "test-a/test-b", Expected: "gated", Actual: er.Skipped, Verdict: "gated-not-run"})
 			rep.Endpoints = append(rep.Endpoints, er)
 			continue
 		}
@@ -491,10 +510,14 @@ func DeepReplayWithOpts(c *core.Client, inv discovery.Inventory, sessions []core
 				var body string
 				if cand.Kind == "body-id" {
 					pr, body = probeBodyID(c, cand, sessions[i], sessions[j], idPool)
+				} else if isStateChangingMethod(methodOf(cand.Endpoint)) {
+					// NEXT32: approved write row probes with its
+					// recorded method, never a substituted GET.
+					pr, body = probeMethodWrite(c, cand, sessions[i], sessions[j])
 				} else {
 					pr, body = probeOneKind(c, cand.Endpoint.URL, sessions[i], sessions[j], cand.Kind)
 				}
-				if body != "" {
+				if body != "" && !isStateChangingMethod(methodOf(cand.Endpoint)) {
 					readable.add(cand.Endpoint.URL, sessions[i].Role, body)
 				}
 				if pr.Leak {
@@ -527,13 +550,22 @@ func DeepReplayWithOpts(c *core.Client, inv discovery.Inventory, sessions []core
 				b = s
 			}
 		}
-		er.Variants = runVariants(c, cand.Endpoint.URL, a, b, leakBody)
-		rep.Matrix = append(rep.Matrix, writeMethodCells(c, cand, a, b, leakBody, opts)...)
+		if isStateChangingMethod(methodOf(cand.Endpoint)) {
+			// GET variants / method-swap on a write row would
+			// probe a different surface than the one that
+			// leaked; the two-signal write record stands alone.
+			rep.Matrix = append(rep.Matrix, MatrixCellRecord{Endpoint: cand.Endpoint.URL, Arm: "template-write",
+				Actor: b.Role, Expected: "deny", Verdict: "leak",
+				Actual: methodOf(cand.Endpoint) + " cross-account write accepted with owner object body (two-signal; GET variants not run on a write row, named)"})
+		} else {
+			er.Variants = runVariants(c, cand.Endpoint.URL, a, b, leakBody)
+			rep.Matrix = append(rep.Matrix, writeMethodCells(c, cand, a, b, leakBody, opts)...)
+		}
 		rep.Endpoints = append(rep.Endpoints, er)
-		if seenURL[cand.Endpoint.URL] {
+		if seenURL[methodOf(cand.Endpoint)+" "+cand.Endpoint.URL] {
 			continue
 		}
-		seenURL[cand.Endpoint.URL] = true
+		seenURL[methodOf(cand.Endpoint)+" "+cand.Endpoint.URL] = true
 		n++
 		out = append(out, core.Candidate{
 			ID:         fmt.Sprintf("EV-A01-R%03d", n),
@@ -544,44 +576,117 @@ func DeepReplayWithOpts(c *core.Client, inv discovery.Inventory, sessions []core
 			Confidence: "Low",
 			OWASP:      "OWASP:2025 A01",
 			CWE:        "CWE-639",
-			Proof: fmt.Sprintf("GET %s with session %s -> 200; "+
-				"same URL with session %s -> 200 with identical body; "+
-				"two-signal confirmed (repeat cross-request reproduced, guest + own-object benign controls passed - see swap_matrix in idor-report.json); guessed/neighbour ids never probed. "+
-				"Deep variants tested with the leaking pair (field-level, encoded id - see idor-report.json). "+
+			Proof: fmt.Sprintf("%s %s with session %s -> %d; "+
+				"same method+URL with session %s -> %d with identical body; "+
+				"two-signal confirmed (repeat cross-request reproduced, guest + own-object benign controls passed - see swap_matrix in idor-report.json); guessed/neighbour ids never probed, literal {id} never probed. "+
 				"Requires L8 validation + Burp Repeater confirm.",
-				cand.Endpoint.URL, leakPair.A, leakPair.B),
+				methodOf(cand.Endpoint), cand.Endpoint.URL, leakPair.A, leakPair.ABase, leakPair.B, leakPair.BCross),
 		})
 	}
-	// Sentinel end bracket: an arm that died mid-run loses
-	// its leak verdicts (expiry is not enforcement/leak).
+	// Sentinel end bracket (NEXT32-human, HUMAN16228-C
+	// section 3): a leak already two-signal-confirmed while
+	// identity was verified is NOT retroactively invalidated
+	// by one sentinel failure. On a died arm: re-verify
+	// identity once; if the same identity is live again, the
+	// endpoint is re-run once and the candidate stands only
+	// when the leak reconfirms under that live identity with
+	// the guest control denied (probeOneKind's verdict
+	// carries the guest control; the benign own-object
+	// control already passed in reconfirmLeak). If identity
+	// truly died/swapped, reconfirm is impossible and the
+	// verdict stays uncertain/identity-died — never leak,
+	// never clean. Write/body-id rows are never re-run here
+	// (a re-send could mutate state); they downgrade named.
 	if base != "" {
 		end := identityFingerprintsLive(c, base, sessions, true)
+		diedArms := []string{}
 		for _, died := range authz.SentinelDiedArms(sentinelStart, end) {
-			if died == "no-session" {
-				continue
+			if died != "no-session" {
+				diedArms = append(diedArms, died)
 			}
-			rep.SentinelNote += "; arm " + died + " identity died/changed mid-run - its leaks downgraded to uncertain"
+		}
+		if len(diedArms) > 0 {
+			reverify := identityFingerprintsLive(c, base, sessions, true)
+			stillDied := map[string]bool{}
+			for _, died := range authz.SentinelDiedArms(sentinelStart, reverify) {
+				if died != "no-session" {
+					stillDied[died] = true
+				}
+			}
+			byRole := map[string]core.Session{}
+			for _, s := range sessions {
+				byRole[s.Role] = s
+			}
+			for _, died := range diedArms {
+				if stillDied[died] {
+					rep.SentinelNote += "; arm " + died + " identity died/changed mid-run and re-verify failed - its leaks downgraded to uncertain"
+				} else {
+					rep.SentinelNote += "; arm " + died + " identity sentinel failed once then re-verified live (same identity) - leaks reconfirmed by endpoint re-run or downgraded"
+				}
+			}
 			for ei := range rep.Endpoints {
-				for pi := range rep.Endpoints[ei].Pairs {
-					p := &rep.Endpoints[ei].Pairs[pi]
-					if p.Leak && (p.A == died || p.B == died) {
+				er := &rep.Endpoints[ei]
+				for pi := range er.Pairs {
+					p := &er.Pairs[pi]
+					if !p.Leak {
+						continue
+					}
+					touched := false
+					for _, died := range diedArms {
+						if p.A == died || p.B == died {
+							touched = true
+						}
+					}
+					if !touched {
+						continue
+					}
+					if stillDied[p.A] || stillDied[p.B] {
 						p.Leak = false
 						p.Verdict = "uncertain"
 						p.Control = "identity-died"
-						p.Note += "; identity sentinel died mid-run - verdict invalid"
+						p.Note += "; identity sentinel died mid-run and re-verify failed - verdict uncertain (not leak, not clean)"
+						continue
+					}
+					// Identity live again: re-run the endpoint
+					// once, read-only rows only.
+					a, aok := byRole[p.A]
+					b, bok := byRole[p.B]
+					method := er.Method
+					if method == "" {
+						method = "GET"
+					}
+					if !aok || !bok || er.Kind == "body-id" || er.Kind == "list" || isStateChangingMethod(method) {
+						p.Leak = false
+						p.Verdict = "uncertain"
+						p.Control = "identity-died"
+						p.Note += "; identity sentinel failed once, re-verified live, but this row is not re-runnable read-only - verdict uncertain (named)"
+						continue
+					}
+					again, _ := probeOneKind(c, er.URL, a, b, er.Kind)
+					if again.Leak && again.Verdict == "leak" {
+						p.Note += "; identity sentinel failed once, re-verified live (same identity), endpoint re-run reconfirmed leak with guest control denied - candidate stands"
+						p.Signals = append(p.Signals, "reconfirm:sentinel re-verify + endpoint re-run")
+					} else {
+						p.Leak = false
+						p.Verdict = "uncertain"
+						p.Control = "identity-died"
+						p.Note += "; identity sentinel failed once, re-verified live, but endpoint re-run did not reconfirm the leak - verdict uncertain"
 					}
 				}
 			}
 		}
-		// Recount leaked endpoints/candidates honestly.
+		// Recount leaked endpoints/candidates honestly
+		// (endpoint flag too: a downgraded pair must not leave
+		// er.Leaked true behind it).
 		rep.Leaked = 0
-		for _, er := range rep.Endpoints {
+		for ei := range rep.Endpoints {
 			leak := false
-			for _, p := range er.Pairs {
+			for _, p := range rep.Endpoints[ei].Pairs {
 				if p.Leak {
 					leak = true
 				}
 			}
+			rep.Endpoints[ei].Leaked = leak
 			if leak {
 				rep.Leaked++
 			}
@@ -590,13 +695,26 @@ func DeepReplayWithOpts(c *core.Client, inv discovery.Inventory, sessions []core
 		for _, er := range rep.Endpoints {
 			for _, p := range er.Pairs {
 				if p.Leak {
-					leakedURLs[er.URL] = true
+					m := er.Method
+					if m == "" {
+						m = "GET"
+					}
+					leakedURLs[m+" "+er.URL] = true
 				}
 			}
 		}
 		var kept []core.Candidate
 		for _, cand := range out {
-			if leakedURLs[cand.URL] {
+			// Candidates carry no method field; keep one whose
+			// URL leaked under any method (dedup above is
+			// method+URL, this filter only drops dead arms).
+			keep := false
+			for k := range leakedURLs {
+				if strings.HasSuffix(k, " "+cand.URL) {
+					keep = true
+				}
+			}
+			if keep {
 				kept = append(kept, cand)
 			}
 		}

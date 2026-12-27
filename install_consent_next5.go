@@ -300,6 +300,9 @@ func runInstallConsentFlow(args []string, runDir string, in io.Reader, out io.Wr
 	res := tools.InstallMissingProgress(context.Background(), missingPlan, installOne, installWSL,
 		func(name, status, detail string) {
 			switch status {
+			case "preflight", "summary":
+				fmt.Fprintf(out, "install-consent: %s\n", core.Redact(detail))
+				appendInstallCheckpoint(runDir, "running", core.Redact(detail))
 			case "start":
 				idx++
 				r := byName[name]

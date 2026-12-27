@@ -159,10 +159,14 @@ func (m SessionModel) sessionOverlayKey(key string) (SessionModel, tea.Cmd, bool
 		case "down":
 			if m.cursor < len(m.visibleEntries()) {
 				m.cursor++
+			} else {
+				m.note = "search: already at the last match - enter keeps the filter, esc clears"
 			}
 		case "up":
 			if m.cursor > 0 {
 				m.cursor--
+			} else {
+				m.note = "search: already at the first match - type to filter, esc clears"
 			}
 		default:
 			if key == "space" {
@@ -171,6 +175,8 @@ func (m SessionModel) sessionOverlayKey(key string) (SessionModel, tea.Cmd, bool
 			if len([]rune(key)) == 1 {
 				m.searchQ += key
 				m.cursor = 0
+			} else {
+				m.note = "key " + key + ": search is type to filter / up/down select / enter keep / esc clear"
 			}
 		}
 		return m, nil, true
@@ -184,10 +190,14 @@ func (m SessionModel) sessionOverlayKey(key string) (SessionModel, tea.Cmd, bool
 		case "up":
 			if m.palSel > 0 {
 				m.palSel--
+			} else {
+				m.note = "palette: already at the first command - type to filter, enter runs, esc closes"
 			}
 		case "down":
 			if m.palSel < len(rows)-1 {
 				m.palSel++
+			} else {
+				m.note = "palette: already at the last command - enter runs it, esc closes"
 			}
 		case "backspace":
 			if len(m.palQ) > 0 {
@@ -201,6 +211,7 @@ func (m SessionModel) sessionOverlayKey(key string) (SessionModel, tea.Cmd, bool
 				nm, cmd := m.sessionAction(rows[m.palSel].ID)
 				return nm.(SessionModel), cmd, true
 			}
+			m.note = "palette: nothing runnable selected - backspace clears the filter, esc closes"
 		default:
 			if key == "space" {
 				key = " "
@@ -208,6 +219,8 @@ func (m SessionModel) sessionOverlayKey(key string) (SessionModel, tea.Cmd, bool
 			if len([]rune(key)) == 1 {
 				m.palQ += key
 				m.palSel = 0
+			} else {
+				m.note = "key " + key + ": palette is type to filter / up/down select / enter run / esc close"
 			}
 		}
 		return m, nil, true
@@ -218,19 +231,27 @@ func (m SessionModel) sessionOverlayKey(key string) (SessionModel, tea.Cmd, bool
 		case "up", "k":
 			if m.themeIx > 0 {
 				m.themeIx--
+			} else {
+				m.note = "theme: already at the first theme - down/j move, enter applies, esc back"
 			}
 		case "down", "j":
 			if m.themeIx < len(ThemeNames)-1 {
 				m.themeIx++
+			} else {
+				m.note = "theme: already at the last theme - up/k move, enter applies, esc back"
 			}
 		case "enter":
 			nm, cmd := m.sessionAction("theme-apply")
 			return nm.(SessionModel), cmd, true
+		default:
+			m.note = "key " + key + ": no action in theme picker - up/down preview, enter applies, esc/T back"
 		}
 		return m, nil, true
 	case "help-md":
 		if key == "esc" || key == "?" || key == "q" {
 			m.overlay = ""
+		} else {
+			m.note = "key " + key + ": help is read-only here - esc/?/q back to the picker"
 		}
 		return m, nil, true
 	}

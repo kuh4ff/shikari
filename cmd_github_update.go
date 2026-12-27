@@ -301,6 +301,10 @@ func ghUpdateGet(ctx context.Context, kind ghUpdateKind, rawURL string, maxBytes
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+		if isGitHubRateLimit(resp.StatusCode, resp.Header, body) {
+			return nil, &ghRateLimitError{Status: resp.Status, Reset: rateLimitResetHint(resp.Header)}
+		}
 		return nil, fmt.Errorf("GET %s: %s", rawURL, resp.Status)
 	}
 	return io.ReadAll(io.LimitReader(resp.Body, maxBytes+1))
@@ -310,7 +314,7 @@ func fetchLatestRelease(ctx context.Context) (*ghRelease, error) {
 	api := ghUpdateAPIURL()
 	body, err := ghUpdateGet(ctx, ghUpdateAPI, api, 4<<20)
 	if err != nil {
-		return nil, fmt.Errorf("update check failed (offline or GitHub unreachable): %w", err)
+		return nil, fmt.Errorf("update check failed (%s): %w", updateCheckFailureKind(err), err)
 	}
 	var rel ghRelease
 	if err := json.Unmarshal(body, &rel); err != nil {
@@ -823,4 +827,81 @@ func cmdUpdate(args []string) error {
 		return cmdUpdateLocal(rest)
 	}
 	return cmdGitHubUpdate(rest, os.Stdin, os.Stdout, stdinIsTerminal())
+}
+
+// --- rate-limit vs offline (NEXT32) ---------------------------------
+//
+// Lane A: GitHub API 403 (unauthenticated rate limit, shared
+// egress IP) was reported as "offline or GitHub unreachable" -
+// wrong wajah, wrong next step. 403/429 with rate-limit
+// headers/body is now named as a rate limit with retry
+// guidance in both the --check and popup paths; only a real
+// transport failure is offline/unreachable.
+
+type ghRateLimitError struct {
+	Status string
+	Reset  string // human reset/retry hint, may be ""
+}
+
+func (e *ghRateLimitError) Error() string {
+	msg := "GitHub API rate limit (" + e.Status + "): unauthenticated limit (60/hr per IP) exhausted"
+	if e.Reset != "" {
+		msg += "; " + e.Reset
+	}
+	return msg + "; retry later, or set GITHUB_TOKEN to raise the limit - you are NOT offline"
+}
+
+// isGitHubRateLimit reports whether a response is GitHub's
+// rate-limit refusal: 429 always, 403 only with rate-limit
+// evidence (remaining=0 header or "rate limit" body) so a
+// plain forbidden is not misnamed.
+func isGitHubRateLimit(status int, h http.Header, body []byte) bool {
+	if status == http.StatusTooManyRequests {
+		return true
+	}
+	if status != http.StatusForbidden {
+		return false
+	}
+	if strings.TrimSpace(h.Get("X-RateLimit-Remaining")) == "0" {
+		return true
+	}
+	return strings.Contains(strings.ToLower(string(body)), "rate limit")
+}
+
+func rateLimitResetHint(h http.Header) string {
+	if ra := strings.TrimSpace(h.Get("Retry-After")); ra != "" {
+		return "retry after " + ra + "s (Retry-After)"
+	}
+	if reset := strings.TrimSpace(h.Get("X-RateLimit-Reset")); reset != "" {
+		if unix, err := strconv.ParseInt(reset, 10, 64); err == nil {
+			return "limit resets at " + time.Unix(unix, 0).UTC().Format("15:04 UTC")
+		}
+	}
+	return ""
+}
+
+// updateCheckFailureKind names the failure class for user
+// text: rate limit vs offline/unreachable vs other.
+func updateCheckFailureKind(err error) string {
+	var rl *ghRateLimitError
+	if errorAsRateLimit(err, &rl) {
+		return "GitHub API rate limit, not offline - retry later or set GITHUB_TOKEN"
+	}
+	return "offline or GitHub unreachable"
+}
+
+func errorAsRateLimit(err error, target **ghRateLimitError) bool {
+	for err != nil {
+		if rl, ok := err.(*ghRateLimitError); ok {
+			*target = rl
+			return true
+		}
+		type unwrapper interface{ Unwrap() error }
+		u, ok := err.(unwrapper)
+		if !ok {
+			return false
+		}
+		err = u.Unwrap()
+	}
+	return false
 }

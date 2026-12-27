@@ -247,12 +247,13 @@ func doctorChecksWithDiskFree(home, source string, probeAI bool, progress func(d
 		add(chk.Name, chk.Status, chk.Detail, chk.Fix)
 	}
 
-	// Disk space on the home volume.
-	diskDir := home
-	if _, err := os.Stat(diskDir); err != nil {
-		diskDir = filepath.Dir(home)
-	}
-	free, freeErr := freeFn(diskDir)
+	// Disk space on the home volume. NEXT32: fresh HOME may
+	// have several missing levels (~/.local/share/shikari);
+	// one parent hop still statfs'd a nonexistent dir and
+	// doctor WARNed "could not be measured" while the
+	// dashboard PASSed. Measure the nearest existing ancestor
+	// (same filesystem the home will be created on).
+	free, freeErr := freeFn(nearestExistingAncestor(home))
 	chk := doctorDiskCheck(free, freeErr)
 	add(chk.Name, chk.Status, chk.Detail, chk.Fix)
 
@@ -357,4 +358,21 @@ func doctorDiskCheck(free uint64, err error) doctorCheck {
 		return doctorCheck{"disk", "WARN", fmt.Sprintf("%d MB free on the home volume (tool installs need headroom)", free/(1024*1024)), "free disk space before `shikari tools install all`"}
 	}
 	return doctorCheck{"disk", "PASS", fmt.Sprintf("%d MB free on the home volume", free/(1024*1024)), ""}
+}
+
+// nearestExistingAncestor returns dir itself when it exists,
+// else the closest existing parent ("." as last resort). Same
+// truth for doctor and dashboard on a fresh HOME.
+func nearestExistingAncestor(dir string) string {
+	for dir != "" && dir != "." {
+		if _, err := os.Stat(dir); err == nil {
+			return dir
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			break
+		}
+		dir = parent
+	}
+	return "."
 }

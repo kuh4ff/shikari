@@ -1128,7 +1128,7 @@ func aptEnv() []string {
 		}
 		out = append(out, kv)
 	}
-	return append(out, "PATH=/usr/bin:/bin:/usr/sbin:/sbin")
+	return InstallChildEnv(append(out, "PATH=/usr/bin:/bin:/usr/sbin:/sbin"))
 }
 
 // sysToolPath resolves a system tool (apt-get, dpkg-deb):

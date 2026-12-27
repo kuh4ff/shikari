@@ -26,7 +26,25 @@ if($Uninstall){
   return
 }
 
-$Version=if($env:SHIKARI_VERSION){$env:SHIKARI_VERSION}else{'0.162.14'}
+# NEXT32 parity with install.sh: resolve latest, validate strict
+# X.Y.Z, fail fast with a named error - never build a download
+# URL from an unvalidated version string.
+$Version=if($env:SHIKARI_VERSION){$env:SHIKARI_VERSION.Trim() -replace '^v',''}else{'latest'}
+if($Version -eq 'latest'){
+  try {
+    $Resp=Invoke-WebRequest 'https://github.com/kuh4ff/shikari/releases/latest' -MaximumRedirection 0 -ErrorAction Stop
+    $Location=[string]$Resp.Headers.Location
+  } catch {
+    $Location=''
+    if($_.Exception.Response -and $_.Exception.Response.Headers.Location){ $Location=[string]$_.Exception.Response.Headers.Location }
+    if(-not $Location){ throw "could not resolve latest SHIKARI version from https://github.com/kuh4ff/shikari/releases/latest (network/proxy? or pin SHIKARI_VERSION=X.Y.Z)" }
+  }
+  if($Location -match '/v([0-9]+\.[0-9]+\.[0-9]+)$'){ $Version=$Matches[1] }
+  else { throw 'latest-version resolve returned an unexpected redirect (no vX.Y.Z tag at the end) - refusing to build a download URL from it; pin SHIKARI_VERSION=X.Y.Z to bypass' }
+}
+if($Version -notmatch '^[0-9]+\.[0-9]+\.[0-9]+$'){
+  throw 'SHIKARI_VERSION must be X.Y.Z or latest (got an invalid version string) - refusing to build a download URL from it'
+}
 $Base="https://github.com/kuh4ff/shikari/releases/download/v$Version"
 $Archive="shikari_${Version}_windows_amd64.zip"
 $Tmp=Join-Path $env:TEMP "shikari-install"; New-Item -ItemType Directory -Force $Tmp|Out-Null

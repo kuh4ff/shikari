@@ -26,12 +26,13 @@ type navEntry struct {
 	GraphTab   int
 	TargetTab  int
 	Query      string
+	ShellTab   int // palette commands/settings chip (NEXT32)
 }
 
 func (m Lane2Model) navSnapshot() navEntry {
 	return navEntry{Screen: m.Screen, LaneAFrame: m.LaneAFrame,
 		LaneATab: m.LaneATab, Sel: m.Sel, GraphTab: m.GraphTab,
-		TargetTab: m.TargetTab, Query: m.Query}
+		TargetTab: m.TargetTab, Query: m.Query, ShellTab: m.shellTab}
 }
 
 // pushReturn records the current screen as the esc/q return
@@ -59,6 +60,7 @@ func (m *Lane2Model) popReturn() bool {
 	m.returnStack = m.returnStack[:n-1]
 	m.Screen, m.LaneAFrame, m.LaneATab = e.Screen, e.LaneAFrame, e.LaneATab
 	m.Sel, m.GraphTab, m.TargetTab, m.Query = e.Sel, e.GraphTab, e.TargetTab, e.Query
+	m.shellTab = e.ShellTab
 	m.PalQuery, m.CmdMode, m.CmdInput, m.Note = "", false, "", ""
 	return true
 }

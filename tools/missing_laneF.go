@@ -110,6 +110,13 @@ type MissingInstallResult struct {
 	Failed    map[string]string `json:"failed"`
 	Manual    map[string]string `json:"manual"`
 	Unknown   map[string]string `json:"unknown"`
+	// Partial names failed tools with a resumable .part kept
+	// on disk (tool -> .part path), PartialSize its bytes.
+	Partial     map[string]string `json:"partial,omitempty"`
+	PartialSize map[string]int64  `json:"partial_size,omitempty"`
+	// Summary is InstallSummaryLines: every distinct tool
+	// named once with its final state.
+	Summary []string `json:"summary,omitempty"`
 }
 
 // InstallMissing executes a plan after the ONE setup approval.
@@ -134,7 +141,7 @@ func InstallMissingProgress(ctx context.Context, plan MissingPlan,
 	installWSL func(ctx context.Context, names []string) (map[string]string, error),
 	onEvent func(name, status, detail string),
 ) MissingInstallResult {
-	res := MissingInstallResult{Failed: map[string]string{}, Manual: plan.Manual, Unknown: plan.Unknown}
+	res := MissingInstallResult{Failed: map[string]string{}, Manual: plan.Manual, Unknown: plan.Unknown, Partial: map[string]string{}, PartialSize: map[string]int64{}}
 	if installOne == nil {
 		installOne = func(name string) error {
 			_, err := Install(name)
@@ -154,6 +161,38 @@ func InstallMissingProgress(ctx context.Context, plan MissingPlan,
 		if onEvent != nil {
 			onEvent(name, status, detail)
 		}
+	}
+	// NEXT32 preflight: estimate vs free named before the
+	// first download byte, and every outcome persisted
+	// per-tool (install-state.json) as it lands.
+	{
+		var all []string
+		all = append(all, plan.Windows...)
+		all = append(all, plan.WSL...)
+		emit("", "preflight", PlanPreflightLine(all))
+		for name, why := range plan.Manual {
+			_ = RecordInstallState(name, "manual", why, "")
+		}
+		for name, why := range plan.Unknown {
+			_ = RecordInstallState(name, "unknown", why, "")
+		}
+	}
+	recordOutcome := func(name string) {
+		if why, failed := res.Failed[name]; failed {
+			if part, size := PartialPartFor(name); part != "" {
+				res.Partial[name] = part
+				res.PartialSize[name] = size
+				_ = RecordInstallState(name, "partial", why, part)
+			} else {
+				delete(res.Partial, name)
+				delete(res.PartialSize, name)
+				_ = RecordInstallState(name, "failed", why, "")
+			}
+			return
+		}
+		delete(res.Partial, name)
+		delete(res.PartialSize, name)
+		_ = RecordInstallState(name, "installed", "", "")
 	}
 	diskFullStreak := 0
 	for i, name := range plan.Windows {
@@ -179,6 +218,7 @@ func InstallMissingProgress(ctx context.Context, plan MissingPlan,
 				for _, rest := range plan.Windows[i+1:] {
 					emit(rest, "start", "")
 					res.Failed[rest] = "install-aborted-disk-full: destination full/quota after 3 consecutive disk-full failures; free space and re-run (partial downloads resume)"
+					recordOutcome(rest)
 					emit(rest, "fail", res.Failed[rest])
 				}
 				break
@@ -188,6 +228,7 @@ func InstallMissingProgress(ctx context.Context, plan MissingPlan,
 			res.Installed = append(res.Installed, name)
 			emit(name, "ok", "")
 		}
+		recordOutcome(name)
 	}
 	// NEXT20: one retry pass for transient-shaped failures
 	// only (network reset / 5xx / timeout — see
@@ -206,10 +247,12 @@ func InstallMissingProgress(ctx context.Context, plan MissingPlan,
 		emit(name, "retry", why)
 		if err := installOne(name); err != nil {
 			res.Failed[name] = err.Error() + " (after 1 transient retry)"
+			recordOutcome(name)
 			emit(name, "fail", res.Failed[name])
 		} else {
 			delete(res.Failed, name)
 			res.Installed = append(res.Installed, name)
+			recordOutcome(name)
 			emit(name, "ok", "after transient retry")
 		}
 	}
@@ -221,20 +264,27 @@ func InstallMissingProgress(ctx context.Context, plan MissingPlan,
 		if err != nil {
 			for _, name := range plan.WSL {
 				res.Failed[name] = "wsl pack: " + err.Error()
+				recordOutcome(name)
 				emit(name, "fail", res.Failed[name])
 			}
 		} else {
 			for _, name := range plan.WSL {
 				if why, bad := blocked[name]; bad {
 					res.Failed[name] = why
+					recordOutcome(name)
 					emit(name, "fail", why)
 				} else {
 					res.Installed = append(res.Installed, name)
+					recordOutcome(name)
 					emit(name, "ok", "wsl")
 				}
 			}
 		}
 	}
 	sort.Strings(res.Installed)
+	res.Summary = InstallSummaryLines(res)
+	for _, line := range res.Summary {
+		emit("", "summary", line)
+	}
 	return res
 }

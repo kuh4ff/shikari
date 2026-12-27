@@ -173,10 +173,14 @@ func (m FrontendModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			case "up":
 				if m.palSel > 0 {
 					m.palSel--
+				} else {
+					m.note = "palette: already at the first command - type to filter, enter runs, esc closes"
 				}
 			case "down":
 				if m.palSel < len(m.paletteRows())-1 {
 					m.palSel++
+				} else {
+					m.note = "palette: already at the last command - enter runs it, esc closes"
 				}
 			case "backspace":
 				if r := []rune(m.palQ); len(r) > 0 {
@@ -196,6 +200,8 @@ func (m FrontendModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				if len([]rune(key)) == 1 {
 					m.palQ += key
 					m.palSel = 0
+				} else {
+					m.note = "key " + key + ": palette is type to filter / up/down select / enter run / esc close"
 				}
 			}
 			return m, nil
@@ -259,6 +265,10 @@ func (m FrontendModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				return m, CopyCmd(FindingCopyText(items[m.sel].c, items[m.sel].status))
 			}
 			m.note = "nothing selected to copy"
+		default:
+			// NEXT32 sibling audit: invalid keys were
+			// silent in views (picker FAIL 6 pattern).
+			m.note = "key " + key + ": no action in views - tab/1-5 switch, up/down move, enter open/apply, ctrl+k palette, ? help, q quit"
 		}
 	}
 	return m, nil

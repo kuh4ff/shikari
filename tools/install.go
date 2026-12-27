@@ -197,6 +197,15 @@ func checkDiskNeed(need uint64, estBytes int64) (uint64, error) {
 // the pipe can stall the return by at most that long.
 // Callers must not set cmd.Stdout/Stderr themselves.
 func runInstallCmd(cmd *exec.Cmd) ([]byte, error) {
+	return runInstallCmdLabel(cmd, "")
+}
+
+// runInstallCmdLabel is runInstallCmd with a progress label:
+// a heartbeat line every installHeartbeatInterval so a long
+// pip/go child never reads as a blank hang (NEXT32).
+func runInstallCmdLabel(cmd *exec.Cmd, label string) ([]byte, error) {
+	stop := startInstallHeartbeat(label)
+	defer stop()
 	cmd.WaitDelay = 10 * time.Second
 	if err := os.MkdirAll(BundledDir(), 0o755); err == nil {
 		if f, err := os.CreateTemp(BundledDir(), "shikari-install-out-*"); err == nil {
@@ -220,19 +229,32 @@ func runInstallCmd(cmd *exec.Cmd) ([]byte, error) {
 // context timeout is named as a timeout, not a bare
 // "exit status 1" with an empty tail.
 func runCmd(ctx context.Context, dir string, env []string, name string, args ...string) ([]byte, error) {
+	return runCmdLabel(ctx, dir, env, "", name, args...)
+}
+
+// runCmdLabel is runCmd with a progress label + named-failure
+// rendering (NEXT32): heartbeat while the child runs, and on
+// failure a named reason + bounded redacted stderr tail +
+// resume next step, never a bare exit status.
+func runCmdLabel(ctx context.Context, dir string, env []string, label string, name string, args ...string) ([]byte, error) {
 	cmd := exec.CommandContext(ctx, name, args...)
 	if dir != "" {
 		cmd.Dir = dir
 	}
+	// NEXT32: every install child (go/pip/git/npm) gets the
+	// normalised proxy/CA env, whichever case/alias the user
+	// exported. Values pass through, never logged.
 	if env != nil {
-		cmd.Env = env
+		cmd.Env = InstallChildEnv(env)
+	} else {
+		cmd.Env = InstallChildEnv(os.Environ())
 	}
-	out, err := runInstallCmd(cmd)
+	out, err := runInstallCmdLabel(cmd, label)
 	if err != nil {
 		if ctx.Err() == context.DeadlineExceeded {
-			return out, fmt.Errorf("%s %s timed out: %w\n%s", name, strings.Join(args, " "), ctx.Err(), tailString(string(out), 2048))
+			return out, fmt.Errorf("%s %s timed out: %w\n%s", name, strings.Join(args, " "), ctx.Err(), childFailureText(label, out, err))
 		}
-		return out, fmt.Errorf("%s %s failed: %w\n%s", name, strings.Join(args, " "), err, tailString(string(out), 2048))
+		return out, fmt.Errorf("%s %s failed: %w\n%s", name, strings.Join(args, " "), err, childFailureText(label, out, err))
 	}
 	return out, nil
 }
@@ -542,7 +564,7 @@ func (p compilerProbe) withPcrePkgConfig(env []string, toolName, compilerBin str
 // tools (see goInstallEnv). Exported for tests.
 func buildGoInstall(ctx context.Context, goBin, pkg, gobin, toolName string) *exec.Cmd {
 	cmd := exec.CommandContext(ctx, goBin, "install", pkg)
-	cmd.Env = append(defaultCompilerProbe().goInstallEnv(os.Environ(), toolName), "GOBIN="+gobin)
+	cmd.Env = append(InstallChildEnv(defaultCompilerProbe().goInstallEnv(os.Environ(), toolName)), "GOBIN="+gobin)
 	return cmd
 }
 
@@ -618,9 +640,37 @@ func InstallContext(ctx context.Context, name string) (*InstallResult, error) {
 			if !isPersistentPath(p) {
 				note = "working system binary at " + p + " (via " + src + ") counted as installed; not in SHIKARI's persistent layout — if it disappears, `shikari tools repair` reinstalls it there"
 			}
-			return &InstallResult{Name: entry.Name, Method: entry.Method, Path: p, Status: "already installed", Note: note}, nil
+			res := &InstallResult{Name: entry.Name, Method: entry.Method, Path: p, Status: "already installed", Note: note}
+			// NEXT32 reconcile: present+verified but
+			// unregistered must self-heal here, not stay
+			// invisible in installed.json (Lane B httpx/
+			// interactsh-client). Registration is atomic
+			// per tool, right at the verified outcome.
+			if m, mok, merr := LoadManifest(); merr == nil && (!mok || m.ByName(entry.Name) == nil) {
+				_ = RecordInstallState(entry.Name, "installed", res.Status+" at "+res.Path, "")
+				if rerr := RecordInstall(res, entry); rerr != nil {
+					if res.Note != "" {
+						res.Note += "; "
+					}
+					res.Note += "manifest reconcile failed: " + truncateErr(rerr)
+				} else {
+					if res.Note != "" {
+						res.Note += "; "
+					}
+					res.Note += "registered in installed.json (was present-but-unregistered)"
+				}
+			}
+			_ = RecordInstallState(entry.Name, "installed", "already installed at "+p, "")
+			return res, nil
 		}
 	}
+	// NEXT32: name what will download before it starts, on
+	// every route (direct `tools install <name>` included).
+	src := entry.Package
+	if entry.Repo != "" {
+		src = entry.Repo
+	}
+	downloadProgressf("install %s (%s): %s -> %s (~%s est)", entry.Name, entry.Method, src, BundledDir(), HumanBytes(EstimateInstallBytes(entry.Name, entry.Method)))
 	var res *InstallResult
 	switch entry.Method {
 	case "go":
@@ -655,6 +705,7 @@ func InstallContext(ctx context.Context, name string) (*InstallResult, error) {
 	// Record the install for auto-repair. Best-effort: a
 	// manifest failure must not fail an install that worked,
 	// but it must not be silent either.
+	_ = RecordInstallState(entry.Name, "installed", res.Status+" at "+res.Path, "")
 	if rerr := RecordInstall(res, entry); rerr != nil {
 		if res.Note != "" {
 			res.Note += "; "
@@ -717,12 +768,13 @@ func installGo(ctx context.Context, entry *Tool) (*InstallResult, error) {
 		// `go install` leaves compiler grandchildren holding
 		// a pipe open and Wait blocked past the timeout
 		// (see runInstallCmd).
-		out, err := runInstallCmd(c)
+		out, err := runInstallCmdLabel(c, "install "+entry.Name+" (go install)")
 		if err != nil {
 			return string(out), err
 		}
 		return "", nil
 	}
+	downloadProgressf("install %s (go): building %s into %s ...", entry.Name, entry.Package, BundledDir())
 	stderrStr, err := runGoInstall(false)
 	if err != nil {
 		if ctx.Err() == context.DeadlineExceeded {
@@ -801,10 +853,13 @@ func provisionTakeoverData(ctx context.Context, entry *Tool) error {
 	if err != nil {
 		return err
 	}
-	client := &http.Client{Timeout: 30 * time.Second}
+	client, cerr := downloadHTTPClient(30 * time.Second)
+	if cerr != nil {
+		return fmt.Errorf("install %s: fingerprint %s download failed: %w", entry.Name, spec.File, cerr)
+	}
 	resp, err := client.Do(req)
 	if err != nil {
-		return fmt.Errorf("install %s: fingerprint %s download failed: %w", entry.Name, spec.File, err)
+		return fmt.Errorf("install %s: fingerprint %s download failed: %s", entry.Name, spec.File, RedactProxySecrets(err.Error()))
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
@@ -951,9 +1006,13 @@ func fetchReleaseTag(ctx context.Context, repo, pinnedTag string) (*githubReleas
 	} else if tok := os.Getenv("GH_TOKEN"); tok != "" {
 		req.Header.Set("Authorization", "Bearer "+tok)
 	}
-	resp, err := http.DefaultClient.Do(req)
+	client, cerr := downloadHTTPClient(0)
+	if cerr != nil {
+		return nil, fmt.Errorf("github release lookup for %s failed: %w", label, cerr)
+	}
+	resp, err := client.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("github release lookup for %s failed: %w", label, err)
+		return nil, fmt.Errorf("github release lookup for %s failed: %s", label, RedactProxySecrets(err.Error()))
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
@@ -1704,7 +1763,8 @@ func installPip(ctx context.Context, entry *Tool) (*InstallResult, error) {
 		return nil, fmt.Errorf("install %s: %w", entry.Name, err)
 	}
 	pipArgs := append(append([]string{}, pipArgv[1:]...), "-m", "pip", "install", "--target", target, entry.Package)
-	out, err := runCmd(ctx, "", bundledPathEnv(), pipArgv[0], pipArgs...)
+	downloadProgressf("install %s (pip): downloading %s into %s ...", entry.Name, entry.Package, target)
+	out, err := runCmdLabel(ctx, "", bundledPathEnv(), "install "+entry.Name+" (pip)", pipArgv[0], pipArgs...)
 	if err != nil {
 		return nil, fmt.Errorf("install %s: %w", entry.Name, err)
 	}

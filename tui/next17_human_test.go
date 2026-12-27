@@ -90,14 +90,25 @@ func TestNext17PaletteSilentKeysAndPageMove(t *testing.T) {
 	for _, r := range "doc" {
 		am = appKey(am, string(r))
 	}
-	for _, key := range []string{"left", "tab", "shift+tab", "delete", "ctrl+a", "f1"} {
+	// NEXT32: left/tab/shift+tab cycle palette chips with a
+	// named note; other silent keys keep type-to-filter note.
+	for _, key := range []string{"left", "tab", "shift+tab"} {
+		am.Lane.Note = ""
+		am = appKey(am, key)
+		if am.Lane.PalQuery != "doc" || !strings.Contains(am.Lane.Note, "palette chip:") {
+			t.Fatalf("palette %s: query=%q note=%q", key, am.Lane.PalQuery, am.Lane.Note)
+		}
+	}
+	for _, key := range []string{"delete", "ctrl+a", "f1"} {
 		am.Lane.Note = ""
 		am = appKey(am, key)
 		if am.Lane.PalQuery != "doc" || !strings.Contains(am.Lane.Note, "palette is type to filter") {
 			t.Fatalf("palette %s: query=%q note=%q", key, am.Lane.PalQuery, am.Lane.Note)
 		}
 	}
-	// Page keys act on the filtered selection, filter kept.
+	// Back to commands chip, then page keys act on the
+	// filtered selection, filter kept.
+	am = appKey(am, "tab")
 	am = appKey(am, "end")
 	last := len(FilterPalette(am.Lane.Data.Palette, "doc")) - 1
 	if last < 0 || am.Lane.Sel != last || am.Lane.PalQuery != "doc" {

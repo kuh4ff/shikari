@@ -277,6 +277,16 @@ func NewPaletteDialog(entries []PaletteEntry, km *Keymap) *PaletteDialog {
 	return d
 }
 
+// NewPaletteDialogWithQuery is NewPaletteDialog pre-filtered
+// (NEXT32: :settings opens straight on the settings entries).
+func NewPaletteDialogWithQuery(entries []PaletteEntry, km *Keymap, query string) *PaletteDialog {
+	d := NewPaletteDialog(entries, km)
+	d.input.SetValue(query)
+	d.rebuild()
+	d.sel = 0
+	return d
+}
+
 // rebuild re-filters the entries after the query changes.
 func (d *PaletteDialog) rebuild() {
 	d.filtered = FilterPalette(d.entries, d.input.Value())

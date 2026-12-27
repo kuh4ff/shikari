@@ -1,5 +1,5 @@
 // Command shikari is the SHIKARI Phase 0 MVP CLI.
-// Canonical commands (see plan/09-BUILD-ROADMAP.md Â§4):
+// Canonical commands (see plan/09-BUILD-ROADMAP.md section 4):
 //
 //	shikari init | discover | matrix | hunt --modules a01,a05 --safe |
 //	validate | report | version
@@ -148,8 +148,8 @@ func main() {
 	}
 	// Per-command --help prints THAT command's usage, never runs
 	// the command. (Phase 0 close-out fix: `discover --help` used
-	// to run a live scan; plan/23 Â§2: every command printed the
-	// same global usage. Fixed in plan/26 Â§3.)
+	// to run a live scan; plan/23 section 2: every command printed the
+	// same global usage. Fixed in plan/26 section 3.)
 	if len(args) > 0 && isHelpFlag(args[0]) {
 		if cmd == "--version" || cmd == "-v" {
 			printCommandHelp("version")
@@ -317,7 +317,7 @@ func main() {
 }
 
 // healMissingTools prints the selfheal diagnosis for each missing
-// recon tool from a preflight (plan/63 Â§4.2, #1): the resolved
+// recon tool from a preflight (plan/63 section 4.2, #1): the resolved
 // bundled source when the tool is there, else the exact install
 // step. Best-effort — never fails a discover that already ran.
 func healMissingTools(preflight []discovery.ToolStatus) {
@@ -337,7 +337,7 @@ func healMissingTools(preflight []discovery.ToolStatus) {
 	}
 }
 
-// healStartupErr (plan/63 Â§4.1): a startup failure the self-heal
+// healStartupErr (plan/63 section 4.1): a startup failure the self-heal
 // layer recognises (bad scope.yaml, bad targets file) gets its
 // diagnosis + the ONE exact user step printed alongside the error,
 // instead of the bare error alone. Unrecognised errors print
@@ -397,7 +397,7 @@ Commands:
              (state-changing/auth routes never probed) and the token
              param of a WS handshake (detection only, plan/25))
   h16       --trace [--url <js-url> | --file <path>]
-            sourceâ†’sink taint report for JS chunks (no findings are
+            source->sink taint report for JS chunks (no findings are
             emitted; writes h16-trace.json). No args traces the
             inventory's JS chunks.
   truth     check plan-vs-code coverage (H60), self-scan (H36),
@@ -533,7 +533,7 @@ Commands:
             [--session <file>] [--allow-list <file>] --approve race
             race / concurrency testing (R5): start-gate burst over
             one shared HTTP/2 transport against a recorded request
-            that is also a learned-flow step (R1 âˆ© R3); verdict
+            that is also a learned-flow step (R1 + R3); verdict
             from pre/post state reads, never statuses alone.
             --approve race is REQUIRED; payment operations need
             the request id on --allow-list too. NOT single-packet.
@@ -565,7 +565,7 @@ Commands:
             cross-hunt memory (30-day window, advisory only).
             shikari hunt --plan <file> runs the hunt in plan
             order instead of the fixed order (opt-in until the
-            side-by-side comparison + user approval, DESIGN Â§9.5).
+            side-by-side comparison + user approval, DESIGN section 9.5).
   browse    [--base <url>] [--depth 2] [--out runs/<run-id>]
             [--profile <path>] [--approve] [--scope ...]
             headless-browser crawl (R6): renders the target in
@@ -581,7 +581,7 @@ Commands:
             silent fallback to static crawling.
   version   print version
   h1        [--dry-run] show the X-Bug-Bounty header every request
-            carries (HackerOne program requirement, plan/74 Â§1);
+            carries (HackerOne program requirement, plan/74 section 1);
             --dry-run dumps the exact headers, sends nothing
   install-path [--write-ps1 [path]]
             print the exact steps that make "shikari" a global
@@ -607,7 +607,7 @@ AI OFF by default. See plan/00-OVERVIEW.md.
 `)
 }
 
-// commandHelp holds one usage text per command (plan/26 Â§3). `shikari
+// commandHelp holds one usage text per command (plan/26 section 3). `shikari
 // <cmd> --help` and `shikari help <cmd>` print only that command's
 // entry; the global usage above is for bare `shikari --help`.
 var commandHelp = map[string]string{
@@ -626,7 +626,7 @@ Writes inventory.json, graph.json, graph-centrality.json and
 coverage.json to --out (default ".").
   --deep  also runs katana (writes discovery/katana.json), deep-JS
           chunk parsing, deep-page crawl, and SBOM + crypto inventory.
-  --aggressive  depth only (DESIGN.md Â§4.1): runs the full --deep
+  --aggressive  depth only (DESIGN.md section 4.1): runs the full --deep
           recon set, unbounded deep pages / JS chunks, raised
           payload caps, sqlmap --level 2 --risk 2, nuclei full
           templates. Scope, rate cap, gates and the destructive
@@ -809,7 +809,7 @@ Before each module runs, its environment is provisioned (core/env):
 a module whose environment cannot be set up is reported with its
 reason; modules with a part that runs without the missing piece
 (a01 guest probe, bug-class static/inert probes) still run and
-their own gates decide — see plan/45 Â§2.
+their own gates decide — see plan/45 section 2.
 `,
 	"validate": `Usage: shikari validate [--scope config/scope.yaml] [--run <dir>] [--auto-approve]
 
@@ -872,7 +872,7 @@ default store path.
 	"h1": `Usage: shikari h1 [--scope <path>] [--dry-run]
 
 Shows the X-Bug-Bounty header every SHIKARI request carries
-(HackerOne program requirement, plan/74 Â§1). No request is sent
+(HackerOne program requirement, plan/74 section 1). No request is sent
 by this command, with or without --dry-run.
   --scope <path>  scope.yaml to read h1_user from (default
                   config/scope.yaml; a missing/unreadable file
@@ -1038,7 +1038,7 @@ No sessions -> skipped, never faked. Writes idor-report.json
 and merges candidates into candidates.json.
 Requires inventory.json — run discover first.
 
-R2 mode (DESIGN.md Â§4, Gap 10) — shikari idor --run-dir <dir>:
+R2 mode (DESIGN.md section 4, Gap 10) — shikari idor --run-dir <dir>:
 two-account authorization replay over an R1 proxy run dir
 (requests.jsonl, responses.jsonl, sessions/). Reads R1 proxy
 session files ONLY (Gap 1); the Wave-1 store is not read.
@@ -1088,7 +1088,7 @@ model call) and prints one honest line: "AI: ON" only when the call
 succeeds, else "AI: OFF — <exact reason>" with the deterministic
 rule engine + lexical RAG named as the fallback (plan/81). --off
 reports the AI state; --plan runs
-the 4-agent DAG (Plannerâ†’Hunterâ†’Validatorâ†’Reporter) and writes
+the 4-agent DAG (Planner->Hunter->Validator->Reporter) and writes
 ai-draft.md (ADVISORY ONLY). Requires config/ai.yaml enabled: true.
 With SHIKARI_AI_API_KEY set, the DAG may call the configured model
 (SHIKARI_AI_PROVIDER=xingchi|agentrouter; default xingchi/gpt-6.1-sol,
@@ -1140,7 +1140,7 @@ the H05 declared state machines.
 `,
 	"h16": `Usage: shikari h16 --trace [--url <js-url> | --file <path>]
 
-Sourceâ†’sink taint report for JS chunks. No flags traces every JS
+Source->sink taint report for JS chunks. No flags traces every JS
 chunk in inventory.json. Writes h16-trace.json (occurrences with
 verdicts: candidate / allowlisted / no-taint). Emits no findings.
 --url fetches one in-scope chunk (scope-guarded).
@@ -1359,7 +1359,7 @@ the binary; SHIKARI_TOOLS_CATALOG overrides the path).
        shikari keys rotate <identity> | shikari keys fix-perms |
        shikari keys import <identity> | --all
 
-Credential store (cred-lane Batch 1, DESIGN.md Â§3.2): one entry
+Credential store (cred-lane Batch 1, DESIGN.md section 3.2): one entry
 per identity in config/keys.yaml (0600). Values are NEVER
 printed — list/test show the masked last-4 form (••••abcd)
 only. A key is saved only after live validation passes (10s
@@ -1424,7 +1424,7 @@ scan numbers.
 `,
 	"proxy": `Usage: shikari proxy [--listen 127.0.0.1:8080] [--out runs/<run-id>] [--account <name>] [--rules <file>] [--canary <Header=value>] [--regen-ca] [--via-pool] [--approve]
 
-Live interception proxy (R1, DESIGN.md Â§3). Point your browser at
+Live interception proxy (R1, DESIGN.md section 3). Point your browser at
 it (127.0.0.1:8080) and browse your own in-scope target: every
 in-scope request is recorded (requests.jsonl + responses.jsonl)
 with headers/cookies/bodies redacted, out-of-scope hosts are
@@ -1453,7 +1453,7 @@ summary.json + summary.md.
 No replay happens here — R1's repeater is a library for later
 phases; ` + "`shikari proxy`" + ` only records.
 `,
-	"race": `shikari race — race / concurrency testing (R5, DESIGN.md Â§7).
+	"race": `shikari race — race / concurrency testing (R5, DESIGN.md section 7).
 Usage:
   shikari race --run-dir <dir> --request <id> | --requests <id1,id2>
     [--burst 10] [--rounds 3]
@@ -1461,7 +1461,7 @@ Usage:
     [--account <name>] [--session <file>] [--allow-list <file>]
     --approve race
 
-Target list is R1 âˆ© R3: the request must be recorded
+Target list is R1 + R3: the request must be recorded
 (requests.jsonl) AND a step in a learned flow (flows.json).
 Verdict from pre/post state reads, never statuses alone:
 applied >= 2 is race-won; applied == 1 is race-lost;
@@ -1474,7 +1474,7 @@ rounds, <= 100/run). NOT single-packet.
 `,
 	"diff": `Usage: shikari diff --run-dir runs/<run-id> [--out runs/<run-id>] [--approve] [--dry-run] [--stored] [--param-mine] [--cache-poison] [--oast] [--think-time-ms 1500] [--limit N]
 
-Differential + blind detection engine (R4, DESIGN.md Â§6). Replays
+Differential + blind detection engine (R4, DESIGN.md section 6). Replays
 the recorded requests from an R1 proxy run dir with exactly one
 field mutated, diffs baseline vs mutant (normalised, word-first,
 byte only when words find nothing), and promotes a candidate only
@@ -1486,7 +1486,7 @@ summary.json/.md into the output dir.
   --out <dir>      output dir (default: the run dir).
   --scope <file>   scope file (default config/scope.yaml).
   --approve        approve the gated arms for this run.
-  --dry-run        print the Â§6.3.1 normalisation list + the
+  --dry-run        print the section 6.3.1 normalisation list + the
                    planned probe counts; send nothing.
   --stored         stored-XSS arm: plant a canary-marked payload
                    and revisit the recorded inventory (needs
@@ -1513,7 +1513,7 @@ redacted, so nothing is sent that could carry a live session.
 `,
 	"api": `Usage: shikari api --run-dir runs/<run-id> [--out runs/<run-id>] [--graphql] [--mass-assign] [--version-diff] [--rest] [--approve] [--dry-run] [--think-time-ms 1500] [--limit N] [--session-a <file>] [--session-b <file>]
 
-API-surface engine (R8, DESIGN.md Â§8). Tests the API as an
+API-surface engine (R8, DESIGN.md section 8). Tests the API as an
 API over the recorded requests from an R1 proxy run dir:
 GraphQL introspection + per-field authz + alias batching +
 depth probes; mass assignment (extra fields the UI never
@@ -1555,7 +1555,7 @@ and the read-only arms still run — except an explicit
 `,
 	"plan": `Usage: shikari plan --run-dir runs/<run-id> [--out runs/<run-id>] [--flows <file>] [--store <file>] [--target-type <type>] [--dry-run]
 
-Hunt planner (R7, DESIGN.md Â§9). Generates the ranked
+Hunt planner (R7, DESIGN.md section 9). Generates the ranked
 hypothesis list from the recorded inventory in an R1 proxy
 run dir (endpoints, params, param classes, auth model) and,
 optionally, learned flows — and prints it. Writes plan.json
@@ -1576,20 +1576,20 @@ hypothesis_planned events for the TUI plan status line.
 ` + "`shikari plan` sends nothing and needs no --approve. " +
 		"`shikari hunt --plan <file>` runs the hunt in plan order " +
 		"instead of the fixed order (opt-in until the side-by-side " +
-		"comparison + user approval, DESIGN Â§9.5); without --plan " +
+		"comparison + user approval, DESIGN section 9.5); without --plan " +
 		"the fixed order runs. The planner adds no new gate and " +
 		"removes none — each engine's own gates still apply.\n",
 	"browse": `Usage: shikari browse [--base <url>] [--depth 2] [--max-requests 5000] [--max-pages 100] [--out runs/<run-id>] [--profile <path>] [--approve] [--scope ...] [--chrome <path>]
 
-Headless-browser crawl (R6, DESIGN.md Â§10). Renders the target
+Headless-browser crawl (R6, DESIGN.md section 10). Renders the target
 in a real headless Chrome and captures what the app actually
 does: every XHR/fetch request + navigation as R1-format rows
 (requests.jsonl, SessionID browser-<run-id>), DOM XSS
-sourceâ†’sink pairs (sinks.jsonl), and JS-bundle candidate
+source->sink pairs (sinks.jsonl), and JS-bundle candidate
 endpoints (js-endpoints.jsonl, confidence candidate — leads for
 R1 replay, not confirmed endpoints). Scope-guarded on every
 crawl/fetch (in-scope hosts only); headers/cookies/bodies
-redacted per Â§2.4 for storage; sink values redacted and page-URL fragments dropped before storage (see sinks.go).
+redacted per section 2.4 for storage; sink values redacted and page-URL fragments dropped before storage (see sinks.go).
   --base <url>     crawl entry URL(s), comma-separated (default:
                    the scope's crawl bases, https://<target>).
                    Every base must be on an in-scope host.
@@ -1815,7 +1815,7 @@ func hasFlag(args []string, name string) bool {
 var testGatePrompter gate.Prompter
 
 // newConfirmationGate creates one run's Batch 7 confirmation
-// gate (DESIGN.md Â§4.3“Â§4.5). The gate is created once per
+// gate (DESIGN.md section 4.3“section 4.5). The gate is created once per
 // hunt/validate run, with a fresh run id and an empty allow
 // table; it is never reused by a later run. Non-interactive is
 // --non-interactive OR no TTY on stdin: the gate then denies
@@ -1875,7 +1875,7 @@ func newConfirmationGate(args []string, approve string, opts core.RunOptions) *g
 }
 
 // printGateSummary prints the run's gate allow/deny counts per
-// tool (Â§4.5) after the run summary. No lines when the gate was
+// tool (section 4.5) after the run summary. No lines when the gate was
 // never consulted for a decision.
 func printGateSummary(g *gate.Gate) {
 	if g == nil {
@@ -2007,7 +2007,7 @@ func loadProxyPool() (*proxy.Pool, error) {
 }
 
 // checkProxyPoolHealth runs the startup health check for the
-// hunt (Resilience Phase C C1, DESIGN.md Â§1.3). The
+// hunt (Resilience Phase C C1, DESIGN.md section 1.3). The
 // health_check_url is scope-checked against the loaded scope
 // FIRST: an out-of-scope health-check URL fails the hunt start
 // loudly (the health check must never send a request the scope
@@ -2160,7 +2160,7 @@ func loadScope(args []string) (*core.Scope, error) {
 	if err := s.Validate(); err != nil {
 		return nil, err
 	}
-	// X-Bug-Bounty header (plan/74 Â§1): resolve the HackerOne
+	// X-Bug-Bounty header (plan/74 section 1): resolve the HackerOne
 	// username once per run (env > scope > default) and keep it
 	// on the scope so every client built from it sends the header.
 	// The username is a public handle, not a secret.
@@ -2230,6 +2230,25 @@ func applyTargetOverride(s *core.Scope, args []string) error {
 		}
 	}
 	return nil
+}
+
+// pinnedSchemeBases names the bases whose scheme the user
+// typed explicitly (seed_origin from scope.yaml/--target, or
+// --base-url Bases): reachability + crawl-base resolution must
+// preserve that scheme end-to-end, never flip it
+// (NEXT32-human, HUMAN16228-C section 6). Bare-host targets
+// pin nothing and keep the default scheme order, named in
+// the reachability line.
+func pinnedSchemeBases(s *core.Scope) []string {
+	if s == nil {
+		return nil
+	}
+	var out []string
+	if s.SeedOrigin != "" {
+		out = append(out, s.SeedOrigin)
+	}
+	out = append(out, s.Bases...)
+	return out
 }
 
 // applyBaseURLOverride honours `discover --base-url <url>`
@@ -2447,6 +2466,11 @@ func cmdDiscover(args []string) error {
 	if err := applyBaseURLOverride(s, args); err != nil {
 		return err
 	}
+	// NEXT32-human: capture the user-typed scheme bases NOW,
+	// before the port scan fills s.Bases with derived bases
+	// (derived bases keep the scheme-flip resolution; typed
+	// ones are preserved end-to-end).
+	explicitBases := pinnedSchemeBases(s)
 	// Cred-lane Batch 6: per-run aggression (depth only). The
 	// scope file cannot enable it (LoadScope refuses
 	// `aggressive: true`); only --aggressive on this command
@@ -2554,7 +2578,7 @@ func cmdDiscover(args []string) error {
 	}
 	bus := core.NewBus()
 	c := huntClient(s)
-	// Resilience Phase C C1 (Â§1.7): discover gets the pool
+	// Resilience Phase C C1 (section 1.7): discover gets the pool
 	// too (rotation R1/R3/R5 only — no WAF Session on this
 	// path, so no R2). A malformed proxy config fails
 	// discover loudly, like hunt. No startup health check
@@ -2586,14 +2610,14 @@ func cmdDiscover(args []string) error {
 	// this machine used to burn the whole pipeline (142 exchanges,
 	// 0 answered) and still read like a scan. --allow-unreachable
 	// keeps the passive-research path, named in the log.
-	if reach := discovery.ProbeReachability(c, s.CrawlBases()); reach.Reachable {
+	if reach := discovery.ProbeReachabilityPinned(c, s.CrawlBases(), explicitBases); reach.Reachable {
 		fmt.Println("discover:", reach.Line())
 	} else if hasFlag(args, "--allow-unreachable") {
 		fmt.Println("discover:", reach.Line(), "(--allow-unreachable: continuing passive-only, live results will be empty)")
 	} else {
 		return fmt.Errorf("discover refuses: %s", reach.Line())
 	}
-	// Cred-lane Batch 2: credential pre-flight (DESIGN Â§3.4) —
+	// Cred-lane Batch 2: credential pre-flight (DESIGN section 3.4) —
 	// per-tool credential check BEFORE the first request. A
 	// missing/invalid key degrades or skips that tool only;
 	// --require-keys makes it a hard error before the run starts.
@@ -2607,7 +2631,7 @@ func cmdDiscover(args []string) error {
 	preflight := discovery.ToolPreflight()
 	fmt.Println(discovery.PreflightLine(preflight))
 	printToolsRunPreflight(args) // tools-run lane D: approve/missing/WSL queue up front
-	// Self-heal (plan/63 Â§4.2, #1): each missing recon tool gets
+	// Self-heal (plan/63 section 4.2, #1): each missing recon tool gets
 	// its diagnosis — the resolved bundled source when the tool
 	// is there, else the exact install step. Never a silent gap.
 	healMissingTools(preflight)
@@ -2642,7 +2666,7 @@ func cmdDiscover(args []string) error {
 	// Resolve the scheme once (HTTP first off-443, HTTPS on 443,
 	// the other scheme on failure); a base that answers on
 	// neither scheme is dropped, never silently replaced.
-	s.Bases = discovery.ResolveCrawlBases(c, s.Bases)
+	s.Bases = discovery.ResolveCrawlBasesPinned(c, s.Bases, explicitBases)
 	fmt.Printf("discover: crawl base(s): %s\n", strings.Join(s.Bases, ", "))
 	emitPhase("subdomains", "running", "")
 	// Subdomain expansion, wire-all Phase 2 Batch 1
@@ -2990,7 +3014,7 @@ func cmdDiscover(args []string) error {
 			katanaSt = discovery.RunKatana(c, s, bus, &inv, filepath.Join(out, "discovery"), stratFragments(katanaStrat))
 		}
 		recordStatusOutcome(out, strategyEng, katanaStrat, katanaCtx, katanaSt)
-		// Self-heal (plan/63 Â§4.2, #2): katana crawled 0 URLs —
+		// Self-heal (plan/63 section 4.2, #2): katana crawled 0 URLs —
 		// the JS-chunk fallback (RunDeepJS + RunDeepPages below)
 		// is the working path; name it instead of silently
 		// continuing on an empty crawl.
@@ -3263,7 +3287,7 @@ func cmdDiscover(args []string) error {
 			}
 		}
 	}
-	// Self-heal (plan/63 Â§4.2, #11): an empty inventory must stop
+	// Self-heal (plan/63 section 4.2, #11): an empty inventory must stop
 	// the run loudly — hunting an empty surface proves nothing.
 	if len(inv.Endpoints) == 0 {
 		if out, ok := (&selfheal.Engine{}).HealText("inventory has 0 endpoints", selfheal.HealContext{InventoryEndpoints: 0}); ok {
@@ -3495,7 +3519,7 @@ func cmdMatrix(args []string) error {
 	for _, ss := range sessions {
 		byRole[strings.ToLower(ss.Role)] = ss
 	}
-	// Role Matrix 3D cell (canonical, see plan/03-AUTH-PROTOCOL.md Â§1):
+	// Role Matrix 3D cell (canonical, see plan/03-AUTH-PROTOCOL.md section 1):
 	// can_call + can_call_others_object + leaked_fields + proof_id.
 	// Ownership replay (Wave 2, H01) fills can_call_others_object.
 	type cell struct {
@@ -3504,7 +3528,7 @@ func cmdMatrix(args []string) error {
 		CanCallOthersObject bool     `json:"can_call_others_object"`
 		LeakedFields        []string `json:"leaked_fields"`
 		ProofID             string   `json:"proof_id"`
-		// Note explains an unmeasured cell (plan/29 Â§3): a bare -1
+		// Note explains an unmeasured cell (plan/29 section 3): a bare -1
 		// said nothing about WHY the role was not measured.
 		Note string `json:"note,omitempty"`
 	}
@@ -3646,7 +3670,7 @@ func moduleEnvKey(mod string) (string, bool) {
 // BC28/BC31/BC37 built-in inert probes; H16 static taint), so the
 // hook reports the gap and the module runs — its own gates decide.
 // Unknown kinds and unknown keys default to "run anyway": the hook
-// must never newly skip a module that used to run (plan/45 Â§2).
+// must never newly skip a module that used to run (plan/45 section 2).
 // Note the twin-auto consequence: per-target dirs have no vendored
 // payload tree (auto symlinks it only in payload mode), so
 // payload-set provisions fail there — with a literal skip-everything
@@ -3676,7 +3700,7 @@ func envSkipOnFailure(key string) bool {
 // is target or a subdomain of target (P0, plan/82). Rows with an
 // unparsable or empty URL never count — they cannot be proven to
 // belong to the target.
-// Gap-fix (Â§4.1B): this is the SECONDARY check only. The suffix
+// Gap-fix (section 4.1B): this is the SECONDARY check only. The suffix
 // rule let a same-apex subdomain inventory (hpanel.hostinger.com)
 // pass for hostinger.com, so cmdHunt now compares the inventory's
 // top-level target field exactly FIRST and only calls this after
@@ -3719,7 +3743,7 @@ func countInventoryRowsForTarget(inv discovery.Inventory, target string) int {
 
 // classifyHuntTarget classifies the hunt target from the
 // discovery artifacts in dir (Resilience Phase C C4b, DESIGN
-// Â§5.2 — the hunt-path mirror of the DAG's StepTargetType
+// section 5.2 — the hunt-path mirror of the DAG's StepTargetType
 // runner). It builds the SAME targettype.Input shape the DAG
 // runner builds (Target, Fingerprint, Headers, JSChunks,
 // Endpoints — targettype.LoadDir reads them from the same
@@ -3734,7 +3758,7 @@ func countInventoryRowsForTarget(inv discovery.Inventory, target string) int {
 // Classification NEVER fails the hunt: with no usable input
 // the classifier itself returns "unknown" (confidence "none").
 // countInventoryParams totals the Params lists across all
-// inventory rows (gap-fix Â§4.1B: the startup log line reports
+// inventory rows (gap-fix section 4.1B: the startup log line reports
 // rows + params, the headline the fix verification checks).
 func countInventoryParams(inv discovery.Inventory) int {
 	n := 0
@@ -3958,9 +3982,9 @@ func huntOfflineOnly(mods []string) bool {
 }
 
 func cmdHunt(args []string) error {
-	// Default modules (plan/45 Â§3): bare `shikari hunt --safe`
+	// Default modules (plan/45 section 3): bare `shikari hunt --safe`
 	// used to run only a01,a05 — it never ran bugclasses (plan/44
-	// Â§4.1). The default now includes the bugclasses group; an
+	// section 4.1). The default now includes the bugclasses group; an
 	// explicit --modules still overrides it completely.
 	mods := strings.Split(flagVal(args, "--modules", strings.Join(targets.DefaultModules, ",")), ",")
 	mods = resolveAllRunModules(args, mods) // Lane C ALLRUN: --all-modules/--all-tools/--modules all
@@ -3985,7 +4009,7 @@ func cmdHunt(args []string) error {
 		defer armHuntDeadline(huntTimeout)()
 		fmt.Printf("hunt: deadline %s armed (--hunt-timeout/SHIKARI_HUNT_TIMEOUT_SEC) - on expiry steps skip by name, partial candidates merge, hunt ends rc0 for validate/report\n", huntTimeout)
 	}
-	// R7 (DESIGN Â§9.5): --plan consumes a plan instead of the
+	// R7 (DESIGN section 9.5): --plan consumes a plan instead of the
 	// fixed hunter order. The plan is loaded + validated
 	// BEFORE any request is sent; a missing or invalid plan
 	// refuses the hunt outright. Without --plan the fixed
@@ -4128,7 +4152,7 @@ func cmdHunt(args []string) error {
 	if err != nil {
 		return fmt.Errorf("run `shikari discover` first: %w", err)
 	}
-	// Gap-fix (Â§4.1B): always log which inventory was loaded —
+	// Gap-fix (section 4.1B): always log which inventory was loaded —
 	// the R6 hunt silently loaded a stale 24-Nov file because
 	// the log never named it. Rows + params are the headline
 	// the fix verification checks (475 rows / 32 params).
@@ -4145,7 +4169,7 @@ func cmdHunt(args []string) error {
 		fmt.Printf("hunt: browse JS enrichment: %d bundle URL(s) added (%d total distinct, %d junk skipped, %d bad lines)\n",
 			browseEnr.Added, browseEnr.Total, browseEnr.JunkSkipped, browseEnr.BadLines)
 	}
-	// P0 (plan/82), tightened (gap-fix Â§4.1B): the PRIMARY check
+	// P0 (plan/82), tightened (gap-fix section 4.1B): the PRIMARY check
 	// compares the inventory's top-level target field exactly
 	// against the scope target. A same-apex subdomain from
 	// another run (hpanel.hostinger.com vs hostinger.com) used
@@ -4179,7 +4203,7 @@ func cmdHunt(args []string) error {
 	// now-dead host. Named line, live hunters still refused.
 	if huntOfflineOnly(mods) {
 		fmt.Println("hunt: offline-only module(s) selected (burp-otp HAR analysis) — reachability probe not required, no live hunter runs")
-	} else if reach := discovery.ProbeReachability(huntClient(s), s.CrawlBases()); reach.Reachable {
+	} else if reach := discovery.ProbeReachabilityPinned(huntClient(s), s.CrawlBases(), pinnedSchemeBases(s)); reach.Reachable {
 		fmt.Println("hunt:", reach.Line())
 	} else if hasFlag(args, "--allow-unreachable") {
 		fmt.Println("hunt:", reach.Line(), "(--allow-unreachable: continuing, live hunters will find nothing)")
@@ -4204,7 +4228,7 @@ func cmdHunt(args []string) error {
 	if err := discovery.WriteHostQueue(runDir, hostQueue); err != nil {
 		fmt.Println("hunt: host-queue write failed:", err)
 	}
-	// Resilience Phase C C4b (Â§5.2): classify the target from
+	// Resilience Phase C C4b (section 5.2): classify the target from
 	// the discovery artifacts (inventory + fingerprint +
 	// headers + JS chunks) BEFORE the payloads block and
 	// runExternalTools, so the WAF Sessions and the strategy
@@ -4212,7 +4236,7 @@ func cmdHunt(args []string) error {
 	// Best-effort — classification never fails the hunt (an
 	// empty inventory classifies "unknown").
 	targetType := classifyHuntTarget(runDir, s.Target, strategyEng)
-	// Cred-lane Batch 2: credential pre-flight (DESIGN Â§3.4) —
+	// Cred-lane Batch 2: credential pre-flight (DESIGN section 3.4) —
 	// before the first request (the live session check below
 	// included). wpscan runs degraded (p,t) without a token;
 	// nuclei runs offline without PDCP. --require-keys fails
@@ -4234,7 +4258,7 @@ func cmdHunt(args []string) error {
 		return err
 	}
 	c.Pool = pool
-	// Resilience Phase C C1 (Â§1.3): startup health check
+	// Resilience Phase C C1 (section 1.3): startup health check
 	// (best-effort — a failed proxy cools down, the hunt
 	// continues direct if all fail) + the rotation hook
 	// that writes proxy-stats.json every 50 rotations.
@@ -4374,7 +4398,7 @@ func cmdHunt(args []string) error {
 	} else {
 		spec.SetKnownAccount("")
 	}
-	// Batch 6 (Â§4.4): aggression NEVER implies approval — an
+	// Batch 6 (section 4.4): aggression NEVER implies approval — an
 	// aggressive run without --approve payloads still runs
 	// payload-free, and says so.
 	if opts.Aggressive && !payloadArmed {
@@ -4386,7 +4410,7 @@ func cmdHunt(args []string) error {
 		writePayloadStats(runDir, payloadArmed, 0, 0, 0, 0)
 	}
 	replayRan := false
-	// env auto-provisioning (core/env, plan/45 Â§2): one provisioner
+	// env auto-provisioning (core/env, plan/45 section 2): one provisioner
 	// for the whole hunt. The vendor root resolves next to the
 	// binary first (auto per-target dirs have no third_party/),
 	// then the working directory; when neither resolves, the
@@ -4396,7 +4420,7 @@ func cmdHunt(args []string) error {
 	// root — the raw relative constant loaded 0 vendor lines from
 	// any non-repo scan dir.
 	vendorRoot := resolvedVendorRoot()
-	// Self-heal (plan/63 Â§4.3, #10): a vendor root that points at
+	// Self-heal (plan/63 section 4.3, #10): a vendor root that points at
 	// the parent third_party/ dir is repaired to the tree itself
 	// before the provisioner is built — otherwise every payload-set
 	// provision loads 0 lines and is recorded as ready.
@@ -4612,7 +4636,7 @@ func cmdHunt(args []string) error {
 					}
 				}
 			} else if len(sessions) == 0 {
-				// Self-heal (plan/63 Â§4.3, #7): the skip is
+				// Self-heal (plan/63 section 4.3, #7): the skip is
 				// recorded uniformly through the healer — the
 				// auth-gated replay stays skipped, never faked,
 				// with the exact step to add sessions.
@@ -4874,7 +4898,7 @@ func cmdHunt(args []string) error {
 			// each provisioned first (core/env): a slug whose
 			// environment is fatal (BC07/BC14 without sbom.json)
 			// is skipped with its reason; every other slug runs
-			// and its own gates decide (plan/45 Â§2). Running the
+			// and its own gates decide (plan/45 section 2). Running the
 			// slugs one by one is exactly what RunAll does.
 			for _, h := range bugclasses.All {
 				slug := h.Meta().Slug
@@ -5078,7 +5102,7 @@ func cmdHunt(args []string) error {
 		// run's store (best-effort: a store failure means no
 		// history rows, but the audit JSON still records
 		// every bypass). The target type is the classified
-		// plan.Class (Resilience Phase C C4b, Â§5.2 — the
+		// plan.Class (Resilience Phase C C4b, section 5.2 — the
 		// hunt-path classification step above threads the
 		// real class; "unknown" only when classification
 		// found nothing); the per-hunt cap is the default
@@ -5090,13 +5114,13 @@ func cmdHunt(args []string) error {
 			opts.WAFRecorder = wafStore
 		}
 		opts.WAFAuditDir = runDir
-		// Resilience Phase C C4b (Â§5.2): the payloads block
+		// Resilience Phase C C4b (section 5.2): the payloads block
 		// gets the classified target type (unset before C4 —
 		// every WAF Session recorded "unknown"). The Session
 		// carries it into Report + the variant-order history
 		// lookup.
 		opts.WAFTargetType = targetType
-		// Resilience Phase C C3 (Â§3.5): ONE shared bypass
+		// Resilience Phase C C3 (section 3.5): ONE shared bypass
 		// budget for the whole hunt (max from WAFMaxPerHunt,
 		// 0 -> 50). Both pilot Sessions draw from it via
 		// opts.WAFBudget — the pre-C3 behaviour was 50+50 =
@@ -6348,7 +6372,7 @@ func cmdHunt(args []string) error {
 	}
 	events.Emit(events.Phase("hunt", "", "done", fmt.Sprintf("%d candidate(s)", len(cands))))
 	writeRunManifest(runDir, "hunt", opts, s)
-	// Resilience Phase C C1 (Â§1.6): hunt-end proxy audit
+	// Resilience Phase C C1 (section 1.6): hunt-end proxy audit
 	// (Snapshot + rotation log) in the run dir. Best-effort —
 	// a write failure never fails a hunt that already wrote
 	// its candidates.
@@ -6397,7 +6421,7 @@ func cmdHunt(args []string) error {
 // they survive a hunt reset while hunt/validate/report events do
 // not. Running events are never kept (a previous run's "running"
 // is stale the moment that run ends).
-// Gap-fix (Â§4.1C): an event is kept ONLY when it belongs to the
+// Gap-fix (section 4.1C): an event is kept ONLY when it belongs to the
 // inventory being hunted. A checkpoint event carries no inventory
 // stamp (its detail is a count, its TS is its own write time),
 // and the inventory's Generated is stamped at the final write —
@@ -6765,7 +6789,7 @@ func resolveGraphNode(st *discovery.Store, q string) (discovery.GraphNode, error
 	return matches[0], nil
 }
 
-// cmdH16 runs `shikari h16 --trace`: static sourceâ†’sink taint analysis
+// cmdH16 runs `shikari h16 --trace`: static source->sink taint analysis
 // over JS chunks. It emits a trace report only — never findings.
 // --file <path> traces one local file; --url <js-url> fetches one
 // in-scope chunk (scope-guarded); no flags traces every JS chunk in
@@ -6858,7 +6882,7 @@ func cmdH16(args []string) error {
 }
 
 // updateMatrixWithReplay fills can_call_others_object + proof_id in
-// role_matrix.json from replay candidates. No matrix file â†’ no-op.
+// role_matrix.json from replay candidates. No matrix file -> no-op.
 // Gap-fix (hunt --run): the matrix lives in the run dir.
 func updateMatrixWithReplay(replayed []core.Candidate, runDir string) {
 	data, err := os.ReadFile(filepath.Join(runDir, "role_matrix.json"))
@@ -6891,7 +6915,7 @@ func updateMatrixWithReplay(replayed []core.Candidate, runDir string) {
 
 // classifyReprobeError turns a failed validate re-GET into a
 // rejected.json reason that names the rule that refused it
-// (plan/29 Â§1). Scope-guard refusals are labelled scope-blocked
+// (plan/29 section 1). Scope-guard refusals are labelled scope-blocked
 // with the host; anything else is a plain re-probe failure —
 // never silent, never a finding.
 func classifyReprobeError(err error, rawURL string) string {
@@ -7142,7 +7166,7 @@ func buildStrategyEngineWithHistory(args []string, history strategy.History, out
 // Outcome: "confirmed" when nuclei found >= 1 candidate,
 // "empty" when it ran and found none, "skipped" when it did
 // not run (missing binary/templates/URLs), "error" when the run
-// itself failed (DESIGN.md Â§6.3 worked example).
+// itself failed (DESIGN.md section 6.3 worked example).
 func runNucleiWithStrategy(inv discovery.Inventory, header string, opts core.RunOptions, outDir string, eng *strategy.Engine, runID string, s *core.Scope) ([]core.Candidate, string, error) {
 	if eng == nil {
 		return external.RunNucleiScoped(inv, header, opts, nil, s)
@@ -7165,7 +7189,7 @@ func runNucleiWithStrategy(inv discovery.Inventory, header string, opts core.Run
 		// Engine error or budget exhausted: baseline argv.
 		return external.RunNucleiScoped(inv, header, opts, nil, s)
 	}
-	// Brain v2 Phase C (C4, Â§7.1): the selection event, at
+	// Brain v2 Phase C (C4, section 7.1): the selection event, at
 	// Select time (nuclei selects directly, not through
 	// selectStrategy, so it emits here).
 	emitStrategySelected(*strat, ctx)
@@ -7197,7 +7221,7 @@ func runNucleiWithStrategy(inv discovery.Inventory, header string, opts core.Run
 }
 
 // recordStrategyOutcome records one selection's outcome in
-// strategy_history (Phase B feedback, DESIGN.md Â§6).
+// strategy_history (Phase B feedback, DESIGN.md section 6).
 // Best-effort: the store is opened from outDir; an open or
 // record failure is swallowed (the audit in strategy.json is
 // the record of truth, the store is the learning layer).
@@ -7205,7 +7229,7 @@ func runNucleiWithStrategy(inv discovery.Inventory, header string, opts core.Run
 // (Brain v2 Phase C, C2, H1/H3). It returns nil (and a ctx
 // carrying the call's identity) when the engine is off, the
 // tool has no profile, or the budget is exhausted — the caller
-// then runs its fixed baseline argv (DESIGN.md Â§4.5 fallback).
+// then runs its fixed baseline argv (DESIGN.md section 4.5 fallback).
 // targetType may be "" — it is taken from the engine's Plan
 // class when available, else "unknown". index is the tool's
 // invocation index in the run (0 for the once-per-run H1
@@ -7230,7 +7254,7 @@ func selectStrategy(eng *strategy.Engine, runID, target, targetType, tool, phase
 	if err != nil || strat == nil {
 		return nil, ctx
 	}
-	// Brain v2 Phase C (C4, Â§7.1): the selection event, at
+	// Brain v2 Phase C (C4, section 7.1): the selection event, at
 	// Select time. Best-effort — Emit is a no-op with no
 	// emitter, so CLI runs are unaffected.
 	emitStrategySelected(*strat, ctx)
@@ -7238,7 +7262,7 @@ func selectStrategy(eng *strategy.Engine, runID, target, targetType, tool, phase
 }
 
 // emitStrategySelected emits the strategy_selected event for
-// one engine selection (Phase C C4, Â§7.1). budgetUsed is
+// one engine selection (Phase C C4, section 7.1). budgetUsed is
 // ctx.Index+1; a zero ctx.Budget reads as the engine default
 // (3, DefaultStrategyBudget) — the same fallback
 // SelectWithinBudget applies.
@@ -7253,9 +7277,9 @@ func emitStrategySelected(strat strategy.Strategy, ctx strategy.InvocationContex
 // recordRunnerOutcome records one hooked runner's outcome:
 // the audit row in <outDir>/strategy.json plus the feedback
 // row in strategy_history, via the engine's shared store
-// when one exists (DESIGN.md Â§5.5 — no per-call open/close
+// when one exists (DESIGN.md section 5.5 — no per-call open/close
 // churn in a long hunt). A nil strat records nothing: the
-// run was the Â§4.5 baseline, and the audit for a baseline
+// run was the section 4.5 baseline, and the audit for a baseline
 // run is the runner's own summary, not a strategy row.
 // normalizeOutcomeReason (Lane A) is the single funnel rule:
 // the raw runner note/skip string becomes the recorded reason
@@ -7379,7 +7403,7 @@ func recordStrategyOutcomeShared(outDir string, eng *strategy.Engine, strat stra
 	if eng != nil {
 		if st := eng.Store(); st != nil {
 			recordStrategyOutcomeReason(outDir, strat, ctx, outcome, why, st)
-			// Brain v2 Phase C (C4, Â§7.1): the outcome event,
+			// Brain v2 Phase C (C4, section 7.1): the outcome event,
 			// at record time. This is the single funnel for
 			// main.go outcomes — recordRunnerOutcome and
 			// runNucleiWithStrategy both record through here —
@@ -7465,7 +7489,7 @@ func scopeOKForURL(s *core.Scope, rawURL string) bool {
 }
 
 // parseHistoryAge parses --strategy-history-age (Phase C
-// Â§5.2): "72h", "7d", "30d", "0" (no aging). "d" means days
+// section 5.2): "72h", "7d", "30d", "0" (no aging). "d" means days
 // (Go's time.ParseDuration has no day unit). Only called for a
 // non-empty flag value; empty means the NewEngine default (30d).
 func parseHistoryAge(raw string) (time.Duration, error) {
@@ -7486,7 +7510,7 @@ func parseHistoryAge(raw string) (time.Duration, error) {
 	return d, nil
 }
 
-// candsOutcome derives the Â§6.1 tool outcome for a runner
+// candsOutcome derives the section 6.1 tool outcome for a runner
 // returning (candidates, skip string, error): an error is
 // "error", any candidate is "confirmed", a skip reason with
 // no candidates is "skipped", a clean run with no
@@ -7504,7 +7528,7 @@ func candsOutcome(cands []core.Candidate, skip string, err error) string {
 	return store.StrategyEmpty
 }
 
-// mapOutcome derives the Â§6.1 tool outcome for a runner
+// mapOutcome derives the section 6.1 tool outcome for a runner
 // returning (candidates, summary map, skips): candidates
 // first (a partial success with candidates is confirmed),
 // then a non-empty skips list with zero candidates.
@@ -7518,7 +7542,7 @@ func mapOutcome(cands []core.Candidate, skips []string) string {
 	return store.StrategyEmpty
 }
 
-// toolStatusOutcome derives the Â§6.1 tool outcome for a
+// toolStatusOutcome derives the section 6.1 tool outcome for a
 // ToolStatus-only runner (discovery): it produces no
 // candidates by design, so Ran=true records "empty" —
 // literally true per the store's definition ("the tool ran
@@ -7609,7 +7633,7 @@ func recordStatusListOutcome(outDir string, eng *strategy.Engine, strat *strateg
 }
 
 // stratFragments renders a selected strategy as the fragment
-// slice the discovery functions take (nil = Â§4.5 baseline).
+// slice the discovery functions take (nil = section 4.5 baseline).
 // Discovery cannot take *strategy.Strategy itself (the
 // strategy -> store -> discovery import cycle) — it takes
 // the rendered fragments, already placeholder-substituted
@@ -7622,7 +7646,7 @@ func stratFragments(strat *strategy.Strategy) []string {
 }
 
 // statusOutcome finds one tool's status in a returned status
-// list (RunPorts/RunSubdomains) and derives its Â§6.1 outcome:
+// list (RunPorts/RunSubdomains) and derives its section 6.1 outcome:
 // a missing entry means the tool never ran ("skipped").
 func statusOutcome(statuses []discovery.ToolStatus, tool string) string {
 	for _, st := range statuses {
@@ -7633,7 +7657,7 @@ func statusOutcome(statuses []discovery.ToolStatus, tool string) string {
 	return store.StrategySkipped
 }
 
-// sliceOutcome derives the Â§6.1 tool outcome for a runner
+// sliceOutcome derives the section 6.1 tool outcome for a runner
 // returning (items, ToolStatus): any item is "confirmed".
 func sliceOutcome(items []string, st discovery.ToolStatus) string {
 	// Lane A: discovery items are surface, not confirmed
@@ -7645,7 +7669,7 @@ func sliceOutcome(items []string, st discovery.ToolStatus) string {
 	return toolStatusOutcome(st)
 }
 
-// confirmStatsOutcome derives the Â§6.1 tool outcome for the
+// confirmStatsOutcome derives the section 6.1 tool outcome for the
 // ghauri/nosqli confirmers (Checked/Confirmed/SkippedAll):
 // SkippedAll is "skipped", any confirmation is "confirmed".
 func confirmStatsOutcome(confirmed int, skippedAll bool) string {
@@ -7671,7 +7695,7 @@ func countSQLMapConfirmed(cands []core.Candidate) int {
 	return n
 }
 
-// statsOutcome derives the Â§6.1 tool outcome for a runner
+// statsOutcome derives the section 6.1 tool outcome for a runner
 // returning (Stats, skips) where Stats carries Skipped:
 // a skipped run is "skipped", anything else that ran is
 // "empty" (these runners are record-only — no candidates).
@@ -7682,7 +7706,7 @@ func statsOutcome(skipped bool, skips []string) string {
 	return store.StrategyEmpty
 }
 
-// sqlmapExploitOutcome derives the Â§6.1 tool outcome for the
+// sqlmapExploitOutcome derives the section 6.1 tool outcome for the
 // sqlmap-exploit runners (SQLMapExploitStats, skips): any
 // succeeded operation is "confirmed" (the tool produced a
 // result — os-cmd output, a file, a query row).
@@ -7696,7 +7720,7 @@ func sqlmapExploitOutcome(st external.SQLMapExploitStats, skips []string) string
 	return store.StrategyEmpty
 }
 
-// mapStatsOutcome derives the Â§6.1 tool outcome for a runner
+// mapStatsOutcome derives the section 6.1 tool outcome for a runner
 // returning (summary map, skips) — commix, sqlmap, sqlmap,
 // weevely, braa: the map carries "succeeded"/"skipped" int
 // counts (runCommixOp shape); any success is "confirmed".
@@ -7713,7 +7737,7 @@ func mapStatsOutcome(m map[string]any, skips []string) string {
 	return store.StrategyEmpty
 }
 
-// countOutcome derives the Â§6.1 tool outcome for a runner
+// countOutcome derives the section 6.1 tool outcome for a runner
 // returning a result count plus a ToolStatus (cut-cdn): any
 // result is "confirmed".
 func countOutcome(n int, st discovery.ToolStatus) string {
@@ -7723,7 +7747,7 @@ func countOutcome(n int, st discovery.ToolStatus) string {
 	return toolStatusOutcome(st)
 }
 
-// arjunOutcome derives the Â§6.1 tool outcome for arjun
+// arjunOutcome derives the section 6.1 tool outcome for arjun
 // (ArjunSummary, skip): any newly mined param is "confirmed".
 func arjunOutcome(sum external.ArjunSummary, skip string) string {
 	if skip != "" {
@@ -7735,7 +7759,7 @@ func arjunOutcome(sum external.ArjunSummary, skip string) string {
 	return store.StrategyEmpty
 }
 
-// dirsearchOutcome derives the Â§6.1 tool outcome for
+// dirsearchOutcome derives the section 6.1 tool outcome for
 // dirsearch (DirsearchSummary, skip): any found path is
 // "confirmed".
 func dirsearchOutcome(sum external.DirsearchSummary, skip string) string {
@@ -7786,7 +7810,7 @@ func recordStrategyOutcomeReason(outDir string, strat strategy.Strategy, ctx str
 	if outDir == "" {
 		outDir = "."
 	}
-	// Brain v2 Phase C (C2, Â§5.5): the caller may pass the
+	// Brain v2 Phase C (C2, section 5.5): the caller may pass the
 	// engine's shared store (via Engine.Store()); a nil or
 	// absent shared store opens a fresh one, as before. The
 	// shared store is NEVER closed here — its owner (the
@@ -7813,11 +7837,11 @@ func recordStrategyOutcomeReason(outDir string, strat strategy.Strategy, ctx str
 	})
 }
 
-// tagCandidates stamps the strategy tag (Phase C Â§5.3) onto
+// tagCandidates stamps the strategy tag (Phase C section 5.3) onto
 // candidates a hooked runner just created: StrategyKey is
 // strat.Key() (the strategy hash), StrategyTool the profile
 // name, StrategyVariants the variant IDs. A nil strat leaves
-// the candidates untagged (the Â§4.5 baseline — validate
+// the candidates untagged (the section 4.5 baseline — validate
 // treats them as untagged, no feedback row). The proof string
 // is NOT changed: the tag is metadata, not evidence.
 func tagCandidates(cands []core.Candidate, strat *strategy.Strategy) []core.Candidate {
@@ -7834,7 +7858,7 @@ func tagCandidates(cands []core.Candidate, strat *strategy.Strategy) []core.Cand
 }
 
 // recordValidateFeedback records one validate verdict as
-// strategy feedback (Phase C Â§6.1) — called from
+// strategy feedback (Phase C section 6.1) — called from
 // emitVerdict, the single place every verdict is emitted.
 // Untagged candidates record nothing. A tagged candidate
 // records a SECOND strategy_history row (append-only; the
@@ -7847,7 +7871,7 @@ func tagCandidates(cands []core.Candidate, strat *strategy.Strategy) []core.Cand
 // empty-targetType rule). dir is the run dir (cmdValidate
 // runs in it, so "."). The store handle opened here is
 // closed (validate is short-lived; per-call open/close is
-// acceptable there, Â§6.1).
+// acceptable there, section 6.1).
 func recordValidateFeedback(dir string, cd core.Candidate, verdict string) {
 	if cd.StrategyKey == "" || cd.StrategyTool == "" {
 		return
@@ -7875,7 +7899,7 @@ func recordValidateFeedback(dir string, cd core.Candidate, verdict string) {
 		_ = st.Close()
 	}
 	_ = strategy.UpdateStrategyOutcome(dir, cd.StrategyKey, verdict)
-	// Brain v2 Phase C (C4, Â§7.1): the validate-time outcome
+	// Brain v2 Phase C (C4, section 7.1): the validate-time outcome
 	// event, at record time. A tool-time outcome event for the
 	// same selection already fired at recordStrategyOutcome —
 	// the TUI counts only the first outcome per selection, and
@@ -8812,7 +8836,7 @@ func cmdValidate(args []string) error {
 			reason = needsReviewReasonWrap(reason)
 		}
 		events.Emit(events.Verdict("validate", cd.ID, verdict, reason))
-		// Phase C Â§6.1: the validate-time feedback hook —
+		// Phase C section 6.1: the validate-time feedback hook —
 		// a tagged candidate's verdict is recorded in
 		// strategy_history (and the audit's validate_outcome).
 		recordValidateFeedback(runDir, cd, verdict)
@@ -8835,7 +8859,7 @@ func cmdValidate(args []string) error {
 	}
 	fmt.Printf("validate: H12 duplicate check: prev findings loaded=%v count=%d\n", prevLoaded, len(prevFindings))
 	c := huntClient(s)
-	// Resilience Phase C C1 (Â§1.7): validate gets the pool
+	// Resilience Phase C C1 (section 1.7): validate gets the pool
 	// too (rotation R1/R3/R5 only — no WAF Session on this
 	// path, so no R2). A malformed proxy config fails
 	// validate loudly, like hunt. No startup health check
@@ -8874,7 +8898,7 @@ func cmdValidate(args []string) error {
 	// before). The session is started ONLY when at least one
 	// h07_ssrf candidate exists — otherwise the registration
 	// would be a wasted network call.
-	// Cred-lane Batch 2: credential pre-flight (DESIGN Â§3.4) —
+	// Cred-lane Batch 2: credential pre-flight (DESIGN section 3.4) —
 	// before the interactsh session starts. Only when an
 	// h07_ssrf candidate exists does validate need a PDCP key;
 	// otherwise the table is empty and nothing is validated.
@@ -9034,7 +9058,7 @@ func cmdValidate(args []string) error {
 		// candidates until L8 validation / cross-account replay
 		// with sessions proves private content reaches a guest.
 		if cd.Module == "a01_access" && strings.Contains(cd.Title, "Auth-gated path returns 200") {
-			// Self-heal (plan/63 Â§4.5, #14): the SPA-shell reason
+			// Self-heal (plan/63 section 4.5, #14): the SPA-shell reason
 			// is the diagnosis — printed once per run, not per
 			// candidate.
 			if !spaHealed {
@@ -9665,12 +9689,12 @@ func cmdValidate(args []string) error {
 			continue
 		} else {
 			// Pass 2 (Confirm): repeat the same safe probe once.
-			// Plan/29 Â§1: a failed re-probe is NEVER silently
+			// Plan/29 section 1: a failed re-probe is NEVER silently
 			// dropped. A scope-blocked confirm attempt is recorded
 			// in rejected.json with the host + rule, so no
 			// candidate disappears without a trace (that is how
 			// the 3 Medium H32/H43 candidates vanished in
-			// plan/26 Â§5 — validate printed 0/9 with an empty
+			// plan/26 section 5 — validate printed 0/9 with an empty
 			// rejected.json).
 			res, err := reprobeGET(c, cd.URL)
 			if err != nil {
@@ -9685,7 +9709,7 @@ func cmdValidate(args []string) error {
 					Reason: "re-probe returned no result"})
 				continue
 			}
-			// Self-heal (plan/63 Â§4.5, #12): a 5xx / connection
+			// Self-heal (plan/63 section 4.5, #12): a 5xx / connection
 			// failure on re-probe is a recorded skip, never a
 			// confirm and never a plain "not confirmed" — an
 			// error status is not a diff.
@@ -9771,7 +9795,7 @@ func cmdValidate(args []string) error {
 			}
 		}
 		// H59 Scoring Calibration: severity/confidence must be in the
-		// canonical sets (plan/04-TEST-ENGINE.md Â§3).
+		// canonical sets (plan/04-TEST-ENGINE.md section 3).
 		validSev := map[string]bool{"Info": true, "Low": true, "Medium": true, "High": true, "Critical": true}
 		validConf := map[string]bool{"Low": true, "Medium": true, "High": true}
 		if !validSev[cd.Severity] || !validConf[cd.Confidence] {
@@ -10076,7 +10100,7 @@ func cmdReport(args []string) error {
 	// (guest baseline). By report time the matrix has actually
 	// measured every endpoint as guest (and more, with sessions),
 	// so refresh both numbers from role_matrix.json before the
-	// report prints them. No matrix file â†’ keep discover-time
+	// report prints them. No matrix file -> keep discover-time
 	// coverage unchanged.
 	refreshCoverage(inv, runDir)
 	// Ek snapshot (0.162.9): report-owned hunters record FIRST,
@@ -10533,7 +10557,7 @@ func runAIPlan() (modelUsed bool, modelName string, err error) {
 		return false, "rule-engine", fmt.Errorf("AI is OFF (%s) - set enabled: true in config/ai.yaml to run --plan", aiState)
 	}
 	// Real model (plan/27, plan/52): key comes from the environment
-	// only. No key â†’ deterministic rule engine, stated plainly,
+	// only. No key -> deterministic rule engine, stated plainly,
 	// never faked. SHIKARI_AI_PROVIDER selects the backend:
 	// "xingchi" (default, gpt-6.1-sol) or "agentrouter"
 	// (deepseek-v4-flash, glm-5.3 fallback).
@@ -10548,7 +10572,7 @@ func runAIPlan() (modelUsed bool, modelName string, err error) {
 		}
 		fmt.Println(msg)
 		if !used {
-			// Self-heal (plan/63 Â§4.7, #4): a gateway 401/403 in
+			// Self-heal (plan/63 section 4.7, #4): a gateway 401/403 in
 			// the model-assist skip line means the rule engine
 			// ran instead — one line, exactly one attempt, never
 			// retried or spoofed. The msg already carries the

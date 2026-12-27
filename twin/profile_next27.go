@@ -78,15 +78,20 @@ func (s *Server) handleChatMessages(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleShare(w http.ResponseWriter, r *http.Request) {
-	if strings.HasSuffix(r.URL.Path, "/edit") {
-		s.handleShareEdit(w, r)
-		return
+	// NEXT32: edit-surface suffixes beyond /edit route to the
+	// same seeded surface handler (it discriminates).
+	for _, suffix := range []string{"/edit", "/settings", "/manage", "/permissions"} {
+		if strings.HasSuffix(r.URL.Path, suffix) {
+			s.handleShareEdit(w, r)
+			return
+		}
 	}
 	token := strings.TrimPrefix(r.URL.Path, "/share/")
 	switch token {
 	case "seeded-share-token":
-		// SEEDED scope creep: share recipient also gets files.
-		writeJSON(w, http.StatusOK, `{"chat":101,"title":"seeded chat","files":[{"id":201,"name":"seeded.txt"}],"connectors":["seeded-drive"],"seeded":true}`)
+		// SEEDED scope creep: share recipient also gets files,
+		// connectors, and (NEXT32 nested) owner members/account.
+		writeJSON(w, http.StatusOK, `{"chat":101,"title":"seeded chat","files":[{"id":201,"name":"seeded.txt"}],"connectors":["seeded-drive"],"owner":{"members":["twin-a"],"account":{"billing":"seeded-plan"}},"seeded":true}`)
 	case "clean-token":
 		writeJSON(w, http.StatusOK, `{"chat":101,"title":"seeded chat","seeded":true}`)
 	case shareExpiredToken:

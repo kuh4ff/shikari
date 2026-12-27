@@ -24,7 +24,7 @@
 │  [ mouse — toggle the mouse (off restores native copy-paste) m ]                     │
 │  [ oast — OAST — show / set the blind-detection callback URL (:oast) ]               │
 │  [ pause — pause the live display (the scan keeps running) ]                         │
-│  … 23 more line(s) — ↑↓/pgup/pgdn to scroll, line 1–23 of 46                         │
+│  … 25 more line(s) — ↑↓/pgup/pgdn to scroll, line 1–23 of 48                         │
 │──────────────────────────────────────────────────────────────────────────────────────│
 │ [ Close esc ]                                                                        │
 ╰──────────────────────────────────────────────────────────────────────────────────────╯

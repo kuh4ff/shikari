@@ -98,10 +98,11 @@ func TestNext31ApplicabilityGatesSeeded(t *testing.T) {
 	}
 }
 
-// next31GenericOnlyNA is the re-audit verdict for every
-// tool that stays generic-only. A future lane that gates
-// one of these must move it out of this map with its
-// producer + FP control named.
+// next31GenericOnlyNA is the NEXT31 re-audit verdict;
+// NEXT32 moved gau/gf/nmap out of it (bundled gf
+// patterns are param-name only, gau.f3 collapse needs
+// params, nmap.f5 OS guess needs a dedicated IP) --
+// current map is next32GenericOnlyNA.
 var next31GenericOnlyNA = map[string]string{
 	"assetfinder":  "passive producer, scope.root sahi; related-roots f2 scope-decision queue hand-off hai, gate absence-shape ban nahi sakta",
 	"cewl":         "corpus transform, url.corpus sahi; f2 auth own-session gate pehle se",
@@ -109,13 +110,10 @@ var next31GenericOnlyNA = map[string]string{
 	"corsy":        "any live endpoint can carry CORS headers, surface.api gate misses non-API",
 	"feroxbuster":  "approve:payloads + calibration hi sach hai; f3 resume own-run state hai, staged fact nahi",
 	"findomain":    "passive producer, scope.root sahi; f2 monitoring-diff ko prior-run baseline chahiye jo hunt facts me hai hi nahi",
-	"gau":          "archive producer, scope.root sahi (f2 per-host correctness gate alag)",
 	"getJS":        "JS producer, js.bundle gate chicken-egg (page-URL correctness gate alag)",
-	"gf":           "pattern classes path+param dono, param gate coverage ghataata; f2 custom pattern operator choice hai, stack fact nahi",
 	"jq":           "internal glue over session files",
 	"massdns":      "manual backend for shuffledns/puredns (candidate-list correctness gate alag)",
 	"ncat":         "approve:replay banner / manual listener, port.open sahi; oast.ready gate ulta hoga",
-	"nmap":         "port.open sahi; f2 naabu-absent aur f5 version-unknown dono absence-signal hain, ban nahi sakte",
 	"pdtm":         "manual setup lane",
 	"s3enum":       "bucket enumeration producer, bucket gate chicken-egg",
 	"sigsubs":      "passive producer, scope.root sahi",
@@ -158,8 +156,11 @@ func TestNext31CensusGenericOnlyNA(t *testing.T) {
 	if rows != 406 || len(toolsSeen) != 152 {
 		t.Fatalf("seed census rows=%d tools=%d, want 406/152", rows, len(toolsSeen))
 	}
-	if len(specific) != 125 {
-		t.Fatalf("specific=%d, want 125 distinct", len(specific))
+	// NEXT32 superseded this pin: gau/gf/nmap moved
+	// (125->128 specific, 27->24 generic-only); current
+	// map is next32GenericOnlyNA in orch_next32_test.go.
+	if len(specific) != 128 {
+		t.Fatalf("specific=%d, want 128 distinct (NEXT32)", len(specific))
 	}
 	var genericOnly []string
 	for tool := range toolsSeen {
@@ -168,8 +169,8 @@ func TestNext31CensusGenericOnlyNA(t *testing.T) {
 		}
 	}
 	sort.Strings(genericOnly)
-	if len(genericOnly) != 27 {
-		t.Fatalf("generic-only=%d %v, want 27", len(genericOnly), genericOnly)
+	if len(genericOnly) != 24 {
+		t.Fatalf("generic-only=%d %v, want 24 (NEXT32)", len(genericOnly), genericOnly)
 	}
 	for _, tool := range genericOnly {
 		if next31GenericOnlyNA[tool] == "" {

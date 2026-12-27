@@ -32,21 +32,36 @@ const (
 )
 
 // shareTokenGrants reports whether the request carries the
-// SEEDED creeping share token in the X-Share-Token header. The
-// clean/expired/revoked tokens grant nothing beyond their own
-// share URL — that asymmetry is the hunter's control.
+// SEEDED creeping share token in any presentation the hunter
+// replays (NEXT32: X-Share-Token header, share_token cookie,
+// share_token query). The clean/expired/revoked tokens grant
+// nothing beyond their own share URL in any presentation —
+// that asymmetry is the hunter's control.
 func shareTokenGrants(r *http.Request) bool {
-	return r.Header.Get("X-Share-Token") == shareSeededToken
+	if r.Header.Get("X-Share-Token") == shareSeededToken {
+		return true
+	}
+	if c, err := r.Cookie("share_token"); err == nil && c.Value == shareSeededToken {
+		return true
+	}
+	return r.URL.Query().Get("share_token") == shareSeededToken
 }
 
 // handleShareEdit is the read-link -> write/edit surface:
-// GET returns the editable row for the seeded token, POST is
-// the approve-gated write probe target (stateless). Clean and
-// unknown tokens are refused on both methods.
+// GET returns the editable row for the seeded token on the
+// edit and settings suffixes (NEXT32: /edit se aage; manage/
+// permissions stay refused even for the seeded token, so the
+// hunter must discriminate suffixes, not assume), POST is
+// the approve-gated write probe target (stateless). Clean
+// and unknown tokens are refused on every suffix/method.
 func (s *Server) handleShareEdit(w http.ResponseWriter, r *http.Request) {
 	rest := strings.TrimPrefix(r.URL.Path, "/share/")
-	token := strings.TrimSuffix(rest, "/edit")
-	if token != shareSeededToken {
+	parts := strings.Split(rest, "/")
+	token, suffix := parts[0], ""
+	if len(parts) > 1 {
+		suffix = parts[1]
+	}
+	if token != shareSeededToken || (suffix != "edit" && suffix != "settings") {
 		writeJSON(w, http.StatusForbidden, `{"error":"forbidden","seeded":true}`)
 		return
 	}

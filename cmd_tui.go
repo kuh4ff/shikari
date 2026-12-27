@@ -293,7 +293,7 @@ func cmdTUINewSession(base string) error {
 		if !choice.Confirmed {
 			// Declined: drop the empty session dir, back to input.
 			_ = os.RemoveAll(sessionDir)
-			fmt.Println("not added to scope — pick another target")
+			fmt.Println("not started — target kept for edit below (clear the field + Enter to discard it)")
 			continue
 		}
 		fmt.Printf("new session %s - target %s\n",
@@ -1269,7 +1269,13 @@ func runWithLive(dir, baseDir string, scan func() error, detachArgs []string) er
 		// against the target. Detach is not a stop -- the child
 		// keeps hunting with its own fresh stop context.
 		cancelHunt()
-		unwound := waitScanBounded(done, 5*time.Second)
+		// NEXT32 human FAIL 5: the bounded unwind wait used
+		// to leave the stale live frame/log spray on screen
+		// for seconds with no sign. Named transition +
+		// elapsed heartbeat replaces it immediately; the
+		// hunt keeps running in the detached child.
+		unwound := tui.DetachWaitHeartbeat(oldStdout, done, 5*time.Second,
+			"detaching - hunt keeps running in the background, returning to main menu")
 		detached = true
 		restoreStdout()
 		fmt.Printf("scan detached and still running in the background (log: %s) — resume it from the session screen (`shikari tui`)\n", logPath)
@@ -1287,7 +1293,8 @@ func runWithLive(dir, baseDir string, scan func() error, detachArgs []string) er
 		// SIGINT, so without this the scan died only by process
 		// exit and external children were orphaned.
 		cancelHunt()
-		unwound := waitScanBounded(done, 5*time.Second)
+		unwound := tui.DetachWaitHeartbeat(oldStdout, done, 5*time.Second,
+			"stopping - saving partial results")
 		removeRunningMarker(dir)
 		stopPath := filepath.Join(dir, "stop.json")
 		_ = os.WriteFile(stopPath, []byte("{\"stopped_by\":\"ctrl+c\",\"log\":\""+logPath+"\"}\n"), 0o644)

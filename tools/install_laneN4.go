@@ -80,6 +80,7 @@ func installGit(ctx context.Context, entry *Tool) (*InstallResult, error) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, gitInstallTimeout)
 	defer cancel()
+	downloadProgressf("install %s (git): cloning %s ...", entry.Name, entry.Package)
 	dir := gitCloneDir(entry.Name)
 	if _, err := os.Stat(filepath.Join(dir, ".git")); err != nil {
 		if err := os.MkdirAll(filepath.Dir(dir), 0o755); err != nil {
@@ -87,7 +88,7 @@ func installGit(ctx context.Context, entry *Tool) (*InstallResult, error) {
 		}
 		// Shallow clone then fetch the pinned commit exactly;
 		// a moving HEAD is never trusted.
-		if _, err := runCmd(ctx, "", nil, gitBin, "clone", "--depth", "1", entry.Package, dir); err != nil {
+		if _, err := runCmdLabel(ctx, "", nil, "install "+entry.Name+" (git clone)", gitBin, "clone", "--depth", "1", entry.Package, dir); err != nil {
 			return nil, fmt.Errorf("install %s: git clone %s: %w", entry.Name, entry.Package, err)
 		}
 		if _, err := runCmd(ctx, dir, nil, gitBin, "fetch", "--depth", "1", "origin", entry.Commit); err != nil {
@@ -117,7 +118,7 @@ func installGit(ctx context.Context, entry *Tool) (*InstallResult, error) {
 		pipNote = note
 		target := filepath.Join(BundledDir(), "pylibs")
 		pipArgs := append(append([]string{}, pipArgv[1:]...), "-m", "pip", "install", "--target", target, "-r", filepath.Join(dir, "requirements.txt"))
-		if _, err := runCmd(ctx, "", bundledPathEnv(), pipArgv[0], pipArgs...); err != nil {
+		if _, err := runCmdLabel(ctx, "", bundledPathEnv(), "install "+entry.Name+" (pip requirements)", pipArgv[0], pipArgs...); err != nil {
 			return nil, fmt.Errorf("install %s: pip requirements: %w", entry.Name, err)
 		}
 		removeStdlibShadow()
@@ -218,8 +219,9 @@ func installNpm(ctx context.Context, entry *Tool) (*InstallResult, error) {
 		return nil, err
 	}
 	prefix := filepath.Join(BundledDir(), "npm")
+	downloadProgressf("install %s (npm): downloading %s into %s ...", entry.Name, entry.Package, prefix)
 	npmArgs := append(append([]string{}, npmArgv[1:]...), "install", "--prefix", prefix, "--no-save", entry.Package)
-	if _, err := runCmd(ctx, "", nodePathEnv(), npmArgv[0], npmArgs...); err != nil {
+	if _, err := runCmdLabel(ctx, "", nodePathEnv(), "install "+entry.Name+" (npm)", npmArgv[0], npmArgs...); err != nil {
 		return nil, fmt.Errorf("install %s: npm install %s: %w", entry.Name, entry.Package, err)
 	}
 	dest, err := writeNpmLauncher(entry)

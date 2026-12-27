@@ -11,6 +11,7 @@
 package tui
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -170,6 +171,31 @@ type TargetChoice struct {
 	Already   bool   // it was already in scope.yaml
 }
 
+// retainedTarget is the typed target kept across a declined
+// confirm (NEXT32 human FAIL 2): Enter = safe No (or Esc) on
+// the confirm card used to wipe the typed value back to the
+// example.com placeholder with no note, forcing a retype.
+// Now the next input opens pre-filled with the typed value
+// and a named note; only an explicit clear (empty submit on
+// the retained value) or a confirmed Yes removes it.
+var retainedTarget string
+
+// RetainedTargetNote is the named note shown on the re-opened
+// input after a declined confirm.
+func RetainedTargetNote(raw string) string {
+	return "Not started — target kept for edit: " + raw +
+		" (Enter re-checks it, clear the field + Enter discards it, esc backs out)"
+}
+
+// targetInputRunner / targetConfirmRunner are test seams:
+// production runs the real huh form; tests simulate the exact
+// key outcome (typed value / No / Esc-abort) through the same
+// PickTarget/ConfirmTarget code path.
+var (
+	targetInputRunner   = func(form *huh.Form, typed *string) error { return runObservedForm("target.type", form) }
+	targetConfirmRunner = func(form *huh.Form, ok *bool) error { return runObservedForm("target.confirm", form) }
+)
+
 // PickTarget is the select/input half of the target flow: pick
 // an existing in-scope host or type a new one. It normalizes the
 // result but writes nothing — the caller owns the confirm step
@@ -178,6 +204,11 @@ type TargetChoice struct {
 func PickTarget(dir string) (string, error) {
 	if !IsTTY() {
 		return "", fmt.Errorf("target input needs a terminal (stdout is not a TTY)")
+	}
+	if retainedTarget != "" {
+		// Declined confirm: straight back to the input with
+		// the typed value retained, never the select.
+		return typeNewTarget()
 	}
 	existing := ScopeTargetsIn(dir)
 	// NEXT27-FE: a fresh user has no in-scope host, so the
@@ -224,13 +255,20 @@ func PickTarget(dir string) (string, error) {
 // normalize for display/session naming and pass the raw
 // value to ConfirmTarget, which preserves seed_origin.
 func typeNewTarget() (string, error) {
-	var typed string
+	typed := retainedTarget
+	desc := "Example: example.com or https://example.com — only scan hosts you own or that are in an authorized program scope. Next step asks you to confirm before anything is scanned."
+	if typed != "" {
+		desc = RetainedTargetNote(typed) + "\n" + desc
+	}
 	form := huh.NewForm(
 		huh.NewGroup(
 			huh.NewInput().Title("Target (host or URL — any target of your choice)").
-				Description("Example: example.com or https://example.com — only scan hosts you own or that are in an authorized program scope. Next step asks you to confirm before anything is scanned.").
+				Description(desc).
 				Placeholder("example.com").Value(&typed).
 				Validate(func(s string) error {
+					if strings.TrimSpace(s) == "" && retainedTarget != "" {
+						return nil // explicit clear discards the retained target
+					}
 					if _, err := core.NormalizeTargetInput(s); err != nil {
 						return err
 					}
@@ -238,10 +276,11 @@ func typeNewTarget() (string, error) {
 				}),
 		),
 	)
-	if err := runObservedForm("target.type", form); err != nil {
+	if err := targetInputRunner(form, &typed); err != nil {
 		return "", err
 	}
 	if strings.TrimSpace(typed) == "" {
+		retainedTarget = "" // explicit clear: the only silent-free removal
 		return "", nil
 	}
 	if _, err := core.NormalizeTargetInput(typed); err != nil {
@@ -271,12 +310,22 @@ func ConfirmTarget(dir, raw string) (TargetChoice, error) {
 				Affirmative("Yes, set as target and scan").Negative("No, back to input").Value(&ok),
 		),
 	)
-	if err := runObservedForm("target.confirm", form); err != nil {
+	if err := targetConfirmRunner(form, &ok); err != nil {
+		// Esc = deny, never consent (NEXT32): retain the
+		// typed target and report a plain decline so the
+		// caller loops back to the pre-filled input instead
+		// of erroring out with the value wiped.
+		retainedTarget = strings.TrimSpace(raw)
+		if errors.Is(err, huh.ErrUserAborted) {
+			return TargetChoice{Host: host}, nil
+		}
 		return TargetChoice{}, err
 	}
 	if !ok {
+		retainedTarget = strings.TrimSpace(raw)
 		return TargetChoice{Host: host}, nil
 	}
+	retainedTarget = ""
 	added, already, err := AddTargetToScope(dir, raw)
 	if err != nil {
 		return TargetChoice{}, err

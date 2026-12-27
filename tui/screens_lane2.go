@@ -644,9 +644,32 @@ func WindowsPanesState(w, h int, modal string, dialogDepth int) ShellState {
 // preconditions: a disabled entry is BLOCKED with its reason,
 // never a dead click.
 func PaletteScreenState(entries []PaletteEntry, query string, sel int) ShellState {
+	return PaletteScreenStateTab(entries, query, sel, 0)
+}
+
+// PaletteScreenStateTab is PaletteScreenState with the chip
+// row honoured (NEXT32 human FAIL 1): tab 0 = commands,
+// tab 1 = settings entries only. Before this the [settings]
+// chip rendered but no keyboard path ever activated it and
+// the builder ignored the tab entirely, so the chip was dead
+// decoration. The filter applies inside the active chip.
+func PaletteScreenStateTab(entries []PaletteEntry, query string, sel, tab int) ShellState {
+	if tab < 0 || tab > 1 {
+		tab = 0
+	}
+	if tab == 1 {
+		var settingsOnly []PaletteEntry
+		for _, e := range entries {
+			if e.Category == "settings" {
+				settingsOnly = append(settingsOnly, e)
+			}
+		}
+		entries = settingsOnly
+	}
 	filtered := FilterPalette(entries, query)
 	st := lane2Base("palette", "command palette", nil)
 	st.Tabs = []string{"commands", "settings"}
+	st.ActiveTab = tab
 	if query != "" {
 		st.Pills = []string{"filter: " + query}
 	}
@@ -685,7 +708,9 @@ func PaletteScreenState(entries []PaletteEntry, query string, sel int) ShellStat
 		{Key: "esc", Label: "close", Action: "palette.close", Enabled: true},
 	}
 	st.InspectorMD = "# Palette\n\nctrl+k / ctrl+p, then type to filter " +
-		"(the filter line is in the footer). Suggested " +
+		"(the filter line is in the footer). Tab/right switches " +
+		"the commands/settings chips (shift+tab/left back); " +
+		":settings opens the settings screen. Suggested " +
 		"commands first on an empty filter. Disabled rows stay " +
 		"visible as BLOCKED with the exact precondition, so the " +
 		"palette never offers a dead action silently."
@@ -1001,7 +1026,7 @@ func (m Lane2Model) State() ShellState {
 		// The typed filter must reach the builder: this used
 		// to pass "" always, so palette typing filtered
 		// nothing (human test 25 Dec, FAIL 3).
-		st = PaletteScreenState(m.Data.Palette, m.PalQuery, m.Sel)
+		st = PaletteScreenStateTab(m.Data.Palette, m.PalQuery, m.Sel, m.shellTab)
 	case "graphs":
 		st = GraphsFlowsState(m.Data.Graph, m.GraphTab)
 	case "book":
@@ -1055,7 +1080,7 @@ func (m Lane2Model) State() ShellState {
 	case m.CmdMode:
 		st.CommandLine = ":" + m.CmdInput + "▌  enter run · esc cancel · ctrl+u clear · try :new :keys :setup :auth :report :help"
 	case m.Screen == "palette":
-		st.CommandLine = "> " + m.PalQuery + "▌  type to filter · up/down select · enter run · esc close"
+		st.CommandLine = "> " + m.PalQuery + "▌  type to filter · tab/right settings chip · enter run · esc close"
 	}
 	if lbl := m.returnLabel(); lbl != "" {
 		st.Pills = append(st.Pills, "esc back: "+lbl)
@@ -1075,6 +1100,23 @@ func (m Lane2Model) State() ShellState {
 		}
 	}
 	return st
+}
+
+// paletteFiltered is the palette rows for the active chip
+// (commands/settings) under the current filter — the single
+// list keyboard, enter and rendering all agree on (NEXT32).
+func (m Lane2Model) paletteFiltered() []PaletteEntry {
+	entries := m.Data.Palette
+	if m.shellTab == 1 {
+		var settingsOnly []PaletteEntry
+		for _, e := range entries {
+			if e.Category == "settings" {
+				settingsOnly = append(settingsOnly, e)
+			}
+		}
+		entries = settingsOnly
+	}
+	return FilterPalette(entries, m.PalQuery)
 }
 
 func (m Lane2Model) View() tea.View {
@@ -1239,6 +1281,16 @@ func (m Lane2Model) runShellCommandName(name string) Lane2Model {
 		m.Screen, m.LaneAFrame, m.LaneATab, m.Sel = "lanea", 9, 0, 0
 		m.Note = "tools detail below - install consent is asked at hunt start (default No); per-tool run/install actions run on the live hunt screen"
 		return m
+	case "settings", "theme", "themes":
+		// NEXT32 human FAIL 1: :settings was an unknown
+		// command and the palette [settings] chip was
+		// keyboard-dead; settings were reachable only via
+		// the picker T theme overlay. Open the settings
+		// screen (lane-A frame 13, theme + palette settings
+		// registry) as an overlay: esc returns to origin.
+		m.pushReturn()
+		m.Screen, m.LaneAFrame, m.LaneATab, m.Sel, m.Note = "lanea", 13, 0, 0, ""
+		return m
 	case "windows":
 		return m.gotoScreen("windows")
 	case "palette":
@@ -1344,7 +1396,7 @@ func (m Lane2Model) Dispatch(action string) Lane2Model {
 		// Enter in the palette runs the selected filtered
 		// command through the same shell mapping ":" uses;
 		// live-hunt-only commands say so, never fake-run.
-		filtered := FilterPalette(m.Data.Palette, m.PalQuery)
+		filtered := m.paletteFiltered()
 		if len(filtered) == 0 {
 			m.Note = "no command matches the filter - backspace to clear it"
 			break
@@ -1486,6 +1538,12 @@ func (m Lane2Model) Dispatch(action string) Lane2Model {
 		case m.Screen == "lanea" && m.LaneAFrame != 0 && idx >= 0 && idx <= 1:
 			m.LaneATab = idx
 			m.Note = "tab: " + tabs[idx] + " (tab/left/right switches, q back)"
+		case m.Screen == "palette" && idx >= 0 && idx <= 1:
+			// Chip click activates the chip (NEXT32): the
+			// settings chip shows settings entries only,
+			// enter runs the selected one.
+			m.shellTab, m.Sel = idx, 0
+			m.Note = "palette chip: " + tabs[idx] + " - type to filter, up/down select, enter run, tab/right next chip, esc close"
 		case idx >= 0 && idx < len(tabs):
 			// Start/keys/luna/setup/sessions/windows/
 			// palette/book tabs used to be silent clicks
@@ -1675,13 +1733,25 @@ func (m Lane2Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// Digits/q/v/? type into the filter here instead of
 		// navigating away mid-word.
 		if m.Screen == "palette" {
-			filtered := FilterPalette(m.Data.Palette, m.PalQuery)
+			filtered := m.paletteFiltered()
 			switch {
 			case key == "ctrl+k":
 				// Already open: re-pressing the opener used
 				// to gotoScreen("palette") and wipe the
 				// typed filter (NEXT16B live). Keep it.
 				m.Note = "palette already open - type to filter, ctrl+p/up select, esc closes"
+			case key == "tab" || key == "right":
+				// NEXT32 human FAIL 1: tab/right never
+				// activated the [settings] chip. Cycle
+				// chips like every other tabbed screen;
+				// filter is kept, selection resets.
+				m.shellTab = (m.shellTab + 1) % 2
+				m.Sel = 0
+				m.Note = "palette chip: " + []string{"commands", "settings"}[m.shellTab] + " - type to filter, up/down select, enter run, shift+tab/left back, esc close"
+			case key == "shift+tab" || key == "left":
+				m.shellTab = (m.shellTab + 1) % 2
+				m.Sel = 0
+				m.Note = "palette chip: " + []string{"commands", "settings"}[m.shellTab] + " - type to filter, up/down select, enter run, tab/right next chip, esc close"
 			case key == "esc":
 				m = m.Dispatch("palette.close")
 			case key == "enter":
@@ -1762,7 +1832,7 @@ func (m Lane2Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				// No default here meant left/tab/delete/
 				// ctrl+a/f1 were silent dead keys in the
 				// palette (NEXT17 live). Name the exits.
-				m.Note = "key " + key + ": palette is type to filter / up/down/pgdn/pgup select / enter run / esc close"
+				m.Note = "key " + key + ": palette is type to filter / tab-right settings chip / up/down select / enter run / esc close"
 			}
 			return m, nil
 		}

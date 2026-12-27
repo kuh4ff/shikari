@@ -256,8 +256,11 @@ type LiveModel struct {
 	quit          bool
 	// detach is set by q (scan keeps running in the background);
 	// stopped is set by Ctrl+C (stop, checkpoint saved).
-	detach      bool
-	stopped     bool
+	detach  bool
+	stopped bool
+	// detaching: q pressed, named transition frame up
+	// (NEXT32 FAIL 5) until the bounded quit tick fires.
+	detaching   bool
 	aiLine      string
 	payload     payloadStats
 	brain       []string
@@ -492,11 +495,16 @@ type LiveModel struct {
 	// the 500ms poll posts it once, not forever.
 	installNote      string
 	installNoteShown string
-	lastCopied       string
-	btnSpans         map[string][2]int // button label -> [xStart, xEnd) in the footer buttons line
-	hintSpans        map[string][2]int // hint key -> span in the footer options line (redesign D2)
-	hoverAction      string
-	pressedAction    string
+	// NEXT32: install-consent decision (core/yes + time) read
+	// from install-consent-decision.json so the queued install
+	// phase is visible from the first live frame.
+	installDecision   string
+	installDecisionAt time.Time
+	lastCopied        string
+	btnSpans          map[string][2]int // button label -> [xStart, xEnd) in the footer buttons line
+	hintSpans         map[string][2]int // hint key -> span in the footer options line (redesign D2)
+	hoverAction       string
+	pressedAction     string
 }
 
 func NewLiveModel(dir string, doneCh <-chan error) LiveModel {
@@ -575,6 +583,7 @@ func NewLiveModelVerboseWithBase(dir, baseDir string, doneCh <-chan error, verbo
 	if cfg, err := LoadExperimentalConfigForLive(baseDir, dir); err == nil {
 		m.redesignedTUI = cfg.RedesignedTUI
 	}
+	m.installDecision, m.installDecisionAt = readInstallDecision(dir)
 	m.refreshExtras()
 	m.readEvents()
 	m.refreshLogViewport()
@@ -2478,6 +2487,8 @@ func (m *LiveModel) liveTopRows() int {
 	if m.gatePaused && m.gateCard != nil {
 		n++
 	}
+	// NEXT32: install-phase panel rows above the body.
+	n += len(m.installPhaseNow().lines(m.width))
 	return n
 }
 
@@ -4141,6 +4152,11 @@ func (m *LiveModel) clickFooterBand(x int) tea.Cmd {
 // tail, one footer band. Classic opt-out keeps the old
 // two-line footer and in-panel titles.
 func (m LiveModel) View() tea.View {
+	if m.detaching {
+		v := tea.NewView(m.detachFrame())
+		v.AltScreen = true
+		return v
+	}
 	for k := range m.secTop {
 		delete(m.secTop, k)
 	}
@@ -4188,6 +4204,10 @@ func (m LiveModel) View() tea.View {
 		rows = append(rows, RenderPausedBanner(g.width, *m.gateCard, m.gateAllowSummary))
 	}
 	rows = append(rows, now, m.dashboardLine(g.width))
+	// NEXT32 human FAIL 3: persistent install-phase panel
+	// (queued/downloading/done/failed, named tools, elapsed)
+	// above the body — never buried in the log tail.
+	rows = append(rows, m.installPhaseNow().lines(g.width)...)
 	if m.shellLayout() && LayoutModeFor(g.width) == LayoutSinglePanel {
 		// Narrow breakpoint: one shell panel takes over.
 		title, focused, lines := m.singlePanelContent(g)
@@ -4882,7 +4902,6 @@ func (m *LiveModel) dispatchKeymap(key string) (tea.Cmd, bool) {
 	matches := func(id CommandID) bool { return km.Matches(id, key) }
 	switch {
 	case matches(CmdAppQuit):
-		m.quit = true
 		// P1 finished-before-unwind (26 Dec 2026 human run):
 		// q on the FINISHED screen is "results dashboard",
 		// never detach. Detach re-executes the whole pipeline
@@ -4890,11 +4909,10 @@ func (m *LiveModel) dispatchKeymap(key string) (tea.Cmd, bool) {
 		// finished hunt quit with q silently re-ran
 		// hunt+validate+report (exchanges 82 -> 142) and the
 		// FINAL bundle shown at finish went stale. Detach is
-		// only for a scan still running.
-		if !m.finished {
-			m.detach = true
-		}
-		return tea.Quit, true
+		// only for a scan still running. NEXT32 FAIL 5:
+		// beginDetach puts the named transition frame up
+		// first (no stale log spray), then quits bounded.
+		return m.beginDetach(), true
 	case matches(CmdAppStop):
 		m.quit = true
 		// Same guard: Ctrl+C after finish must not take the
@@ -5660,6 +5678,9 @@ func (m LiveModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			// on screen (footer note + toast), not only in
 			// the journal/log tail where it scrolls away.
 			m.maybeSurfaceInstallFail()
+			if m.installDecision == "" {
+				m.installDecision, m.installDecisionAt = readInstallDecision(m.dir)
+			}
 		}
 		// Batch 5 (§7.6): a pre-flight report written after
 		// the TUI started still posts its invalid-key toasts.

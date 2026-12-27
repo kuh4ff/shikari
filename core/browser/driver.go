@@ -22,6 +22,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -240,21 +241,74 @@ func chromeCandidatePaths() []string {
 			}
 			out = append(out, filepath.Join(r, "Google", "Chrome", "Application", "chrome.exe"))
 		}
-		return out
+		return append(out, chromeUserCacheCandidates()...)
 	case "darwin":
-		return []string{"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"}
+		return append([]string{"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"}, chromeUserCacheCandidates()...)
 	default:
 		// Linux install locations PATH may miss (NEXT20): the
 		// official .deb lands in /opt/google/chrome, snap in
 		// /snap/bin. chromeRunnable still rejects stubs.
-		return []string{
+		out := []string{
 			"/opt/google/chrome/chrome",
 			"/usr/bin/google-chrome",
 			"/usr/bin/google-chrome-stable",
 			"/usr/bin/chromium",
+			"/usr/lib/chromium/chromium",
+			"/usr/lib/chromium-browser/chromium-browser",
+			"/opt/chromium/chrome",
 			"/snap/bin/chromium",
 		}
+		return append(out, chromeUserCacheCandidates()...)
 	}
+}
+
+// chromeUserCacheCandidates finds per-user browser caches a
+// user may already have (NEXT32 Lane C: Playwright Chromium
+// sat in the VM cache while doctor WARNed no Chrome and
+// CHROME_PATH had to be given by hand): Playwright
+// (~/.cache/ms-playwright, $PLAYWRIGHT_BROWSERS_PATH) and
+// Puppeteer (~/.cache/puppeteer) downloads, newest first.
+// Existence is not enough - ResolveChromePath still runs
+// chromeRunnable on each. Truly absent stays an honest WARN.
+func chromeUserCacheCandidates() []string {
+	var roots []string
+	if v := strings.TrimSpace(os.Getenv("PLAYWRIGHT_BROWSERS_PATH")); v != "" {
+		roots = append(roots, v)
+	}
+	cacheHome := strings.TrimSpace(os.Getenv("XDG_CACHE_HOME"))
+	if cacheHome == "" {
+		if home, err := os.UserHomeDir(); err == nil && home != "" {
+			cacheHome = filepath.Join(home, ".cache")
+		}
+	}
+	if cacheHome != "" {
+		roots = append(roots, filepath.Join(cacheHome, "ms-playwright"), filepath.Join(cacheHome, "puppeteer"))
+	}
+	patterns := []string{
+		"chromium-*/chrome-linux/chrome",
+		"chromium-*/chrome-linux64/chrome",
+		"chromium_headless_shell-*/chrome-linux/headless_shell",
+		"chromium_headless_shell-*/chrome-linux64/headless_shell",
+		"chrome/*/chrome-linux64/chrome",
+		"chrome-headless-shell/*/chrome-headless-shell-linux64/chrome-headless-shell",
+		"chromium-*/chrome-win/chrome.exe",
+		"chromium-*/chrome-mac/Chromium.app/Contents/MacOS/Chromium",
+	}
+	var out []string
+	seen := map[string]bool{}
+	for _, root := range roots {
+		for _, pat := range patterns {
+			matches, _ := filepath.Glob(filepath.Join(root, filepath.FromSlash(pat)))
+			sort.Sort(sort.Reverse(sort.StringSlice(matches)))
+			for _, m := range matches {
+				if !seen[m] {
+					seen[m] = true
+					out = append(out, m)
+				}
+			}
+		}
+	}
+	return out
 }
 
 // DefaultProfileDir returns the fresh-profile directory for a

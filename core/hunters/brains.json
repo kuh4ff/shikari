@@ -2978,10 +2978,10 @@
       "impl": "modules/share_link",
       "summary": "Own share links -> extra-scope / token-replay / expired-revoked scope-creep candidate (guest + test-a + test-b matrix).",
       "steps": [
-        "Select ONLY own share links already in the inventory (/share/<token> or share query) plus inventory sibling /api/ resources; never guess, enumerate or mutate an id or token (the only derived URL is <own link>/edit).",
+        "Select ONLY own share links already in the inventory (/share/<token> or share query) plus inventory sibling /api/ resources; never guess, enumerate or mutate an id or token (only derived URLs are <own link>/edit|settings|manage|permissions suffixes and the own token re-presented to inventoried siblings).",
         "Guest read of the shared object is intended scope, never a finding; record the guest vs test-a vs test-b status matrix per link (sessions absent = guest-only, named thinner).",
-        "Angles: extra-scope fields in the share response, X-Share-Token replay onto collection and cross-object sibling resources, read link reaching an edit surface, expired/revoked link still serving content.",
-        "Write probe (POST <link>/edit) runs ONLY with --approve share-write; without it ran 0 and the edit surface stays surface-only, write not proven.",
+        "Angles: extra-scope key paths (nested included) in the share response, share-token replay via header/cookie/query onto collection and cross-object sibling resources, read link reaching an edit/settings/manage/permissions surface, expired/revoked link still serving content.",
+        "Write probe (POST first found edit surface) runs ONLY with --approve share-write; without it ran 0 and the edit surface stays surface-only, write not proven.",
         "Every angle needs two independent signals plus a passed clean-link/no-token control, else needs-review, never High. Raw token never printed or recorded \u2014 sha256:<8hex> only."
       ],
       "env": [

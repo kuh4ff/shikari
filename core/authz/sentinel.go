@@ -30,10 +30,26 @@ var volatileSentinelRe = regexp.MustCompile(`(?i)"(csrf|_token|nonce|request_?id
 // IdentityFingerprint hashes a /me body. Identity fields
 // (id, uuid, email) are KEPT - they are the principal.
 // Volatile fields (timestamps, csrf, nonce) are stripped.
+//
+// NEXT32-human (HUMAN16228-C section 3): the fingerprint MUST
+// live in the same hash domain as the stored capture hash
+// (sessions.ExtractIdentityHash — hash of the id field alone,
+// written by auth capture). The sentinel start bracket seeds
+// from that stored hash while the end bracket live-probes; a
+// whole-body hash here can never equal the stored id hash, so
+// every captured arm read as "identity died mid-run" and its
+// two-signal leaks were downgraded to uncertain (deal/123).
+// Prefer the extracted-identity hash; the volatile-stripped
+// whole-body hash stays only for bodies with no identity field
+// (no stored hash can exist for those, capture uses the same
+// extractor).
 func IdentityFingerprint(body string) string {
 	t := strings.TrimSpace(body)
 	if t == "" || t == "{}" || t == "[]" || t == "null" || IsEmptyBody(t) {
 		return ""
+	}
+	if h := sessions.ExtractIdentityHash(t); h != "" {
+		return h
 	}
 	return hashShort(volatileSentinelRe.ReplaceAllString(t, ""))
 }

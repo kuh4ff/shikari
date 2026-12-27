@@ -559,11 +559,15 @@ func (s *SessionsScreen) Update(msg tea.Msg) (Dialog, tea.Cmd) {
 		case "up", "k":
 			if s.sel > 0 {
 				s.sel--
+			} else {
+				s.note = "already at the first session role - down/j move, enter edit, esc close"
 			}
 			return s, nil
 		case "down", "j":
 			if s.sel < len(s.rows)-1 {
 				s.sel++
+			} else {
+				s.note = "already at the last session role - up/k move, enter edit, esc close"
 			}
 			return s, nil
 		case "a":
@@ -572,6 +576,8 @@ func (s *SessionsScreen) Update(msg tea.Msg) (Dialog, tea.Cmd) {
 		case "enter":
 			if s.sel >= 0 && s.sel < len(s.rows) {
 				s.startEdit(s.rows[s.sel].Role)
+			} else {
+				s.note = "enter: no session role selected - a adds one, esc close"
 			}
 			return s, nil
 		case "t":
@@ -591,8 +597,10 @@ func (s *SessionsScreen) Update(msg tea.Msg) (Dialog, tea.Cmd) {
 				return s, s.testSelectedCmd()
 			}
 			return s, cmd
+		default:
+			s.note = "key " + key + ": no action on sessions - up/down select, enter edit, a add, t test, x remove, tab footer, esc close"
+			return s, nil
 		}
-		return s, nil
 	}
 	footer, activated, cmd := s.footer.Update(msg)
 	s.footer = footer

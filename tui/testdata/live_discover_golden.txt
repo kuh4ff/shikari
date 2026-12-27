@@ -11,7 +11,7 @@ live                                                                            
 │? validate (no record) 0/0  █│   • now: · katana … running                              ││events: 2 requests          │
 │? report (no record)        █│   • latest URL: https://www.hostinger.com/               ││payloads: 0 · 2xx 2         │
 │✓>✓>✓>?>?>?>? 3/7 phases    █│   • next: fingerprint (:flow)                            ││AI: probing…                │
-│hunters 0/121 done · 0 run  █│   • [space] Pause · [v] verbose V3 · footer: Export /    ││Brain R1–R12: 0 triggered   │
+│hunters 0/122 done · 0 run  █│   • [space] Pause · [v] verbose V3 · footer: Export /    ││Brain R1–R12: 0 triggered   │
 │  5 endpoints · 2 reqs      █│   Stop hunt                                              ││keys 0/14 ok · 14 missing — │
 │  0 payloads · strat 0      █│                                                          ││store: ./config/keys.yaml (0│
 │next: fingerprint (:flow)   █│                                                          ││stored here)                │
@@ -28,7 +28,7 @@ live                                                                            
 │  hunters (every brain):    ││                                                          ││                            │
 │0 done (0 with candidates)  ││                                                          ││                            │
 │  0 skipped · 0 running     ││                                                          ││                            │
-│  121 not run               ││                                                          ││                            │
+│  122 not run               ││                                                          ││                            │
 │  …more below — ↑↓ / tab to ││                                                          ││                            │
 └────────────────────────────┘└──────────────────────────────────────────────────────────┘└────────────────────────────┘
 ┌─ LIVE · EVENT STREAM V3 (V CYCLES V0-V3) ────────────────────────────────────────────────────────────────────────────┐

@@ -57,7 +57,11 @@ import (
 // gated-not-run and are named in the report, never silent.
 type DeepReplayOpts struct {
 	ApproveBodyID bool // --approve idor-body
-	ApproveWrite  bool // --approve idor-write
+	// ApproveWrite (--approve idor-write) gates every
+	// state-changing arm: write method-swap AND the NEXT32
+	// template-write probe (expanded POST/PUT/PATCH template
+	// rows). DELETE stays refused by design even approved.
+	ApproveWrite bool
 }
 
 // MatrixCellRecord is one swap-matrix cell: what was expected
@@ -117,7 +121,7 @@ func discoverObjects(c *core.Client, cands []IDORCandidate, sessions []core.Sess
 	known := map[string]bool{}
 	families := map[string]string{} // family -> sample URL
 	for _, cand := range cands {
-		known[cand.Endpoint.URL] = true
+		known[methodOf(cand.Endpoint)+" "+cand.Endpoint.URL] = true // NEXT32 method-aware dedup
 		if cand.Kind == "path-numeric" || cand.Kind == "path-uuid" {
 			families[familyOf(cand.Endpoint.Path)] = cand.Endpoint.URL
 		}
@@ -164,10 +168,10 @@ func discoverObjects(c *core.Client, cands []IDORCandidate, sessions []core.Sess
 				}
 				seenHere[u] = true
 				rec.ObjectsSeen++
-				if known[u] || rec.NewCandidates >= maxNew {
+				if known["GET "+u] || rec.NewCandidates >= maxNew {
 					return
 				}
-				known[u] = true
+				known["GET "+u] = true
 				rec.NewCandidates++
 				out = append(out, IDORCandidate{
 					Endpoint: discovery.Endpoint{Method: "GET", Path: path, URL: u, Source: "idor-discovery:" + sess.Role},
@@ -298,10 +302,14 @@ func reconfirmLeak(c *core.Client, cand IDORCandidate, a, b core.Session, pr *Pa
 	var err error
 	if cand.Kind == "body-id" {
 		repeat, err = postBodyID(c, cand, pr.ObjectID, b, pairID, "swapped-b")
+	} else if isStateChangingMethod(methodOf(cand.Endpoint)) {
+		// NEXT32: signal-2 repeats the SAME write method.
+		// Only reachable behind ApproveWrite (probe gate).
+		repeat, err = sendMethodAs(c, cand, b, pairID, "swapped-b", true)
 	} else {
 		repeat, err = getAs(c, cand.Endpoint.URL, b, pairID, "swapped-b")
 	}
-	repeatLeaks := err == nil && repeat.Status == 200 && !core.IsBlocked(repeat) &&
+	repeatLeaks := err == nil && (repeat.Status == 200 || repeat.Status == 201) && !core.IsBlocked(repeat) &&
 		!authz.IsEmptyBody(repeat.Body) &&
 		(authz.Similarity(baseBody, repeat.Body) >= authz.SimilarityThreshold ||
 			authz.ScanListBody(repeat.Body, a.Markers) != "")
@@ -327,10 +335,12 @@ func reconfirmLeak(c *core.Client, cand IDORCandidate, a, b core.Session, pr *Pa
 	var guest *core.Result
 	if cand.Kind == "body-id" {
 		guest, err = postBodyIDGuest(c, cand, pr.ObjectID, pairID)
+	} else if isStateChangingMethod(methodOf(cand.Endpoint)) {
+		guest, err = sendMethodGuest(c, cand, pairID, true)
 	} else {
 		guest, err = getGuest(c, cand.Endpoint.URL, pairID)
 	}
-	if err == nil && guest.Status == 200 && !core.IsBlocked(guest) &&
+	if err == nil && (guest.Status == 200 || guest.Status == 201) && !core.IsBlocked(guest) &&
 		!authz.IsEmptyBody(guest.Body) &&
 		authz.Similarity(baseBody, guest.Body) >= authz.SimilarityThreshold {
 		guestOK = false

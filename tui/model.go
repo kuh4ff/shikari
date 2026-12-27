@@ -405,6 +405,8 @@ func (m DashboardModel) dashboardOverlayKey(key string) (tea.Model, tea.Cmd) {
 	case "help":
 		if key == "esc" || key == "?" || key == "q" {
 			m.overlay = ""
+		} else {
+			m.note = "key " + key + ": help is read-only here - esc/?/q back to results"
 		}
 	case "theme":
 		switch key {
@@ -413,14 +415,20 @@ func (m DashboardModel) dashboardOverlayKey(key string) (tea.Model, tea.Cmd) {
 		case "up", "k":
 			if m.themeIx > 0 {
 				m.themeIx--
+			} else {
+				m.note = "theme: already at the first theme - down/j move, enter applies, esc back"
 			}
 		case "down", "j":
 			if m.themeIx < len(ThemeNames)-1 {
 				m.themeIx++
+			} else {
+				m.note = "theme: already at the last theme - up/k move, enter applies, esc back"
 			}
 		case "enter":
 			m.note = "theme applied: " + ApplyTheme(ThemeNames[m.themeIx])
 			m.overlay = ""
+		default:
+			m.note = "key " + key + ": no action in theme picker - up/down preview, enter applies, esc/T back"
 		}
 	case "palette":
 		rows := FilterPaletteRows([]PaletteRow{
@@ -437,10 +445,14 @@ func (m DashboardModel) dashboardOverlayKey(key string) (tea.Model, tea.Cmd) {
 		case "up":
 			if m.palSel > 0 {
 				m.palSel--
+			} else {
+				m.note = "palette: already at the first command - type to filter, enter runs, esc closes"
 			}
 		case "down":
 			if m.palSel < len(rows)-1 {
 				m.palSel++
+			} else {
+				m.note = "palette: already at the last command - enter runs it, esc closes"
 			}
 		case "backspace":
 			if r := []rune(m.palQ); len(r) > 0 {
@@ -477,6 +489,8 @@ func (m DashboardModel) dashboardOverlayKey(key string) (tea.Model, tea.Cmd) {
 			if len([]rune(key)) == 1 {
 				m.palQ += key
 				m.palSel = 0
+			} else {
+				m.note = "key " + key + ": palette is type to filter / up/down select / enter run / esc close"
 			}
 		}
 	}

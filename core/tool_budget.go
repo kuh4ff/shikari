@@ -162,6 +162,14 @@ func BudgetFromArgv(argv []string, stdin string) (hosts []string, rate int, ok b
 	if len(argv) > 0 {
 		tool = ToolNameFromArgv0(argv[0])
 	}
+	if argvNext32Trap(argv) {
+		// NEXT32: abbrev round-3 / plural-suffix /
+		// templates-list count / concurrency positional /
+		// env-home / host-redirect / interpreter code
+		// shape bound ko argv se bahar le jaata hai
+		// -- refuse whole (tool_budget_next32.go).
+		return nil, 0, false
+	}
 	if argvNext31Trap(argv) {
 		// NEXT31: glob round-2 / single-shot widen /
 		// synonym-code-load-count round-3-4 / abbrev
@@ -398,6 +406,11 @@ func RewriteArgvRate(argv []string, rate int) []string {
 	out := append([]string{}, argv...)
 	if rate < 1 {
 		rate = 1
+	}
+	if argvNext32Trap(out) {
+		// NEXT32: trap argv rewrite nahi hota, partial
+		// grant use outrun karega.
+		return out
 	}
 	if argvNext31Trap(out) {
 		// NEXT31: trap argv rewrite nahi hota, partial

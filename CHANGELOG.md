@@ -5,6 +5,47 @@ All notable changes to SHIKARI are recorded here. Versions are semantic
 (build new117 ships as 0.117.0). Entries state what was verified, and say so
 when something is not yet proven.
 
+## [0.162.29] - 2026-12-27
+
+NEXT32 + Human16228 fix wave, cumulative on v0.162.28 (nothing
+dropped; every earlier fix carries forward). Human real test of
+v0.162.28 found 16 distinct fails; all 16 fixed with regression
+tests: authenticated-proxy downloads (ALL_PROXY/NO_PROXY/CA
+aliases, 407 named, credentials redacted), pip installs show
+stage/heartbeat/named failure instead of a blank screen, core-six
+per-tool registration + install-state persistence + partial
+resume, install.sh/install.ps1 fail fast on unresolvable version
+(no garbage URL), doctor/dashboard disk truth on fresh HOME,
+--help encoding fixed, GitHub 403 rate-limit named as rate-limit
+(not offline), Chrome auto-detect incl. Playwright/Puppeteer
+caches, palette [settings] chip keyboard-reachable, typed target
+kept on confirm-No, core-six install progress panel visible from
+first frame, live-screen q detach immediate, invalid keys named
+on picker screens, welcome checking frame immediate, IDOR
+identity-death hash-domain root fix (captured-arm candidates now
+confirm with live identity + guest-denied), explicit http/https
+scheme preserved end to end. NEXT32: lease fake-cover trap family
+closed (uncovered stays honest 40/443), specific-signal tool
+applicability 125 -> 128/152 (generic-only 27 -> 24), IDOR POST
+templates gated behind --approve idor-write (DELETE refused by
+design), share-link cookie/query replay + edit/settings surface.
+Registry 274 (122 hunters + 152 tools), flows 443, approve 135 /
+manual 38. Exploit/share-write without approval ran 0 (tested).
+Lab-seeded proof only; real-target auth, whole-catalog one-hunt,
+Windows fresh-machine proof still unproven. Payable 0.
+
+Note: entries for 0.126.0-0.162.28 were not recorded here at the
+time (record lived in per-wave NEXT reports); backfilled summary:
+0.162.7-0.162.16 install/PATH/consent/OAST/auth foundations,
+0.162.19-0.162.21 TUI consent + stale-state fixes, 0.162.23
+NEXT8-17 merge (human input 172/172), 0.162.24 NEXT18-22
+(403/403 human checks, OAST/CA/auth proof), 0.162.25 self-update
++ doctor honesty, 0.162.26 update popup (Update now/Later/Skip,
+checksum + rollback), 0.162.28 NEXT27+29+30+31 (NOT PROBED
+preflight, IDOR own-id harvest, share-link hunter 122nd hunter,
+applicability 77 -> 125/152). Versions 0.162.17/18/20/22/27 were
+never published; their work shipped inside the next release.
+
 ## [0.125.0] - 2026-12-16
 
 Wave9 Phase 1: external tools feed bug-finding, proven by funnel

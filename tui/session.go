@@ -402,11 +402,17 @@ func (m SessionModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case "up", "k":
 			if m.cursor > 0 {
 				m.cursor--
+				m.note = ""
+			} else {
+				m.note = "already at the top row (New session) - down/j move, enter opens, q quit"
 			}
 			return m, nil
 		case "down", "j":
 			if m.cursor < len(m.visibleEntries()) {
 				m.cursor++
+				m.note = ""
+			} else {
+				m.note = "already at the last session row - up/k move, enter opens, q quit"
 			}
 			return m, nil
 		case "K":
@@ -428,6 +434,10 @@ func (m SessionModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.overlay = "help-md"
 			return m, nil
 		case "d":
+			if m.cursor == 0 {
+				m.note = "d: nothing to delete on the New session row - down to a saved session first, q quit"
+				return m, nil
+			}
 			if m.cursor > 0 && m.cursor-1 < len(m.visibleEntries()) {
 				e := m.visibleEntries()[m.cursor-1]
 				if e.Status == "running" {
@@ -453,6 +463,12 @@ func (m SessionModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				return m, nil
 			}
 			return m, tea.Quit
+		default:
+			// NEXT32 human FAIL 6: z (and every other
+			// unlisted key) was silent in the picker,
+			// unlike every other screen's named note.
+			m.note = "key " + msg.String() + ": no action in session picker - up/down select, enter open, n new, / search, ctrl+k palette, T theme, ? help, q quit"
+			return m, nil
 		}
 	}
 	return m, nil

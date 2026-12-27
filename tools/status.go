@@ -29,6 +29,12 @@ type StatusReport struct {
 	// (counts still print).
 	Pruned   []string
 	PruneErr string
+	// Reconciled names present+verified tools status newly
+	// registered into installed.json (present-but-
+	// unregistered self-heal, NEXT32). ReconcileErr names a
+	// registration failure; counts still print.
+	Reconciled   []string
+	ReconcileErr string
 	// Unsupported counts catalog entries whose Platforms list
 	// excludes this OS (plan/81): on Windows these are the
 	// linux-only entries (Linux ELF/.deb binaries cannot run
@@ -288,6 +294,15 @@ func StatusOptsProgress(noRepair bool, progress func(done, total int, name strin
 		} else {
 			st.Pruned = pruned
 		}
+	}
+	// NEXT32 reconcile: a binary that resolves AND verifies
+	// but is missing from installed.json registers itself
+	// here (Lane B present-but-unregistered). Bookkeeping
+	// only - no download, no repair.
+	if added, rerr := reconcileVerified(cat, verified); rerr != nil {
+		st.ReconcileErr = rerr.Error()
+	} else {
+		st.Reconciled = added
 	}
 	// Free space: stat the bundled dir, or the nearest
 	// existing ancestor when it does not exist yet (same

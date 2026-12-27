@@ -395,7 +395,7 @@ var hunterOverrides = map[string]EnvSpec{
 	"H32": {Key: "H32", HunterID: "H32", Name: "DNS Takeover Hunter", Mode: "probe",
 		Requirements: []Requirement{optionalTool("subfinder", "subdomain enumeration for takeover checks; without it only the inventoried subdomains are checked")}},
 	"H61": {Key: "H61", HunterID: "H61", Name: "Share-Link Scope Hunter", CWE: "CWE-862", Mode: "probe",
-		Requirements: []Requirement{approval("share-write", "write probe only: POST <own share link>/edit needs --approve share-write at hunt time; read angles run without it (approval requirement never blocks readiness)")},
+		Requirements: []Requirement{approval("share-write", "write probe only: POST first found edit surface (edit/settings/manage/permissions) needs --approve share-write at hunt time; read angles run without it (approval requirement never blocks readiness)")},
 		Notes:        "Own inventory share links only; guest read of the shared object is intended scope. test-a/test-b sessions optional (guest-only matrix named thinner). Raw token never recorded."},
 	"H55": {Key: "H55", HunterID: "H55", Name: "Payload Provenance Hunter", Mode: "probe",
 		Requirements: []Requirement{payloadSetUnmapped("vendored payload tree", "vendored tree presence + licence/hash/source check; the one recorded exception (plan/24), every other external list is still flagged")}},

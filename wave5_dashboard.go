@@ -36,6 +36,7 @@ import (
 	"shikari/core/fileacl"
 	"shikari/core/keys"
 	"shikari/tools"
+	"shikari/tui"
 )
 
 type readinessRow struct {
@@ -123,6 +124,9 @@ func computeReadiness(home string) *readinessState {
 			r.Status = "SKIPPED"
 		}
 		st.Rows = append(st.Rows, r)
+		if readinessProgress != nil {
+			readinessProgress(r.Title)
+		}
 	}
 
 	// setup state
@@ -252,7 +256,7 @@ func computeReadiness(home string) *readinessState {
 		Fix:         "shikari ai presets  (local Ollama/LM Studio or remote; skippable)"})
 
 	// disk
-	if free, err := diskFreeBytesAt(home); err == nil {
+	if free, err := diskFreeBytesAt(nearestExistingAncestor(home)); err == nil {
 		gb := float64(free) / (1024 * 1024 * 1024)
 		dStatus, dFix := "PASS", ""
 		if free < 512*1024*1024 {
@@ -900,6 +904,12 @@ func freshReadiness(home string) *readinessState {
 // on dashboard>), which reads as a loop.
 var dashboardShownOnce bool
 
+// readinessProgress, when set (welcome TTY path only), is
+// called with each check title as it completes (NEXT32:
+// the first ~1.5s used to be a blank frame). Nil = silent,
+// so dashboard/JSON/plain paths are unchanged.
+var readinessProgress func(string)
+
 // maybeDashboardBeforeTUI returns true when the user quit at
 // the dashboard prompt: the caller exits cleanly, main never
 // opens.
@@ -909,7 +919,19 @@ func maybeDashboardBeforeTUI(home string) bool {
 	}
 	dashboardShownOnce = true
 	start := time.Now()
+	// NEXT32 named gap: immediate checking frame + per-check
+	// progress on a TTY, instead of a blank first ~1.5s.
+	var wp *tui.WelcomeProgress
+	if stdinIsTTY() {
+		wp = tui.NewWelcomeProgress(os.Stdout)
+		wp.Start()
+		readinessProgress = wp.Step
+	}
 	st := freshReadiness(home)
+	if wp != nil {
+		readinessProgress = nil
+		wp.Done()
+	}
 	// crash-resume banner (exact state, never auto-replay)
 	if banner := crashResumeBanner(home); banner != "" {
 		fmt.Print(banner)

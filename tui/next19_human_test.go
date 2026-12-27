@@ -45,7 +45,12 @@ func TestNext19TabClickSelectsAndNotes(t *testing.T) {
 		if m.shellTab != 1 || m.State().ActiveTab != 1 {
 			t.Fatalf("%s: shellTab=%d active=%d, want 1/1", screen, m.shellTab, m.State().ActiveTab)
 		}
-		if !strings.Contains(m.Note, "tab: "+tabs[1]) {
+		// NEXT32: palette chip click names the chip instead.
+		want := "tab: " + tabs[1]
+		if screen == "palette" {
+			want = "palette chip: " + tabs[1]
+		}
+		if !strings.Contains(m.Note, want) {
 			t.Fatalf("%s: note=%q, want tab selection named", screen, m.Note)
 		}
 	}

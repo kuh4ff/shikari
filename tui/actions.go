@@ -460,11 +460,8 @@ func paletteCommands() []paletteCmd {
 			return nil
 		}},
 		{name: "quit", desc: "detach — the scan keeps running", run: func(m *LiveModel, args []string) tea.Cmd {
-			m.quit = true
-			if !m.finished { // finished: results dashboard, never a detached re-run (P1 26 Dec 2026)
-				m.detach = true
-			}
-			return tea.Quit
+			// Same named transition frame as q (NEXT32).
+			return m.beginDetach()
 		}},
 		{name: "mouse", desc: "toggle the mouse (off restores native copy-paste)", run: func(m *LiveModel, args []string) tea.Cmd {
 			m.mouseOff = !m.mouseOff
@@ -570,6 +567,20 @@ func paletteCommands() []paletteCmd {
 		{name: "install", desc: "install consent — missing tools are asked once at hunt start, default No; :tools installs selected", run: func(m *LiveModel, args []string) tea.Cmd {
 			m.lastAction = "install consent: asked at hunt start (count+size, default No, named skips) — :tools to install selected now, gates never granted by consent"
 			return nil
+		}},
+		{name: "settings", desc: "settings — theme/mouse/verbose/keys entries in the palette (:settings)", run: func(m *LiveModel, args []string) tea.Cmd {
+			// NEXT32 human FAIL 1: :settings was unknown.
+			// Open the palette pre-filtered to the settings
+			// entries; enter runs the selected one, esc back.
+			m.lastAction = "settings — enter runs the selected setting, esc back"
+			if m.redesignedTUI {
+				m.pushDialog(NewPaletteDialogWithQuery(m.paletteEntries(), m.keymap, "settings"))
+				return nil
+			}
+			m.showPalette = true
+			m.paletteSel = 0
+			m.paletteInput.SetValue("settings")
+			return m.paletteInput.Focus()
 		}},
 		{name: "doctor", desc: "doctor — PATH/DNS/disk health runs as `shikari doctor` outside the hunt", run: func(m *LiveModel, args []string) tea.Cmd {
 			m.lastAction = "doctor: run `shikari doctor` in another terminal — shell summary is not a doctor PASS"

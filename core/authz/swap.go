@@ -729,13 +729,35 @@ func (e *SwapEngine) Run() (*SwapSummary, []SwapCell, error) {
 		}
 	}
 	// Sentinel end bracket: died arms lose their verdicts.
+	// NEXT32-human: one sentinel failure is re-verified once
+	// before any downgrade — a transient identity-route
+	// failure must not retroactively invalidate verdicts
+	// confirmed while identity was verified. Only an arm
+	// still dead/changed on re-verify is downgraded.
 	if e.IdentityProbe != nil && sentinelStart != nil {
 		end := e.IdentityProbe("end")
-		for _, died := range SentinelDiedArms(sentinelStart, end) {
+		diedArms := SentinelDiedArms(sentinelStart, end)
+		if len(diedArms) > 0 {
+			reverify := e.IdentityProbe("end")
+			still := map[string]bool{}
+			for _, died := range SentinelDiedArms(sentinelStart, reverify) {
+				still[died] = true
+			}
+			var kept []string
+			for _, died := range diedArms {
+				if still[died] {
+					kept = append(kept, died)
+				} else if died != "no-session" {
+					sum.SentinelNote += "; arm " + died + " identity sentinel failed once then re-verified live (same identity) - verdicts stand"
+				}
+			}
+			diedArms = kept
+		}
+		for _, died := range diedArms {
 			if died == "no-session" {
 				continue
 			}
-			sum.SentinelNote += "; arm " + died + " identity died/changed mid-run - its bypassed/enforced verdicts downgraded"
+			sum.SentinelNote += "; arm " + died + " identity died/changed mid-run and re-verify failed - its bypassed/enforced verdicts downgraded"
 			for i := range cells {
 				c := &cells[i]
 				if c.Arm == died && (c.Verdict == "bypassed" || c.Verdict == "enforced") {

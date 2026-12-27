@@ -9,7 +9,11 @@
 //   - Own-account / own-objects only: share links and sibling
 //     resources come from the discovery inventory exactly as
 //     recorded. No id or token is ever guessed, enumerated or
-//     mutated; the only derived URL is "<own share link>/edit".
+//     mutated; the only derived URLs are "<own share link>/"
+//   - a fixed edit-surface suffix (edit/settings/manage/
+//     permissions, NEXT32) and the own token re-presented to
+//     an inventoried sibling resource (header, cookie or
+//     query — NEXT32; the token value itself is never new).
 //   - Guest reading the SHARED object through its link is the
 //     intended function, never a finding. Only scope beyond
 //     the shared object counts.
@@ -95,6 +99,93 @@ var extraScopeKeys = map[string]bool{
 	"chats": true, "other_chats": true, "conversations": true,
 	"users": true, "account": true, "settings": true,
 	"api_keys": true, "tokens": true, "members": true,
+	// NEXT32 additions: account-level scope a share recipient
+	// must never see. Still name-based and non-empty-valued
+	// only (collectExtraScope), so an empty placeholder key
+	// mints nothing.
+	"billing": true, "credentials": true, "integrations": true,
+	"workspace": true, "organization": true, "devices": true,
+}
+
+// sharedObjectContainers are singular wrapper keys whose
+// contents ARE the shared object (its attachments, its
+// messages). Extra-scope keys nested inside one are not
+// counted (NEXT32): chat.files may be the shared chat's own
+// attachments — intended scope, ambiguous at best. Keys
+// nested anywhere else (owner.members, data.connectors)
+// count with their full path.
+var sharedObjectContainers = map[string]bool{
+	"chat": true, "object": true, "item": true,
+	"document": true, "page": true, "conversation": true,
+	"message": true,
+}
+
+// extraScopeValuePresent: an extra-scope key grants nothing
+// when its value is empty (null, "", [], {}) — placeholder
+// keys in a clean share response must not mint a candidate.
+func extraScopeValuePresent(v any) bool {
+	switch t := v.(type) {
+	case nil:
+		return false
+	case string:
+		return t != ""
+	case []any:
+		return len(t) > 0
+	case map[string]any:
+		return len(t) > 0
+	default:
+		return true
+	}
+}
+
+// collectExtraScope walks the share response JSON (NEXT32:
+// nested objects and arrays, depth-capped) and returns the
+// sorted distinct paths of non-empty extra-scope keys, e.g.
+// "files", "owner.members", "owner.account". A key already
+// counted is not descended into (its children are the same
+// leak, not a second one). Cap 12 paths.
+func collectExtraScope(m map[string]any) []string {
+	seen := map[string]bool{}
+	var out []string
+	var walk func(v any, path string, depth int)
+	walk = func(v any, path string, depth int) {
+		if depth > 5 || len(out) >= 12 {
+			return
+		}
+		switch t := v.(type) {
+		case map[string]any:
+			keys := make([]string, 0, len(t))
+			for k := range t {
+				keys = append(keys, k)
+			}
+			sort.Strings(keys)
+			for _, k := range keys {
+				lk := strings.ToLower(k)
+				child := lk
+				if path != "" {
+					child = path + "." + lk
+				}
+				if extraScopeKeys[lk] && extraScopeValuePresent(t[k]) {
+					if !seen[child] {
+						seen[child] = true
+						out = append(out, child)
+					}
+					continue
+				}
+				if sharedObjectContainers[lk] {
+					continue
+				}
+				walk(t[k], child, depth+1)
+			}
+		case []any:
+			for _, item := range t {
+				walk(item, path+"[]", depth+1)
+			}
+		}
+	}
+	walk(m, "", 0)
+	sort.Strings(out)
+	return out
 }
 
 func tokenHash(token string) string {
@@ -284,6 +375,75 @@ func denied(code int) bool {
 	return code == 401 || code == 403 || code == 404 || code == 410
 }
 
+func containsString(list []string, want string) bool {
+	for _, s := range list {
+		if s == want {
+			return true
+		}
+	}
+	return false
+}
+
+// tokenPresentations are the ways the OWN share token is
+// re-presented to an inventoried sibling resource (NEXT32:
+// header was the only one; cookie and query are the other
+// shapes real share implementations accept). The token value
+// is always the inventory link's own — never guessed. The
+// presentation name is what proof records; the raw token in
+// a query URL is never copied into a candidate.
+var tokenPresentations = []struct {
+	name  string
+	apply func(rawURL, token string) (string, map[string]string)
+}{
+	{"header", func(rawURL, token string) (string, map[string]string) {
+		return rawURL, map[string]string{"X-Share-Token": token}
+	}},
+	{"cookie", func(rawURL, token string) (string, map[string]string) {
+		return rawURL, map[string]string{"Cookie": "share_token=" + token}
+	}},
+	{"query", func(rawURL, token string) (string, map[string]string) {
+		u, err := url.Parse(rawURL)
+		if err != nil {
+			return rawURL, nil
+		}
+		q := u.Query()
+		q.Set("share_token", token)
+		u.RawQuery = q.Encode()
+		return u.String(), nil
+	}},
+}
+
+// editSurfaceSuffixes are the fixed write/edit surfaces
+// derived from the own share link (NEXT32: /edit only before;
+// settings/manage/permissions are the other read-link-must-
+// not-reach shapes). Derivation is suffix-only on the own
+// link — no id or token is constructed.
+var editSurfaceSuffixes = []string{"edit", "settings", "manage", "permissions"}
+
+// derivedSurfaceURL appends a fixed suffix to the own link's
+// path, preserving its query (a query-token link keeps its
+// own token parameter exactly as inventoried).
+func derivedSurfaceURL(rawURL, suffix string) string {
+	u, err := url.Parse(rawURL)
+	if err != nil {
+		return strings.TrimSuffix(rawURL, "/") + "/" + suffix
+	}
+	u.Path = strings.TrimSuffix(u.Path, "/") + "/" + suffix
+	u.Fragment = ""
+	return u.String()
+}
+
+// editSurfaceMarker: HTTP 200 alone is not an edit surface
+// (a settings page may be read-only info); an editable
+// marker must be present.
+func editSurfaceMarker(body string) bool {
+	return strings.Contains(body, `"editable":true`) ||
+		strings.Contains(body, `"can_edit":true`) ||
+		strings.Contains(body, `"can_manage":true`) ||
+		strings.Contains(body, `"can_delete":true`) ||
+		strings.Contains(strings.ToLower(body), "<form")
+}
+
 // Run executes the share-link angles over the inventory's own
 // share links. Sessions (test-a/test-b, live only — the caller
 // filters) feed the guest/test-a/test-b matrix; the hunt works
@@ -317,12 +477,7 @@ func Run(c *core.Client, inv discovery.Inventory, scope *core.Scope, sessions []
 		lr.revoked = truthy(m, "revoked")
 		lr.hasContent = res.Status == 200 && bodyHasContent(m)
 		if m != nil {
-			for k := range m {
-				if extraScopeKeys[strings.ToLower(k)] {
-					lr.extraKeys = append(lr.extraKeys, strings.ToLower(k))
-				}
-			}
-			sort.Strings(lr.extraKeys)
+			lr.extraKeys = collectExtraScope(m)
 		}
 		parts := []string{fmt.Sprintf("guest=%d", lr.guestCode)}
 		for i, s := range sessions {
@@ -340,14 +495,21 @@ func Run(c *core.Client, inv discovery.Inventory, scope *core.Scope, sessions []
 		results = append(results, lr)
 	}
 
-	// Clean controls from the same inventory: a link that
-	// serves only the shared object (200, no extra keys, not
+	// Clean controls from the same inventory: links that
+	// serve only the shared object (200, no extra keys, not
 	// expired/revoked) and dead expired/revoked links (410).
-	var cleanLink, deadExpired, deadRevoked *linkResult
+	// NEXT32: keep every clean-body link, not just the first
+	// — a link whose body is clean but whose edit surface
+	// creeps was its own (excluded) control, leaving the
+	// angle pending even when another clean link existed.
+	// cleanControlFor picks the first clean link that is not
+	// the link under test.
+	var cleanLinks []*linkResult
+	var deadExpired, deadRevoked *linkResult
 	for _, lr := range results {
 		switch {
-		case lr.guestCode == 200 && len(lr.extraKeys) == 0 && !lr.expired && !lr.revoked && cleanLink == nil:
-			cleanLink = lr
+		case lr.guestCode == 200 && len(lr.extraKeys) == 0 && !lr.expired && !lr.revoked:
+			cleanLinks = append(cleanLinks, lr)
 		case lr.guestCode == 410:
 			// Which dead control it is comes from its own
 			// inventory path name only when the app recorded
@@ -359,6 +521,15 @@ func Run(c *core.Client, inv discovery.Inventory, scope *core.Scope, sessions []
 				deadRevoked = lr
 			}
 		}
+	}
+
+	cleanControlFor := func(lr *linkResult) *linkResult {
+		for _, cl := range cleanLinks {
+			if cl.link.hash != lr.link.hash {
+				return cl
+			}
+		}
+		return nil
 	}
 
 	// Sibling resources per host + no-token guest baseline
@@ -463,27 +634,60 @@ func Run(c *core.Client, inv discovery.Inventory, scope *core.Scope, sessions []
 			}
 			rep.AnglesTested++
 			base := baselines[ep.URL]
-			res, err := c.GetNoRedirectWithHeaders(ep.URL, map[string]string{"X-Share-Token": l.token})
-			if err != nil || res == nil {
-				rep.Skips = append(rep.Skips, fmt.Sprintf("share-link sha256:%s replay %s failed - not decided", l.hash, u.Path))
+			// NEXT32: one angle per link x resource, three
+			// presentations of the own token (header/cookie/
+			// query). Presentations that leak are signals of
+			// the SAME candidate — never three findings for
+			// one root cause (dedup hisaab).
+			var leakedVia []string
+			decided := false
+			for _, pres := range tokenPresentations {
+				pURL, headers := pres.apply(ep.URL, l.token)
+				res, err := c.GetNoRedirectWithHeaders(pURL, headers)
+				if err != nil || res == nil {
+					rep.Skips = append(rep.Skips, fmt.Sprintf("share-link sha256:%s replay %s via %s failed - presentation not decided", l.hash, u.Path, pres.name))
+					continue
+				}
+				decided = true
+				if res.Status == 200 && bodyHasContent(parseBody(res.Body)) && denied(base.code) {
+					leakedVia = append(leakedVia, pres.name)
+				}
+			}
+			if len(leakedVia) == 0 {
+				if decided {
+					rep.RejectedAngles++
+				} else {
+					rep.AnglesTested-- // no presentation decided: not tested, not clean
+				}
 				continue
 			}
-			leak := res.Status == 200 && bodyHasContent(parseBody(res.Body)) && denied(base.code)
-			if !leak {
-				rep.RejectedAngles++
-				continue
-			}
-			// Clean-token control on the same resource.
+			// Clean-token control on the same resource, in
+			// every presentation that leaked: a clean token
+			// reaching it the same way is normal behaviour,
+			// not creep.
 			control := fmt.Sprintf("pass (no-token guest -> HTTP %d on %s)", base.code, u.Path)
 			high := true
-			if cleanLink != nil && cleanLink.link.hash != l.hash {
-				if cres, cerr := c.GetNoRedirectWithHeaders(ep.URL, map[string]string{"X-Share-Token": cleanLink.link.token}); cerr == nil && cres != nil {
-					if cres.Status == 200 && bodyHasContent(parseBody(cres.Body)) {
-						control = "fail (clean share token also reaches " + u.Path + " - normal behaviour, not creep)"
-						high = false
-					} else {
-						control += fmt.Sprintf("; clean token sha256:%s -> HTTP %d", cleanLink.link.hash, cres.Status)
+			if cleanLink := cleanControlFor(lr); cleanLink != nil {
+				var cleanCodes []string
+				for _, pres := range tokenPresentations {
+					if !containsString(leakedVia, pres.name) {
+						continue
 					}
+					pURL, headers := pres.apply(ep.URL, cleanLink.link.token)
+					cres, cerr := c.GetNoRedirectWithHeaders(pURL, headers)
+					if cerr != nil || cres == nil {
+						control = "pending (clean-token control request failed via " + pres.name + ")"
+						high = false
+						continue
+					}
+					cleanCodes = append(cleanCodes, fmt.Sprintf("%s HTTP %d", pres.name, cres.Status))
+					if cres.Status == 200 && bodyHasContent(parseBody(cres.Body)) {
+						control = "fail (clean share token also reaches " + u.Path + " via " + pres.name + " - normal behaviour, not creep)"
+						high = false
+					}
+				}
+				if high {
+					control += fmt.Sprintf("; clean token sha256:%s -> %s", cleanLink.link.hash, strings.Join(cleanCodes, ", "))
 				}
 			}
 			angle := "token-replay-cross-object"
@@ -495,7 +699,7 @@ func Run(c *core.Client, inv discovery.Inventory, scope *core.Scope, sessions []
 			replayLeaks = append(replayLeaks, u.Path)
 			emit(lr, angle, title, ep.URL, "Medium", high,
 				[]string{
-					fmt.Sprintf("guest+X-Share-Token GET %s -> HTTP 200 with owner content", u.Path),
+					fmt.Sprintf("guest share-token replay via [%s] GET %s -> HTTP 200 with owner content", strings.Join(leakedVia, ","), u.Path),
 					fmt.Sprintf("resource is outside the shared object (shared id %s)", lr.sharedID),
 				}, control)
 		}
@@ -505,14 +709,14 @@ func Run(c *core.Client, inv discovery.Inventory, scope *core.Scope, sessions []
 		if len(lr.extraKeys) == 0 || lr.guestCode != 200 {
 			rep.RejectedAngles++
 		} else {
-			signals := []string{fmt.Sprintf("guest GET share -> HTTP 200 with extra-scope keys [%s] beyond the shared object", strings.Join(lr.extraKeys, ","))}
+			signals := []string{fmt.Sprintf("guest GET share -> HTTP 200 with extra-scope key paths [%s] beyond the shared object", strings.Join(lr.extraKeys, ","))}
 			high := false
 			if len(replayLeaks) > 0 {
 				signals = append(signals, "independent token replay leak on "+strings.Join(replayLeaks, ","))
 				high = true
 			}
 			control := "pending (no clean share link in inventory)"
-			if cleanLink != nil && cleanLink.link.hash != l.hash {
+			if cleanLink := cleanControlFor(lr); cleanLink != nil {
 				control = fmt.Sprintf("pass (clean link sha256:%s serves shared object only, no extra keys)", cleanLink.link.hash)
 			} else {
 				high = false
@@ -523,34 +727,54 @@ func Run(c *core.Client, inv discovery.Inventory, scope *core.Scope, sessions []
 		}
 
 		// Angle: read link reaches a write/edit surface.
-		// GET surface probe always; POST write probe only
-		// with approve (ran 0 without it, named).
+		// GET surface probes always (NEXT32: edit/settings/
+		// manage/permissions suffixes on the own link, one
+		// angle, found suffixes are signals of one
+		// candidate); POST write probe only with approve,
+		// to the first found surface only (ran 0 without
+		// approve, named).
 		rep.AnglesTested++
-		editURL := strings.TrimSuffix(l.rawURL, "/") + "/edit"
-		eres, eerr := c.GetNoRedirect(editURL)
-		editSurface := eerr == nil && eres != nil && eres.Status == 200 &&
-			(strings.Contains(eres.Body, `"editable":true`) || strings.Contains(eres.Body, `"can_edit":true`) ||
-				strings.Contains(strings.ToLower(eres.Body), "<form"))
-		if !editSurface {
+		var foundSurfaces []string
+		for _, suffix := range editSurfaceSuffixes {
+			eres, eerr := c.GetNoRedirect(derivedSurfaceURL(l.rawURL, suffix))
+			if eerr == nil && eres != nil && eres.Status == 200 && editSurfaceMarker(eres.Body) {
+				foundSurfaces = append(foundSurfaces, suffix)
+			}
+		}
+		if len(foundSurfaces) == 0 {
 			rep.RejectedAngles++
 		} else {
-			signals := []string{"guest GET share/edit -> HTTP 200 editable surface from a read share link"}
+			signals := []string{fmt.Sprintf("guest GET share/[%s] -> HTTP 200 editable surface from a read share link", strings.Join(foundSurfaces, ","))}
 			control := "pending (no clean share link in inventory)"
 			high := false
-			if cleanLink != nil && cleanLink.link.hash != l.hash {
-				cleanEdit := strings.TrimSuffix(cleanLink.link.rawURL, "/") + "/edit"
-				if cres, cerr := c.GetNoRedirect(cleanEdit); cerr == nil && cres != nil && denied(cres.Status) {
-					control = fmt.Sprintf("pass (clean link sha256:%s edit -> HTTP %d)", cleanLink.link.hash, cres.Status)
-					high = true
+			if cleanLink := cleanControlFor(lr); cleanLink != nil {
+				var cleanCodes []string
+				control = ""
+				high = true
+				for _, suffix := range foundSurfaces {
+					cres, cerr := c.GetNoRedirect(derivedSurfaceURL(cleanLink.link.rawURL, suffix))
+					if cerr != nil || cres == nil {
+						control = "pending (clean-link control request failed on /" + suffix + ")"
+						high = false
+						continue
+					}
+					cleanCodes = append(cleanCodes, fmt.Sprintf("%s HTTP %d", suffix, cres.Status))
+					if cres.Status == 200 && editSurfaceMarker(cres.Body) {
+						control = fmt.Sprintf("fail (clean link sha256:%s also reaches editable /%s - normal behaviour, not creep)", cleanLink.link.hash, suffix)
+						high = false
+					}
+				}
+				if high {
+					control = fmt.Sprintf("pass (clean link sha256:%s -> %s)", cleanLink.link.hash, strings.Join(cleanCodes, ", "))
 				}
 			}
 			if opts.ApproveWrite {
 				rep.WriteProbesRan++
-				wres, werr := c.DoRaw("POST", editURL,
+				wres, werr := c.DoRaw("POST", derivedSurfaceURL(l.rawURL, foundSurfaces[0]),
 					map[string]string{"X-Share-Token": l.token},
 					[]byte(`{"title":"shikari-share-write-probe"}`), "application/json", true)
 				if werr == nil && wres != nil && wres.Status == 200 {
-					signals = append(signals, "approved write probe POST share/edit -> HTTP 200 (write accepted from read link)")
+					signals = append(signals, "approved write probe POST share/"+foundSurfaces[0]+" -> HTTP 200 (write accepted from read link)")
 				} else {
 					signals = append(signals, "approved write probe did not succeed - surface only, write not proven")
 					high = false
@@ -560,7 +784,7 @@ func Run(c *core.Client, inv discovery.Inventory, scope *core.Scope, sessions []
 			}
 			emit(lr, "read-link-edit-surface",
 				"Read share link reaches a write/edit surface",
-				maskedShareURL(l)+"/edit", "Medium", high, signals, control)
+				maskedShareURL(l)+"/"+foundSurfaces[0], "Medium", high, signals, control)
 		}
 	}
 	return out, rep

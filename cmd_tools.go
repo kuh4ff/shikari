@@ -449,6 +449,21 @@ func cmdToolsInstall(args []string) error {
 		}
 		entries = append(entries, entry)
 	}
+	// NEXT32: direct install names what will download +
+	// disk preflight BEFORE the first byte (explicit command,
+	// still no blank screen).
+	{
+		var names []string
+		for _, e := range entries {
+			names = append(names, e.Name)
+			src := e.Package
+			if e.Repo != "" {
+				src = e.Repo
+			}
+			fmt.Printf("plan %s (%s): %s -> %s\n", e.Name, e.Method, src, tools.BundledDir())
+		}
+		fmt.Println(tools.PlanPreflightLine(names))
+	}
 	failed := 0
 	for _, e := range entries {
 		res, err := tools.Install(e.Name)
@@ -646,6 +661,17 @@ func cmdToolsStatus(args []string) error {
 			word = "entry"
 		}
 		fmt.Printf("tools status: pruned %d stale manifest %s: %s\n", len(st.Pruned), word, strings.Join(st.Pruned, ", "))
+	}
+	if len(st.Reconciled) > 0 {
+		fmt.Printf("tools status: registered %d present-but-unregistered verified tool(s) in installed.json: %s\n", len(st.Reconciled), strings.Join(st.Reconciled, ", "))
+	}
+	if st.ReconcileErr != "" {
+		fmt.Printf("tools status: warning: manifest reconcile failed: %s\n", st.ReconcileErr)
+	}
+	for _, e := range tools.LoadInstallState() {
+		if e.State == "partial" || e.State == "failed" {
+			fmt.Printf("install-state %s %s: %s (resume: shikari tools install %s --yes)\n", e.State, e.Name, e.Detail, e.Name)
+		}
 	}
 	fmt.Printf("bundled dir: %s\n", st.BundledDir)
 	if st.FreeErr != "" {

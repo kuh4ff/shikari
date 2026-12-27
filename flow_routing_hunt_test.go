@@ -268,10 +268,11 @@ func TestFlowExecutionRoutingPlanInstalled(t *testing.T) {
 			t.Fatalf("%s gate must deny", tool)
 		}
 	}
-	// Signal-pending auto flow (nmap waits on port.open, a
-	// mid-hunt fact) still executes.
+	// nmap auto flow executes: NEXT32 specific-signal move
+	// selects it outright (was signal-pending on port.open).
 	if allow, seeded, reason := verdict("nmap"); !allow || !seeded ||
-		!strings.Contains(reason, "signal-pending") {
+		!(strings.Contains(reason, "signal-pending") ||
+			strings.Contains(reason, "selected nmap.")) {
 		t.Fatalf("nmap verdict allow=%v seeded=%v reason=%q", allow, seeded, reason)
 	}
 	// Unseeded tool: routing knows nothing, pass-through.

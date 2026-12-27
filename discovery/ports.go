@@ -138,14 +138,33 @@ func CrawlBases(target string, ports []PortResult) []string {
 // callers handle the dead base with their normal fetch-failure
 // path instead of silently crawling a different target.
 func ResolveCrawlBases(c *core.Client, bases []string) []string {
+	return ResolveCrawlBasesPinned(c, bases, nil)
+}
+
+// ResolveCrawlBasesPinned is ResolveCrawlBases with explicit-
+// scheme bases pinned (NEXT32-human): a user-typed scheme
+// (seed_origin / --base-url) is never flipped to the other
+// scheme, alive or dead — a dead pinned base returns as typed
+// (resolution narrows, never empties, and never rewrites the
+// user's scheme). Unpinned bases keep the flip behaviour.
+func ResolveCrawlBasesPinned(c *core.Client, bases, pinned []string) []string {
 	if c == nil || len(bases) == 0 {
 		return bases
+	}
+	pin := map[string]bool{}
+	for _, p := range pinned {
+		if p = strings.TrimSuffix(strings.TrimSpace(p), "/"); p != "" {
+			pin[strings.ToLower(p)] = true
+		}
 	}
 	var out []string
 	for _, b := range bases {
 		if alive(c, b) {
 			out = append(out, b)
 			continue
+		}
+		if pin[strings.ToLower(strings.TrimSuffix(b, "/"))] {
+			continue // explicit scheme: no flip, dead stays named by caller
 		}
 		if flipped, ok := flipScheme(b); ok && alive(c, flipped) {
 			out = append(out, flipped)

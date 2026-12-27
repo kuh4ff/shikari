@@ -307,6 +307,8 @@ func (s *ToolsScreen) Update(msg tea.Msg) (Dialog, tea.Cmd) {
 		case "pgup":
 			if s.scroll > 0 {
 				s.scroll--
+			} else {
+				s.note = "pgup: already at the top - pgdn scrolls, esc close"
 			}
 			return s, nil
 		case "pgdn", "pgdown":
@@ -315,11 +317,15 @@ func (s *ToolsScreen) Update(msg tea.Msg) (Dialog, tea.Cmd) {
 		case "up", "k":
 			if s.sel > 0 {
 				s.sel--
+			} else {
+				s.note = "already at the first tool row - down/j move, enter installs, esc close"
 			}
 			return s, nil
 		case "down", "j":
 			if s.sel < len(s.rows)-1 {
 				s.sel++
+			} else {
+				s.note = "already at the last tool row - up/k move, enter installs, esc close"
 			}
 			return s, nil
 		case "r":
@@ -332,6 +338,7 @@ func (s *ToolsScreen) Update(msg tea.Msg) (Dialog, tea.Cmd) {
 			if s.sel >= 0 && s.sel < len(s.rows) {
 				return s, s.installCmd(s.rows[s.sel].Name)
 			}
+			s.note = "enter: no tool row selected - up/down select, esc close"
 			return s, nil
 		case "tab", "shift+tab", "left", "right", " ", "space":
 			footer, activated, cmd := s.footer.Update(m)
@@ -347,8 +354,12 @@ func (s *ToolsScreen) Update(msg tea.Msg) (Dialog, tea.Cmd) {
 				return s, s.installAllCmd()
 			}
 			return s, cmd
+		default:
+			// NEXT32 sibling audit: invalid keys were
+			// silent here (same pattern as picker FAIL 6).
+			s.note = "key " + m.String() + ": no action on tools - up/down select, enter install selected, a install all, r refresh, tab footer, esc close"
+			return s, nil
 		}
-		return s, nil
 	}
 	footer, activated, cmd := s.footer.Update(msg)
 	s.footer = footer
