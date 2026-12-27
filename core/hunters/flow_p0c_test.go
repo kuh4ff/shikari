@@ -156,15 +156,15 @@ func TestFlowP0FeedbackConsumerParamClass(t *testing.T) {
 	}
 }
 
-// Flow P0.5: 121 preserved, injection contracts carry distinct
+// Flow P0.5: 122 preserved, injection contracts carry distinct
 // param-class predicates (not identical family spray).
 func TestFlowP0FamilyParamClassRegistry(t *testing.T) {
 	all, err := HunterContracts()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(all) != 121 {
-		t.Fatalf("contracts %d want 121", len(all))
+	if len(all) != 122 {
+		t.Fatalf("contracts %d want 122", len(all))
 	}
 	if _, err := ValidateHunterContracts(all); err != nil {
 		t.Fatal(err)

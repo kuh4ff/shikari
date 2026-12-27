@@ -82,18 +82,33 @@ func NewDashboardModel(dir string) DashboardModel {
 }
 
 func listTitle(sum Summary) string {
+	// NEXT27-FE: Candidates = unconfirmed partition, never
+	// the universe double-counting confirmed/rejected.
 	return fmt.Sprintf("Results — Confirmed (%d) · Candidates (%d) · Rejected (%d)",
-		len(sum.Findings), len(sum.CandidatesArr), len(sum.RejectedArr))
+		len(sum.Findings), sum.CandidatesUnconfirmed, len(sum.RejectedArr))
 }
 
-// dashboardItems lists confirmed findings first, then candidates,
-// then rejected rows — each labelled, never mixed (plan/81).
+// dashboardItems lists confirmed findings first, then
+// unconfirmed candidates, then rejected rows — each labelled,
+// never mixed, never double-listed (plan/81 + NEXT27-FE:
+// candidates.json is the universe, confirmed/rejected are
+// subsets of it).
 func dashboardItems(sum Summary) []list.Item {
-	items := make([]list.Item, 0, len(sum.Findings)+len(sum.CandidatesArr)+len(sum.RejectedArr))
+	decided := map[string]bool{}
+	for _, c := range sum.Findings {
+		decided[c.ID] = true
+	}
+	for _, r := range sum.RejectedArr {
+		decided[r.ID] = true
+	}
+	items := make([]list.Item, 0, len(sum.Findings)+sum.CandidatesUnconfirmed+len(sum.RejectedArr))
 	for _, c := range sum.Findings {
 		items = append(items, findingItem{c: c, status: "CONFIRMED"})
 	}
 	for _, c := range sum.CandidatesArr {
+		if decided[c.ID] {
+			continue
+		}
 		items = append(items, findingItem{c: c, status: "candidate"})
 	}
 	for _, r := range sum.RejectedArr {

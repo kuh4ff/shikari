@@ -68,7 +68,7 @@ var (
 	// literal run after the first ${...} interpolation, up to the
 	// next ${ or the closing backtick. No closing-backtick anchor:
 	// the path may be followed by another interpolation.
-	templateCallRe = regexp.MustCompile("\\.(get|post|put|patch|delete)\\s*\\(\\s*`[^`]*?\\$\\{[^}]*\\}(/[^`${]+)")
+	templateCallRe = regexp.MustCompile("\\.(get|post|put|patch|delete)\\s*\\(\\s*`[^`]*?\\$\\{[^}]*\\}(/[^`]+)")
 	// JSON.stringify({...}) — the fields of a fetch POST body.
 	jsonStringifyRe = regexp.MustCompile(`JSON\.stringify\s*\(\s*\{`)
 	// axios baseURL literal: baseURL: "https://host/api/v1".
@@ -82,15 +82,58 @@ var (
 	objKeyRe = regexp.MustCompile(`^([A-Za-z_$][A-Za-z0-9_$]*)\s*:`)
 )
 
-// cleanAPIPath normalises a call-site path literal: template
-// interpolations (${...}) are cut, a query string is split off
-// into param names, and a bare api/... or rest/... prefix is made
-// absolute. It returns ("", nil) for a non-route ("/", "", a path
-// with a space, or a literal that is not an API path at all).
-func cleanAPIPath(raw string) (string, []string) {
-	if i := strings.Index(raw, "${"); i >= 0 {
-		raw = raw[:i]
+// normalizeTemplateSlots rewrites JS template interpolations
+// (${id}, ${chat.id}) and :param segments to the {id} slot the
+// inventory already uses for WS/OpenAPI routes. NEXT27: the old
+// code CUT the path at the first ${...}, so a chat SPA's
+// /api/chats/${id}/messages entered the inventory as /api/chats/
+// and the object suffix — the BOLA surface — never reached a
+// hunter. The slot keeps the shape; no real id is substituted.
+func normalizeTemplateSlots(raw string) string {
+	var b strings.Builder
+	for i := 0; i < len(raw); {
+		if raw[i] == '$' && i+1 < len(raw) && raw[i+1] == '{' {
+			depth := 0
+			j := i + 1
+			for j < len(raw) {
+				if raw[j] == '{' {
+					depth++
+				} else if raw[j] == '}' {
+					depth--
+					if depth == 0 {
+						break
+					}
+				}
+				j++
+			}
+			if j >= len(raw) {
+				break // unterminated interpolation: drop the tail
+			}
+			b.WriteString("{id}")
+			i = j + 1
+			continue
+		}
+		b.WriteByte(raw[i])
+		i++
 	}
+	// :param whole segments -> {id} (Express-style route tables).
+	parts := strings.Split(b.String(), "/")
+	for i, p := range parts {
+		if len(p) > 1 && p[0] == ':' {
+			parts[i] = "{id}"
+		}
+	}
+	return strings.Join(parts, "/")
+}
+
+// cleanAPIPath normalises a call-site path literal: template
+// interpolations become {id} slots (suffix preserved), a query
+// string is split off into param names, and a bare api/... or
+// rest/... prefix is made absolute. It returns ("", nil) for a
+// non-route ("/", "", a path with a space, or a literal that is
+// not an API path at all).
+func cleanAPIPath(raw string) (string, []string) {
+	raw = normalizeTemplateSlots(raw)
 	path := raw
 	var params []string
 	if i := strings.Index(raw, "?"); i >= 0 {
@@ -107,6 +150,11 @@ func cleanAPIPath(raw string) (string, []string) {
 		}
 	}
 	if path == "/" || path == "" || strings.Contains(path, " ") {
+		return "", nil
+	}
+	// A leading {id} segment is a host/base slot, not a route:
+	// `${host}/${id}` is unrecoverable, never /{id} junk.
+	if path == "/{id}" || strings.HasPrefix(path, "/{id}/") {
 		return "", nil
 	}
 	return path, params
@@ -288,6 +336,14 @@ func ExtractAPIRoutes(chunk string) []APIRoute {
 	// The same fieldsAfter scan applies (a POST template call with
 	// a literal data object yields its field names).
 	for _, m := range templateCallRe.FindAllStringSubmatchIndex(chunk, -1) {
+		// NEXT27: mid-path interpolation (`/api/chats/${id}/messages`)
+		// is already captured whole by apiCallRe; the template
+		// pattern would also mint the suffix (/messages) as a junk
+		// route. Only a host-slot template (`${host}/rest/...`,
+		// nothing but the interpolation after the backtick) counts.
+		if seg := chunk[m[0]:m[1]]; strings.Contains(seg, "`/") {
+			continue
+		}
 		method := strings.ToUpper(chunk[m[2]:m[3]])
 		path := chunk[m[4]:m[5]]
 		var fields []string

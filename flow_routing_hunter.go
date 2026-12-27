@@ -2,7 +2,7 @@ package main
 
 // Hunter alternate plumbing (integration lane, 19 Dec 2026).
 //
-// Lane B seeded 138 alternates for 121 hunters with
+// Lane B seeded 139 alternates for 122 hunters with
 // deterministic SelectHunterAlternate, but no hunt path called
 // it. At the two mid-hunt re-selection checkpoints (post-
 // modules, pre-external) this file derives each hunter's
@@ -31,7 +31,7 @@ package main
 // (named task-card reason in the ledger), and a confirmed
 // primary selects nothing. A selected alternate is a journalled
 // task for the hunter lane; executing it is detector work
-// (8/121 wired) and is not claimed here.
+// (8/122 wired) and is not claimed here.
 //
 // Flag OFF is a strict no-op: no context, no ledger, no rows.
 

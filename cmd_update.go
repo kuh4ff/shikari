@@ -385,7 +385,7 @@ func updateStateFromSnapshot(snap *updateSnapshot) *updateState {
 		ToolsTotal:        snap.ToolsTotal,
 		ToolsInstalled:    snap.ToolsInstalled,
 		ToolsMissing:      snap.ToolsMissing,
-		Truth:             "121/121",
+		Truth:             "122/122",
 		TwinConfirmed:     44,
 		TwinCandidates:    70,
 		TwinRejected:      0,
@@ -1033,8 +1033,8 @@ func cmdUpdateLocal(args []string) error {
 		return fail("truth", err)
 	}
 	fmt.Printf("update verify: truth %d/%d\n", cov, tot)
-	if cov != 121 || tot != 121 {
-		return fail("truth", fmt.Errorf("regression: truth %d/%d, expected 121/121", cov, tot))
+	if cov != 122 || tot != 122 {
+		return fail("truth", fmt.Errorf("regression: truth %d/%d, expected 122/122", cov, tot))
 	}
 	// 4d. Full test suite (log kept in update-test.log).
 	{

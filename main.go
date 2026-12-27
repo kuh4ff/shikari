@@ -67,6 +67,7 @@ import (
 	"shikari/modules/h60_truth"
 	"shikari/modules/pack"
 	"shikari/modules/psw"
+	"shikari/modules/share_link"
 	"shikari/tools"
 	"shikari/tui"
 	"shikari/twin"
@@ -2580,6 +2581,18 @@ func cmdDiscover(args []string) error {
 		}
 	}
 	bus.Publish(core.Event{Kind: "scope.decision", Summary: "target " + s.Target + " in scope, rate " + fmt.Sprint(s.RateLimitPerSec) + "/sec"})
+	// NEXT27 fail-fast: one bounded reachability probe BEFORE
+	// ports/subdomains/crawl. A target that does not answer from
+	// this machine used to burn the whole pipeline (142 exchanges,
+	// 0 answered) and still read like a scan. --allow-unreachable
+	// keeps the passive-research path, named in the log.
+	if reach := discovery.ProbeReachability(c, s.CrawlBases()); reach.Reachable {
+		fmt.Println("discover:", reach.Line())
+	} else if hasFlag(args, "--allow-unreachable") {
+		fmt.Println("discover:", reach.Line(), "(--allow-unreachable: continuing passive-only, live results will be empty)")
+	} else {
+		return fmt.Errorf("discover refuses: %s", reach.Line())
+	}
 	// Cred-lane Batch 2: credential pre-flight (DESIGN Â§3.4) —
 	// per-tool credential check BEFORE the first request. A
 	// missing/invalid key degrades or skips that tool only;
@@ -3929,6 +3942,21 @@ func sqliDeepSink(runDir string) func(core.Candidate) {
 	}
 }
 
+// huntOfflineOnly reports whether every selected module is
+// static/offline (burp-otp HAR analysis only). Any live
+// module in the list keeps the reachability fail-fast.
+func huntOfflineOnly(mods []string) bool {
+	if len(mods) == 0 {
+		return false
+	}
+	for _, m := range mods {
+		if strings.TrimSpace(m) != "burp-otp" {
+			return false
+		}
+	}
+	return true
+}
+
 func cmdHunt(args []string) error {
 	// Default modules (plan/45 Â§3): bare `shikari hunt --safe`
 	// used to run only a01,a05 — it never ran bugclasses (plan/44
@@ -4140,6 +4168,23 @@ func cmdHunt(args []string) error {
 	if bases := huntBasesFromInventory(inv, s); len(bases) > 0 {
 		s.Bases = bases
 		fmt.Printf("hunt: bases inventory origin se: %s\n", strings.Join(bases, ", "))
+	}
+	// NEXT27 fail-fast: bounded reachability probe before any
+	// hunter/tool spends requests on a target that does not
+	// answer from this machine (142-exchange 0-answered class).
+	// --allow-unreachable keeps offline/passive work, named.
+	// Merge fix: an explicitly offline-only module selection
+	// (burp-otp = static HAR analysis, sends nothing) never
+	// needed a live target; refusing it broke HAR work on a
+	// now-dead host. Named line, live hunters still refused.
+	if huntOfflineOnly(mods) {
+		fmt.Println("hunt: offline-only module(s) selected (burp-otp HAR analysis) — reachability probe not required, no live hunter runs")
+	} else if reach := discovery.ProbeReachability(huntClient(s), s.CrawlBases()); reach.Reachable {
+		fmt.Println("hunt:", reach.Line())
+	} else if hasFlag(args, "--allow-unreachable") {
+		fmt.Println("hunt:", reach.Line(), "(--allow-unreachable: continuing, live hunters will find nothing)")
+	} else {
+		return fmt.Errorf("hunt refuses: %s", reach.Line())
 	}
 	// Lane C: hunt every live in-scope subdomain, not just the
 	// apex. Load the discovery union, build the prioritised
@@ -4394,7 +4439,7 @@ func cmdHunt(args []string) error {
 		// Lane B (B4): totals derive from the brains registry --
 		// the old literal table overcounted by 3 (pack-inventory
 		// 25 vs 23 brains, a05 1 vs 0: a05 is a non-hunter
-		// module). Families sum to the 111 hunt-runnable hunters.
+		// module). Families sum to the 112 hunt-runnable hunters.
 		families := huntFamilies()
 		var notRun []string
 		for _, fam := range families {
@@ -4715,6 +4760,24 @@ func cmdHunt(args []string) error {
 			cands = append(cands, aiCands...)
 			for _, sk := range skips {
 				fmt.Println("ai-pack skip:", sk)
+			}
+		case "share-link":
+			// NEXT30 dedicated share-link scope-creep hunter:
+			// own share links from inventory only, guest/test-a/
+			// test-b matrix, two-signal + clean control. Write
+			// probe only under --approve share-write (ran 0
+			// without it, named in the report line).
+			shareCands, shareRep := share_link.Run(c, inv, s, liveSessions,
+				share_link.Options{ApproveWrite: approveWithConsent(args, ".", "share-write")})
+			cands = append(cands, shareCands...)
+			fmt.Printf("share-link: %d own link(s), %d angle(s) tested, %d candidate(s) (%d high two-signal+control, %d needs-review), %d angle(s) rejected-clean, write probes ran %d\n",
+				shareRep.ShareLinks, shareRep.AnglesTested, shareRep.Candidates,
+				shareRep.HighConfidence, shareRep.NeedsReview, shareRep.RejectedAngles, shareRep.WriteProbesRan)
+			for _, row := range shareRep.Matrix {
+				fmt.Println("share-link", row)
+			}
+			for _, sk := range shareRep.Skips {
+				fmt.Println("share-link skip:", sk)
 			}
 		case "h08":
 			if !approveWithConsent(args, ".", "race") {
@@ -7925,13 +7988,14 @@ type huntFamily struct {
 // brains registry (fix wave lane B, finding B4): BC hunters count
 // under bugclasses, PSW under psw, H hunters under their module.
 // a05 has no brain -- it is a non-hunter module and totals 0.
-// Sum is the 111 hunt-runnable hunters (121 - 10 non-hunt-module).
+// Sum is the 112 hunt-runnable hunters (122 - 10 non-hunt-module;
+// NEXT31 H61 share-link is hunt-runnable).
 // Registry load failure falls back to the same corrected counts,
 // never the old overcounted table.
 func huntFamilies() []huntFamily {
 	names := []string{"a01", "a05", "h02", "h05", "h06", "h08",
 		"h16_clientside", "pack-live", "pack-inventory", "ai-pack",
-		"bugclasses", "psw"}
+		"share-link", "bugclasses", "psw"}
 	totals := map[string]int{}
 	if reg, err := hunters.LoadEmbedded(); err == nil {
 		for _, b := range reg.All() {
@@ -7947,7 +8011,8 @@ func huntFamilies() []huntFamily {
 	} else {
 		totals = map[string]int{"a01": 1, "a05": 0, "h02": 1, "h05": 1,
 			"h06": 1, "h08": 1, "h16_clientside": 1, "pack-live": 14,
-			"pack-inventory": 23, "ai-pack": 7, "bugclasses": 46, "psw": 15}
+			"pack-inventory": 23, "ai-pack": 7, "share-link": 1,
+			"bugclasses": 46, "psw": 15}
 	}
 	out := make([]huntFamily, 0, len(names))
 	for _, n := range names {
@@ -9530,6 +9595,34 @@ func cmdValidate(args []string) error {
 			// Registry gate (wiring gap 1): reconfirm reproduced
 			// its signal; the two-signal registry verdict decides.
 			if gateOK, gateReason := gateReconfirm(cd, "bc", reason); !gateOK {
+				emitVerdict(cd, "rejected", gateReason)
+				rejects = append(rejects, rejected{ID: cd.ID, Reason: gateReason})
+				continue
+			} else {
+				cd.Proof += " [registry: " + gateReason + "]"
+			}
+			specificConfirmed = true
+		} else if cd.Module == "share_link" {
+			// NEXT30 share-link scope-creep: a generic re-GET
+			// can never confirm (the candidate URL is token-
+			// masked by design). Re-run the hunter against the
+			// run inventory: the same angle must reproduce on
+			// the same own link with its clean control passing,
+			// then the share-scope registry gate decides.
+			vinv, verr := discovery.LoadInventory(runDir)
+			if verr != nil {
+				reason := "needs-review: share-link reconfirm needs run inventory.json (" + verr.Error() + ")"
+				emitVerdict(cd, "rejected", reason)
+				rejects = append(rejects, rejected{ID: cd.ID, Reason: reason})
+				continue
+			}
+			ok, reason := share_link.Reconfirm(c, vinv, s, cd)
+			if !ok {
+				emitVerdict(cd, "rejected", reason)
+				rejects = append(rejects, rejected{ID: cd.ID, Reason: reason})
+				continue
+			}
+			if gateOK, gateReason := gateReconfirm(cd, "share_link", reason); !gateOK {
 				emitVerdict(cd, "rejected", gateReason)
 				rejects = append(rejects, rejected{ID: cd.ID, Reason: gateReason})
 				continue

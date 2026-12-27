@@ -42,6 +42,15 @@ var tuiConsentAsk = func(title string) (bool, error) {
 	return tui.ConfirmInstallConsent(title)
 }
 
+// tuiConsentAskChoice is the NEXT27-FE three-way card
+// (no/core/yes), injectable for tests. Used only when no
+// --install-tools subset was already chosen and more than
+// the core six are missing; subset/small plans keep the
+// yes/no card above.
+var tuiConsentAskChoice = func(title string) (string, error) {
+	return tui.ConfirmInstallConsentChoice(title)
+}
+
 // installConsentCardTitle builds the one card's text from
 // the plan (distinct counts, estimate labelled estimate).
 func installConsentCardTitle(plan tools.ConsentPlan) string {
@@ -56,7 +65,7 @@ func installConsentCardTitle(plan tools.ConsentPlan) string {
 		shown, more = shown[:12], fmt.Sprintf(" ... +%d more", len(names)-12)
 	}
 	return fmt.Sprintf(
-		"Install %d missing tool(s) before the hunt? (~%s estimated download+disk, estimate actual varies; per-user, no admin; checksum-verified, interrupted downloads resume; progress shows per tool as [i/N] with %%)\n%s%s\nPress y = Yes, install now, then hunt. Enter = No (default), hunt without them, every skip named in the report. Smaller first step: No here, then `shikari hunt --install-tools core --yes` installs only the core six. Yes = install consent ONLY -- approve gates (payloads/exploit) are separate and this card never grants them.",
+		"Install %d missing tool(s) before the hunt? (~%s estimated download+disk for ALL, estimate actual varies; per-user, no admin; checksum-verified, interrupted downloads resume; progress shows per tool as [i/N] with %%)\n%s%s\nPress y = Yes, Enter = No (default) = hunt without them, every skip named in the report. Core six only (--install-tools core) is the smaller first step. Yes = install consent ONLY -- approve gates (payloads/exploit) are separate and this card never grants them.",
 		plan.Installable(), tools.HumanBytes(plan.EstBytes),
 		strings.Join(shown, ", "), more)
 }
@@ -94,6 +103,21 @@ func askTUIInstallConsent(args []string) string {
 			return ""
 		}
 	}
+	// NEXT27-FE: whole-catalog plan with more than the core
+	// six missing gets the three-way card (no/core/all);
+	// a chosen subset or small plan keeps yes/no.
+	if subset == "" && plan.Installable() > 6 {
+		choice, err := tuiConsentAskChoice(installConsentCardTitle(plan))
+		if err != nil {
+			return "no"
+		}
+		switch choice {
+		case "core", "yes":
+			return choice
+		default:
+			return "no"
+		}
+	}
 	ok, err := tuiConsentAsk(installConsentCardTitle(plan))
 	if err != nil || !ok {
 		return "no"
@@ -102,10 +126,19 @@ func askTUIInstallConsent(args []string) string {
 }
 
 // applyTUIInstallConsent appends the card answer to hunt
-// args: yes -> --yes, no -> --no-install, "" -> unchanged.
+// args: yes -> --yes, core -> --yes --install-tools core,
+// no -> --no-install, "" -> unchanged.
 // --yes yahan bhi sirf install consent hai.
 func applyTUIInstallConsent(args []string, decision string) []string {
 	switch decision {
+	case "core":
+		if !hasFlag(args, "--yes") && !hasFlag(args, "--no-install") {
+			out := append(args, "--yes")
+			if flagVal(out, "--install-tools", "") == "" {
+				out = append(out, "--install-tools", "core")
+			}
+			return out
+		}
 	case "yes":
 		if !hasFlag(args, "--yes") && !hasFlag(args, "--no-install") {
 			return append(args, "--yes")

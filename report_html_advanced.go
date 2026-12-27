@@ -2,7 +2,7 @@ package main
 
 // Advanced HTML report (19 Dec 2026, lane A): index.html is the
 // full-data book, not a count shell. Every registry tool (253)
-// and hunter (121) row, every confirmed/candidate/needs-review/
+// and hunter (122) row, every confirmed/candidate/needs-review/
 // rejected row, every inventoried endpoint (server-rendered up
 // to a named cap, shard search beyond it), phase/checkpoint
 // records and exchange stats render with drill-down detail:

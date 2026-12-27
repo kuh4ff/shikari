@@ -76,7 +76,7 @@ func (m DashboardModel) dashboardGeom() layoutGeom {
 // coverage counts, tools run/missing and payable apart.
 func (m DashboardModel) dashboardStripSegments() []string {
 	s := m.sum
-	return []string{
+	segs := []string{
 		listTitle(s),
 		fmt.Sprintf("endpoints %d", s.Endpoints),
 		fmt.Sprintf("tools run %d, missing %d", s.ToolsRun, s.ToolsMissing),
@@ -86,6 +86,12 @@ func (m DashboardModel) dashboardStripSegments() []string {
 		"payable 0 claimed",
 		"[1]Stats [2]Findings",
 	}
+	// NEXT27-FE: unreachable truth rides the strip even when
+	// OSINT candidates exist — answered 0 is never clean.
+	if s.NotProbedLine() != "" {
+		segs = append([]string{segs[0], "⚠ NOT PROBED (0 answered)"}, segs[1:]...)
+	}
+	return segs
 }
 
 // dashboardStripRows: 1 when the whole strip fits one row,
@@ -119,7 +125,7 @@ func (m DashboardModel) dashboardSummaryStrip(width int) string {
 	}
 	s := m.sum
 	counts := fmt.Sprintf("Confirmed %d · Candidates %d · Rejected %d",
-		len(s.Findings), len(s.CandidatesArr), len(s.RejectedArr))
+		len(s.Findings), s.CandidatesUnconfirmed, len(s.RejectedArr))
 	line1 := fitSegments(width, " · ", []string{counts, segs[1]})
 	line2 := fitSegments(width, " · ", segs[2:])
 	return line1 + "\n" + line2
@@ -140,10 +146,22 @@ func (m DashboardModel) dashboardCrumbsTab(width int) string {
 // a result, stated with the distinct counts, never a blank
 // list that reads as "still loading".
 func (m DashboardModel) dashboardEmptyLines() []string {
+	// NEXT27-FE: NOT PROBED leads the empty results — "no
+	// findings" alone reads clean on an unreachable target.
+	if line := m.sum.NotProbedLine(); line != "" {
+		return []string{
+			"⚠ " + line,
+			"no confirmed findings, candidates or rejected rows in this run — because the target never answered",
+			fmt.Sprintf("confirmed %d distinct · candidates %d distinct · rejected %d distinct",
+				len(m.sum.Findings), m.sum.CandidatesUnconfirmed, len(m.sum.RejectedArr)),
+			"fix DNS/network/VPN and re-hunt; [r] refresh re-reads the run dir",
+			"payable 0 claimed — confirmed != payable; bounty only when the program triages/resolves and states an amount",
+		}
+	}
 	return []string{
 		"no confirmed findings, candidates or rejected rows in this run",
 		fmt.Sprintf("confirmed %d distinct · candidates %d distinct · rejected %d distinct",
-			len(m.sum.Findings), len(m.sum.CandidatesArr), len(m.sum.RejectedArr)),
+			len(m.sum.Findings), m.sum.CandidatesUnconfirmed, len(m.sum.RejectedArr)),
 		"a candidate is never shown as CONFIRMED; [r] refresh re-reads the run dir",
 		"payable 0 claimed — confirmed != payable; bounty only when the program triages/resolves and states an amount",
 	}

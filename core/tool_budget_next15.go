@@ -72,6 +72,26 @@ func normalizeNoRateToolName(tok string) string {
 		name[i+3] <= '9' {
 		name = name[:i]
 	}
+	// NEXT29: versioned interpreter (python3.12,
+	// ruby3.2, perl5, node18) wahi wrapper hai --
+	// digit/dot suffix strip karke base naam.
+	for _, base := range []string{
+		"python", "ruby", "perl", "node",
+	} {
+		if strings.HasPrefix(name, base) &&
+			len(name) > len(base) {
+			rest := name[len(base):]
+			versioned := true
+			for _, c := range rest {
+				if c != '.' && (c < '0' || c > '9') {
+					versioned = false
+				}
+			}
+			if versioned {
+				return base
+			}
+		}
+	}
 	return name
 }
 
@@ -122,6 +142,14 @@ var argvWrapperNames = map[string]bool{
 	"watch": true, "script": true, "cmd": true,
 	"powershell": true, "pwsh": true, "py": true,
 	"command": true,
+	// NEXT29: option-wale wrapper round-3 -- inke
+	// peeche chhupa tool bhi wahi hai (setpriv
+	// --reuid=1 cewl, java -jar x.jar cewl,
+	// python3.12 -m cewl versioned interpreter
+	// normalize se).
+	"setpriv": true, "runuser": true, "java": true,
+	"dotnet": true, "mono": true, "wine": true,
+	"deno": true, "bun": true,
 }
 
 // argvRateOrPacingFlagName reports whether tok is a rate

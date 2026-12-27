@@ -7,6 +7,8 @@ import (
 	"strings"
 
 	"charm.land/huh/v2"
+
+	"shikari/core"
 )
 
 // WriteScopeFile writes config/scope.yaml in dir in the SAME
@@ -75,14 +77,29 @@ func RunWizard(dir string) error {
 	var aggressive bool
 	form := huh.NewForm(
 		huh.NewGroup(
-			huh.NewInput().Title("Target host (your own website)").Value(&target).
+			// NEXT27-FE: validate with the same normalizer the
+			// hunt flow uses — a typed URL (https://example.com)
+			// used to pass this check, answer every question,
+			// then die in WriteScopeFile ("bare hostname").
+			huh.NewInput().Title("Target host (your own website — host or URL)").Value(&target).
 				Validate(func(s string) error {
-					if strings.TrimSpace(s) == "" {
-						return fmt.Errorf("target host is required")
+					if _, err := core.NormalizeTargetInput(s); err != nil {
+						return err
 					}
 					return nil
 				}),
-			huh.NewInput().Title("Extra in-scope hosts (comma-separated, optional)").Value(&extra),
+			huh.NewInput().Title("Extra in-scope hosts (comma-separated, optional)").Value(&extra).
+				Validate(func(s string) error {
+					for _, h := range strings.Split(s, ",") {
+						if strings.TrimSpace(h) == "" {
+							continue
+						}
+						if _, err := core.NormalizeTargetInput(h); err != nil {
+							return err
+						}
+					}
+					return nil
+				}),
 		),
 		huh.NewGroup(
 			huh.NewConfirm().Title("Confirm: scans run with --safe only (destructive tests OFF, scope enforced)?").
@@ -99,14 +116,25 @@ func RunWizard(dir string) error {
 	if !safe {
 		return fmt.Errorf("wizard aborted: --safe not confirmed, no scope file written")
 	}
-	var extras []string
-	if strings.TrimSpace(extra) != "" {
-		extras = strings.Split(extra, ",")
-	}
-	if err := WriteScopeFile(dir, target, extras, false); err != nil {
+	host, err := core.NormalizeTargetInput(target)
+	if err != nil {
 		return err
 	}
-	fmt.Println("wrote config/scope.yaml for target:", strings.TrimSpace(target))
+	var extras []string
+	for _, h := range strings.Split(extra, ",") {
+		if strings.TrimSpace(h) == "" {
+			continue
+		}
+		eh, err := core.NormalizeTargetInput(h)
+		if err != nil {
+			return err
+		}
+		extras = append(extras, eh)
+	}
+	if err := WriteScopeFile(dir, host, extras, false); err != nil {
+		return err
+	}
+	fmt.Println("wrote config/scope.yaml for target:", host)
 	// Batch 6: the aggression choice is per-run only — it is
 	// printed here and NOT written to scope.yaml. The next run
 	// passes --aggressive on the command line (or answers the

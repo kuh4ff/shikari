@@ -539,7 +539,7 @@ func buildSessionBookFiles(m *bundleModel, runDir string) (map[string][]byte, []
 		b.WriteString("<h2>Captured exchanges</h2>")
 		b.WriteString(exchangeSamples(ctx, ctx.exchangesFor(sc.Module), "../", 5,
 			"No exchanges labelled with this module (subprocess work, unattributed capture, or none sent via core client). All exchanges: index Exchanges tab / journal/exchanges.jsonl."))
-		b.WriteString("<p>Index: <a href=\"../index.html#tab=hunters\">Hunters tab (all 121)</a></p>")
+		b.WriteString("<p>Index: <a href=\"../index.html#tab=hunters\">Hunters tab (all 122)</a></p>")
 		files[chapter] = bookPage(sc.Module, b.String(), 1)
 	}
 

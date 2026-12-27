@@ -274,6 +274,20 @@ func contractFor(cd core.Candidate, branch, reconfirmReason string) reconfirmCon
 			// Needs-review until the hunter grows a control.
 			return pending
 		}
+	case "share_link":
+		// NEXT30: reconfirm re-ran the hunter from the run
+		// inventory; it returns ok only when the angle
+		// reproduced AND the clean control passed, naming
+		// "control:" in the reason. No marker = control not
+		// proven measured = pending, fail closed.
+		if !strings.Contains(reconfirmReason, "control:") {
+			return pending
+		}
+		c := pass("control:share-link clean share link / no-token guest denied the same extra scope in reconfirm")
+		c.class = "share-scope"
+		c.signal1 = detect.SignalProtectedAction
+		c.signal2 = detect.SignalLiveReprobe
+		return c
 	case "tools_nuclei":
 		// Same-template re-match is one signal counted twice.
 		// Confirmable only when the candidate proof records a

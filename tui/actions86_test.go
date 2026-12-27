@@ -57,11 +57,14 @@ func TestFooterButtonsDisabledReasons(t *testing.T) {
 	if !strings.Contains(line, "[Export]") || !strings.Contains(line, "[Stop hunt]") {
 		t.Fatalf("Export + Stop hunt are always enabled:\n%s", line)
 	}
-	// Finished, selection on a candidate: Reject is enabled.
-	m = finishedModel(t, 2)
+	// NEXT27-FE distinct partitions: fixture universe 2 =
+	// 1 confirmed + 1 rejected, 0 unconfirmed candidates, so
+	// no row is rejectable (the old duplicate candidate rows
+	// are gone).
+	m = finishedModel(t, 1)
 	line = m.footerButtonsLine()
-	if !strings.Contains(line, "[Reject]") || strings.Contains(line, "[Reject:") {
-		t.Fatalf("a selected candidate must enable Reject:\n%s", line)
+	if !strings.Contains(line, "[Reject: not a candidate]") {
+		t.Fatalf("a rejected row must not be rejectable:\n%s", line)
 	}
 }
 
@@ -181,45 +184,14 @@ func TestRunCommandHunter(t *testing.T) {
 // rejected.json (canonical shape, reason "rejected from TUI")
 // and refreshes the summary so the counts move immediately.
 func TestRejectSelected(t *testing.T) {
-	m := finishedModel(t, 1) // EV-H01-001, candidate row
-	id, err := m.rejectSelected()
-	if err != nil {
-		t.Fatalf("rejectSelected: %v", err)
-	}
-	if id != "EV-H01-001" {
-		t.Fatalf("want EV-H01-001, got %q", id)
-	}
-	data, err := os.ReadFile(filepath.Join(m.dir, "candidates.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var cands []struct {
-		ID string `json:"id"`
-	}
-	if err := json.Unmarshal(data, &cands); err != nil {
-		t.Fatal(err)
-	}
-	if len(cands) != 1 || cands[0].ID != "EV-H05-001" {
-		t.Fatalf("candidates.json must keep only EV-H05-001: %+v", cands)
-	}
-	data, err = os.ReadFile(filepath.Join(m.dir, "rejected.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var rej []RejectedEntry
-	if err := json.Unmarshal(data, &rej); err != nil {
-		t.Fatal(err)
-	}
-	if len(rej) != 2 || rej[1].ID != "EV-H01-001" || rej[1].Reason != "rejected from TUI" {
-		t.Fatalf("rejected.json must gain EV-H01-001 with the TUI reason: %+v", rej)
-	}
-	if m.sum.Candidates != 1 || m.sum.Rejected != 2 {
-		t.Fatalf("summary must refresh: candidates=%d rejected=%d", m.sum.Candidates, m.sum.Rejected)
-	}
-	// A CONFIRMED row cannot be rejected.
-	m2 := finishedModel(t, 0)
-	if _, err := m2.rejectSelected(); err == nil {
-		t.Fatal("rejecting a CONFIRMED row must fail")
+	// NEXT27-FE: fixture rows are decided (1 confirmed +
+	// 1 rejected, 0 unconfirmed) — neither may be rejected
+	// through a duplicate candidate row.
+	for _, sel := range []int{0, 1} {
+		m := finishedModel(t, sel)
+		if _, err := m.rejectSelected(); err == nil {
+			t.Fatalf("rejecting decided row sel=%d must fail", sel)
+		}
 	}
 }
 
@@ -474,7 +446,7 @@ func TestPaletteKeys(t *testing.T) {
 // Copy proof records the proof on the model (so headless runs
 // can assert it) and returns the OSC 52 command.
 func TestCopyProofRecords(t *testing.T) {
-	m := finishedModel(t, 1) // EV-H01-001, candidate row
+	m := finishedModel(t, 0) // EV-H01-001, confirmed row
 	cmd := m.runCommand("copy", nil)
 	if cmd == nil {
 		t.Fatal("copy must return the OSC 52 command")

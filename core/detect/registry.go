@@ -37,6 +37,7 @@ import (
 const (
 	SignalExecutableContext Signal = "executable-context"    // reflected payload parsed in an executable DOM position
 	SignalJSBeacon          Signal = "js-beacon"             // blind/stored payload executed JS (beacon rung; fetch-only is not this)
+	SignalDOMSink           Signal = "dom-sink-flow"         // live tainted source value reached a DOM sink in the browser (flow, not execution)
 	SignalDifferential      Signal = "differential-response" // response differs from baseline in the class-specific way
 	SignalIdentitySentinel  Signal = "identity-sentinel"     // the leaked object carries the other account's sentinel/identity
 	SignalProtectedAction   Signal = "protected-action"      // a protected action/data was reached as the wrong principal
@@ -66,7 +67,7 @@ func KnownSignal(s Signal) bool {
 	case SignalReflection, SignalTiming, SignalBooleanPair,
 		SignalErrorOracle, SignalBOLA, SignalSecondAccountReRead,
 		SignalOASTCallback, SignalRender, SignalCachePersistence,
-		SignalExecutableContext, SignalJSBeacon, SignalDifferential,
+		SignalExecutableContext, SignalJSBeacon, SignalDOMSink, SignalDifferential,
 		SignalIdentitySentinel, SignalProtectedAction,
 		SignalSecondRequester, SignalExternalRedirect,
 		SignalConsequence, SignalMatcherPair, SignalShapeAnomaly,
@@ -122,6 +123,25 @@ var registry = []HunterClass{
 	// Run/Reconfirm must not fire. Baseline calibration required
 	// so a catch-all shell cannot supply the differential.
 	{"hunter-probe", SignalDifferential, SignalLiveReprobe, "benign marker/control probe must not fire; generic re-GET 200 must not count", true, true, ""},
+	// Bugclasses lane (2026-12-25): dom-xss/request-smuggling rows
+	// here REPLACE the parallel xss-deep lane's same-name rows in
+	// bugclasses_lane.go at merge (stronger/honester signals:
+	// sink-flow+execution-beacon, timing+reprobe — never poison).
+	// cors/jwt/race/lfi/command-injection rows live in that file;
+	// do not duplicate them here. Classes that previously fell
+	// into hunter-probe/injection-other/unknown get distinct
+	// rows, so the confirm contract names their real signals.
+	{"dom-xss", SignalDOMSink, SignalJSBeacon, "benign marker through the same source must not beacon; sink flow without execution is a candidate, never confirmed", false, true, ""},
+	{"request-smuggling", SignalTiming, SignalLiveReprobe, "well-formed chunked control must not delay; one slow response is a lead (timing-only, poison confirmation never automated)", true, true, ""},
+	// NEXT30 share-link scope-creep (dedicated hunter
+	// modules/share_link): signal-1 is extra scope reached via
+	// the share token (extra fields / list / cross-object /
+	// edit surface / dead link still serving), signal-2 is the
+	// validate reconfirm re-measuring the same angle live from
+	// the run inventory. Control: clean share link and/or
+	// no-token guest denied the same extra scope; guest reading
+	// the shared object itself never counts.
+	{"share-scope", SignalProtectedAction, SignalLiveReprobe, "clean share link / no-token guest must be denied the same extra scope; intended shared-object read alone must not count", false, true, ""},
 	{"ai-advisory", "", "", "AI/Luna never confirms; run the named hunter", false, false, ""},
 	{"hunter-note", "", "", "presence/status/substring note; generic re-GET 200 does not reproduce it", false, false, ""},
 	{"unknown", "", "", "unregistered module: fail closed until a class row + reconfirm exist", false, false, ""},
@@ -156,6 +176,8 @@ func ClassForModule(module string) string {
 		return "config-header"
 	case "a01_access":
 		return "idor-bola"
+	case "share_link":
+		return "share-scope"
 	case "h07_ssrf":
 		return "ssrf"
 	case "h13_cache", "h13_payload":
@@ -172,6 +194,14 @@ func ClassForModule(module string) string {
 		return "secret-exposure"
 	case "inj_sqli", "post_inj_sqli", "ws_inj_sqli":
 		return "sqli"
+	case "smuggling_deep":
+		return "request-smuggling"
+	case "xss_dom", "dom_xss", "h16_dom":
+		return "dom-xss"
+	case "bc_cors-misconfiguration":
+		return "cors"
+	case "psw_jwt-header-injection":
+		return "jwt"
 	}
 	if strings.HasPrefix(m, "inj_") || strings.HasPrefix(m, "post_inj_") || strings.HasPrefix(m, "ws_inj_") ||
 		m == "h14_payload" || m == "h15_payload" || strings.HasPrefix(m, "post_h1") {
@@ -186,6 +216,8 @@ func ClassForModule(module string) string {
 	// blind before reflected, recorded/secret before generic.
 	for _, kw := range []struct{ sub, class string }{
 		{"bxss", "xss-blind-stored"}, {"blind_xss", "xss-blind-stored"},
+		{"dom-xss", "dom-xss"}, {"dom_xss", "dom-xss"}, {"smuggling", "request-smuggling"},
+		{"cors", "cors"},
 		{"xss", "xss-reflected"}, {"sqli", "sqli"}, {"sql_injection", "sqli"}, {"sql-injection", "sqli"},
 		{"ssrf", "ssrf"}, {"xxe", "xxe"}, {"idor", "idor-bola"}, {"bola", "idor-bola"},
 		{"cache", "cache-poison"}, {"redirect", "open-redirect"},

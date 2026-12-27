@@ -116,8 +116,14 @@ func TestLane3ScopeSignals(t *testing.T) {
 		"*.example.com", "93.184.216.0/24", "10.0.0.0/8", "not-a-cidr",
 	}}
 	sigs := multiflowLane3ScopeSignals(s)
-	if len(sigs) != 1 || sigs[0].Kind != "cidr.in-scope" ||
-		sigs[0].Target != "93.184.216.0/24" {
+	// NEXT30: the "*.example.com" entry also mints
+	// scope.wildcard; one root, so scope.multi-root 0.
+	// Private CIDR and non-CIDR entries mint nothing.
+	k := lane3Kinds(sigs)
+	if len(sigs) != 2 || len(k["cidr.in-scope"]) != 1 ||
+		k["cidr.in-scope"][0].Target != "93.184.216.0/24" ||
+		len(k["scope.wildcard"]) != 1 ||
+		len(k["scope.multi-root"]) != 0 {
 		t.Fatalf("scope signals = %+v", sigs)
 	}
 	if sigs := multiflowLane3ScopeSignals(nil); sigs != nil {
@@ -243,8 +249,14 @@ func TestLane3SignalCensus(t *testing.T) {
 	rows := multiflowSignalCensus()
 	// 52 post delete-catalog + surface.tls + port.smtp
 	// (NEXT25 orch applicability gates).
-	if len(rows) != 54 {
-		t.Fatalf("distinct seeded signal kinds = %d, want 54", len(rows))
+	if len(rows) != 68 {
+		// NEXT27: +surface.proxy. NEXT29: +tech.known/
+		// surface.waf/tech:gitlab/lang:python/lang:go.
+		// NEXT30: +scope.wildcard/scope.multi-root/
+		// dns.subzone/host.redirect/
+		// host.candidate:permutation/asn.known.
+		// NEXT31: +host.resolved:multi/host.live:multi.
+		t.Fatalf("distinct seeded signal kinds = %d, want 68", len(rows))
 	}
 	byProducer := map[string]int{}
 	flowsByProducer := map[string]int{}

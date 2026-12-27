@@ -63,19 +63,19 @@ func vendorRoot(t *testing.T) string {
 
 // TestTableCompleteness: every registered bug-class hunter has a
 // spec, addressable by slug and by BC id, and the tables cover all
-// 46 BC classes + 60 H hunters + 5 injection classes.
+// 46 BC classes + 61 H hunters + 5 injection classes.
 func TestTableCompleteness(t *testing.T) {
 	if got := len(BCSpecs); got != 46 {
 		t.Fatalf("BCSpecs = %d, want 46", got)
 	}
-	if got := len(HunterSpecs); got != 60 {
-		t.Fatalf("HunterSpecs = %d, want 60", got)
+	if got := len(HunterSpecs); got != 61 {
+		t.Fatalf("HunterSpecs = %d, want 61", got)
 	}
 	if got := len(InjectionSpecs); got != 5 {
 		t.Fatalf("InjectionSpecs = %d, want 5", got)
 	}
-	if got := len(Specs()); got != 111 {
-		t.Fatalf("Specs() = %d, want 111 (46 BC + 60 H + 5 injection)", got)
+	if got := len(Specs()); got != 112 {
+		t.Fatalf("Specs() = %d, want 112 (46 BC + 61 H + 5 injection)", got)
 	}
 	for _, h := range bugclasses.All {
 		m := h.Meta()

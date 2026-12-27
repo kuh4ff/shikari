@@ -80,6 +80,13 @@ func classifyIDOR(ep discovery.Endpoint) (kind, param, note string) {
 	if strings.HasSuffix(ep.Path, "/idor-candidates") {
 		return "list", "", "lists IDOR candidates — named, not probed as an object"
 	}
+	if strings.Contains(ep.Path, "/{id}") {
+		// NEXT27: SPA JS extraction now preserves {id} slots
+		// (/api/chats/{id}/messages). Without this kind the row
+		// was invisible to IDOR extraction and chat-object BOLA
+		// was never tested. Expansion harvests OWN ids only.
+		return "path-template", "{id}", "template object slot from JS bundle - needs own-id harvest"
+	}
 	if numSegmentRe.MatchString(ep.Path) {
 		return "path-numeric", idSegmentValue(ep.Path), "numeric object id in path"
 	}
@@ -372,6 +379,7 @@ func DeepReplayWithOpts(c *core.Client, inv discovery.Inventory, sessions []core
 	// Extracted counts distinct inventory+discovered.
 	var idPool []string
 	cands, rep.Discovery, idPool = discoverObjects(c, cands, sessions)
+	cands = expandTemplateCandidates(c, cands, sessions)
 	for _, d := range rep.Discovery {
 		rep.Discovered += d.NewCandidates
 	}
@@ -448,6 +456,11 @@ func DeepReplayWithOpts(c *core.Client, inv discovery.Inventory, sessions []core
 			if !er.Leaked {
 				er.Skipped = "list endpoint - names candidates, not an object route (marker scan clean or no markers recorded)"
 			}
+			rep.Endpoints = append(rep.Endpoints, er)
+			continue
+		}
+		if cand.Kind == "path-template" {
+			er.Skipped = "path-template: no own object id harvested from sibling list - slot never probed literally, named not clean"
 			rep.Endpoints = append(rep.Endpoints, er)
 			continue
 		}

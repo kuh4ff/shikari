@@ -110,7 +110,7 @@ func TestUpdateValidateSource(t *testing.T) {
 		t.Fatal("bad brains.json must be rejected")
 	}
 	// Valid brains.json is accepted for both copies. The registry
-	// validator requires the full 121-hunter set, so the fixture
+	// validator requires the full 122-hunter set, so the fixture
 	// is the repo's own brains.json (the test runs from the repo
 	// root), not a hand-written minimal one.
 	realBrains, err := os.ReadFile(filepath.Join("hunters", "brains.json"))
@@ -230,7 +230,7 @@ func TestUpdateStateSaveLoadRoundTrip(t *testing.T) {
 		ToolsTotal:        253,
 		ToolsInstalled:    248,
 		ToolsMissing:      5,
-		Truth:             "121/121",
+		Truth:             "122/122",
 		TwinConfirmed:     44,
 	}
 	if err := updateSaveState(st); err != nil {

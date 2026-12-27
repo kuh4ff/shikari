@@ -5,16 +5,16 @@ import (
 	"testing"
 )
 
-// Alternate coverage: 121 distinct hunters each with exactly one
-// primary and at least one alternate, 138 alternates seeded.
-// Seeded is not wired, fixture-proven is not live: live 0/121.
-func TestHunterAlternatesCover121(t *testing.T) {
+// Alternate coverage: 122 distinct hunters each with exactly one
+// primary and at least one alternate, 139 alternates seeded.
+// Seeded is not wired, fixture-proven is not live: live 0/122.
+func TestHunterAlternatesCover122(t *testing.T) {
 	if err := ValidateHunterAlternates(); err != nil {
 		t.Fatal(err)
 	}
 	primary, alternateHunters, alternates := HunterAlternateCoverage()
-	if primary != 121 || alternateHunters != 121 || alternates != 138 {
-		t.Fatalf("coverage primary=%d alternateHunters=%d alternates=%d, want 121/121/138", primary, alternateHunters, alternates)
+	if primary != 122 || alternateHunters != 122 || alternates != 139 {
+		t.Fatalf("coverage primary=%d alternateHunters=%d alternates=%d, want 122/122/139", primary, alternateHunters, alternates)
 	}
 	families := map[string]int{}
 	multi := 0
@@ -36,8 +36,8 @@ func TestHunterAlternatesCover121(t *testing.T) {
 			multi++
 		}
 	}
-	if families["H"] != 60 || families["BC"] != 46 || families["PSW"] != 15 {
-		t.Fatalf("families %v, want H60 BC46 PSW15", families)
+	if families["H"] != 61 || families["BC"] != 46 || families["PSW"] != 15 {
+		t.Fatalf("families %v, want H61 BC46 PSW15", families)
 	}
 	if multi != 15 {
 		t.Fatalf("multi-alternate hunters %d, want 15", multi)
@@ -58,7 +58,7 @@ func TestHunterAlternateGateClassesSeparate(t *testing.T) {
 			t.Fatalf("%s victim-manual must be identify-only with named reason", a.AlternateID)
 		}
 	}
-	want := map[string]int{"detect": 79, "payload": 33, "manual": 20, "victim-manual": 2, "verify-secret": 2, "exploit": 2}
+	want := map[string]int{"detect": 79, "payload": 33, "manual": 21, "victim-manual": 2, "verify-secret": 2, "exploit": 2}
 	for class, n := range want {
 		if counts[class] != n {
 			t.Fatalf("gate %s count %d, want %d (all %v)", class, counts[class], n, counts)

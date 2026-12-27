@@ -107,7 +107,8 @@ type multiflowParseState struct {
 	dropped  int // parseable facts dropped out-of-scope
 	emptyOK  bool
 	hostSeen map[string]bool
-	ports    map[string]map[int]bool // host -> open tcp ports (naabu shape)
+	ports    map[string]map[int]bool    // host -> open tcp ports (naabu shape)
+	spaChunk map[string]map[string]bool // host -> hashed SPA bundle paths (NEXT27)
 }
 
 func (p *multiflowParseState) addSignal(kind, target, fingerprint string, attrs map[string]string) {
@@ -422,7 +423,99 @@ func joinPorts(ports []int) string {
 	return strings.Join(parts, ",")
 }
 
-func (p *multiflowParseState) addURL(raw string) {
+// finishSPA mints surface.spa from >=2 distinct hashed
+// bundle chunks on one host (NEXT27). One chunk alone or
+// plain script files mint nothing (FP control); httpx tech
+// fingerprint alone misses real SPAs (twin proof: tech
+// was only the server banner).
+func (p *multiflowParseState) finishSPA() {
+	hosts := make([]string, 0, len(p.spaChunk))
+	for h := range p.spaChunk {
+		hosts = append(hosts, h)
+	}
+	sort.Strings(hosts)
+	for _, host := range hosts {
+		if len(p.spaChunk[host]) >= 2 {
+			p.addSignal("surface.spa", host,
+				multiflow.Fingerprint(host, "spa-chunks", strconv.Itoa(len(p.spaChunk[host]))),
+				map[string]string{"host": host, "via": "hashed-bundle-chunks",
+					"chunks": strconv.Itoa(len(p.spaChunk[host]))})
+		}
+	}
+}
+
+func (p *multiflowParseState) addURL(raw string) { p.addURLMethod(raw, "GET", nil, nil) }
+
+// spaChunkPath reports hashed SPA bundle evidence (NEXT27):
+// /_next/static/ chunks, /assets/<name>-<hash>.js, chunk-*.js.
+// A plain /assets/app.js or /js/jquery.min.js is NOT evidence:
+// classic server-rendered sites ship those too (FP control).
+func spaChunkPath(path string) bool {
+	lp := strings.ToLower(path)
+	if !strings.HasSuffix(lp, ".js") {
+		return false
+	}
+	if strings.Contains(lp, "/_next/static/") {
+		return true
+	}
+	base := lp[strings.LastIndex(lp, "/")+1:]
+	if strings.HasPrefix(base, "chunk-") || strings.HasPrefix(base, "chunk.") {
+		return true
+	}
+	if strings.Contains(lp, "/assets/") {
+		stem := strings.TrimSuffix(base, ".js")
+		if i := strings.LastIndex(stem, "-"); i >= 0 && len(stem)-i-1 >= 6 {
+			return true
+		}
+		if i := strings.LastIndex(stem, "."); i >= 0 && len(stem)-i-1 >= 6 {
+			return true
+		}
+	}
+	return false
+}
+
+// wsPath reports a websocket route shape: /ws, /wss,
+// /websocket or /socket.io as a path segment. /wsdl is not.
+func wsPath(path string) bool {
+	for _, seg := range strings.Split(strings.ToLower(path), "/") {
+		switch seg {
+		case "ws", "wss", "websocket", "socket.io":
+			return true
+		}
+	}
+	return false
+}
+
+// resolveRelative resolves a JS-miner relative route
+// (/api/chat, ./chunk.js) against the job base. No base or
+// a non-path value resolves to "" -- never fabricated.
+func (p *multiflowParseState) resolveRelative(raw string) string {
+	raw = strings.TrimSpace(raw)
+	if raw == "" || strings.Contains(raw, "://") || strings.HasPrefix(raw, "//") {
+		return ""
+	}
+	if !strings.HasPrefix(raw, "/") && !strings.HasPrefix(raw, "./") {
+		return ""
+	}
+	base := ""
+	for _, cand := range []string{p.job.Attrs["base_url"], p.job.Attrs["url"], p.job.Target} {
+		cand = strings.TrimSpace(cand)
+		if u, err := url.Parse(cand); err == nil && u.Host != "" &&
+			(u.Scheme == "http" || u.Scheme == "https") {
+			base = u.Scheme + "://" + u.Host
+			break
+		}
+	}
+	if base == "" {
+		return ""
+	}
+	if strings.HasPrefix(raw, "./") {
+		raw = "/" + strings.TrimPrefix(raw, "./")
+	}
+	return base + raw
+}
+
+func (p *multiflowParseState) addURLMethod(raw, method string, queryParams, bodyParams []string) {
 	raw = strings.TrimRight(strings.TrimSpace(raw), ".,;")
 	u, err := url.Parse(raw)
 	if err != nil || u.Hostname() == "" ||
@@ -440,14 +533,19 @@ func (p *multiflowParseState) addURL(raw string) {
 	if path == "" {
 		path = "/"
 	}
+	method = strings.ToUpper(strings.TrimSpace(method))
+	if method == "" {
+		method = "GET"
+	}
 	attrs := map[string]string{
 		"url": capAttr(raw), "path": capAttr(path), "host": host,
-		"method": "GET", "base_url": u.Scheme + "://" + u.Host,
+		"method": method, "base_url": u.Scheme + "://" + u.Host,
 	}
 	params := make([]string, 0, len(u.Query()))
 	for k := range u.Query() {
 		params = append(params, k)
 	}
+	params = mergeUnique(params, queryParams...)
 	sort.Strings(params)
 	if len(params) > 0 {
 		attrs["params"] = strings.Join(params, ",")
@@ -468,7 +566,7 @@ func (p *multiflowParseState) addURL(raw string) {
 	// same endpoint from crawl output and from inventory
 	// dedups to one job instead of two.
 	p.addSignal("endpoint.selected", raw,
-		multiflow.Fingerprint(raw, "GET", strings.Join(params, ",")), attrs)
+		multiflow.Fingerprint(raw, method, strings.Join(params, ",")), attrs)
 	if strings.EqualFold(u.Scheme, "https") {
 		p.addSignal("surface.tls", host,
 			multiflow.Fingerprint(host, "tls", "crawl-url"),
@@ -482,6 +580,34 @@ func (p *multiflowParseState) addURL(raw string) {
 		p.addSignal("js.bundle", host,
 			multiflow.Fingerprint(host, "js", raw),
 			map[string]string{"url": capAttr(raw), "host": host})
+		if spaChunkPath(path) {
+			if p.spaChunk == nil {
+				p.spaChunk = map[string]map[string]bool{}
+			}
+			if p.spaChunk[host] == nil {
+				p.spaChunk[host] = map[string]bool{}
+			}
+			p.spaChunk[host][lp] = true
+		}
+	}
+	// NEXT27 profile surfaces, segment-exact (FP control:
+	// /uploads-guide or /shared-assets mint nothing).
+	for _, seg := range strings.Split(lp, "/") {
+		switch seg {
+		case "upload", "uploads":
+			p.addSignal("surface.upload", raw,
+				multiflow.Fingerprint(raw, "upload"),
+				map[string]string{"url": capAttr(raw), "host": host, "method": method})
+		case "share":
+			p.addSignal("surface.share-link", raw,
+				multiflow.Fingerprint(raw, "share-link"),
+				map[string]string{"url": capAttr(raw), "host": host, "method": method})
+		}
+	}
+	if wsPath(path) {
+		p.addSignal("surface.websocket", raw,
+			multiflow.Fingerprint(raw, "websocket"),
+			map[string]string{"url": capAttr(raw), "host": host})
 	}
 	if strings.Contains(lp, "/api/") || strings.Contains(lp, "graphql") {
 		apiAttrs := map[string]string{"url": capAttr(raw), "path": capAttr(path), "host": host}
@@ -491,6 +617,15 @@ func (p *multiflowParseState) addURL(raw string) {
 		}
 		p.addSignal("surface.api", raw,
 			multiflow.Fingerprint(raw, "api"), apiAttrs)
+	}
+	if len(bodyParams) > 0 {
+		bp := mergeUnique(nil, bodyParams...)
+		sort.Strings(bp)
+		p.addSignal("endpoint.param:any", raw,
+			multiflow.Fingerprint(raw, "body-param", strings.Join(bp, ",")),
+			map[string]string{"url": capAttr(raw), "host": host,
+				"params": strings.Join(bp, ","), "param": bp[0],
+				"method": method, "body": "json"})
 	}
 	if len(params) > 0 {
 		p.addSignal("endpoint.param:any", raw,
@@ -509,9 +644,15 @@ func (p *multiflowParseState) addURL(raw string) {
 		}
 	}
 	kind := discovery.EndpointKind(path, "")
+	proto := ""
+	if wsPath(path) {
+		proto = "websocket" // H11 hunter consumes Protocol (NEXT27)
+		kind = "api"
+	}
 	p.out.Endpoints = append(p.out.Endpoints, discovery.Endpoint{
-		Subdomain: host, Method: "GET", Path: path, URL: raw,
-		Params: params, Source: p.job.Tool, Kind: kind,
+		Subdomain: host, Method: method, Path: path, URL: raw,
+		Params: params, JSONFields: mergeUnique(nil, bodyParams...),
+		Source: p.job.Tool, Kind: kind, Protocol: proto,
 	})
 }
 
@@ -686,6 +827,12 @@ func (p *multiflowParseState) parseJSONLine(line string) bool {
 func (p *multiflowParseState) parseJSONObject(obj map[string]any) bool {
 	// ffuf results[] embedded in one object.
 	if results, ok := obj["results"].([]any); ok {
+		if len(results) == 0 {
+			// Honest empty (ffuf calibrated SPA catch-all):
+			// parsed, zero hits -- not degraded-unparsed.
+			p.emptyOK = true
+			return true
+		}
 		parsed := false
 		for _, item := range results {
 			row, ok := item.(map[string]any)
@@ -710,6 +857,49 @@ func (p *multiflowParseState) parseJSONObject(obj map[string]any) bool {
 			parsed = true
 		}
 		if parsed {
+			return true
+		}
+	}
+	// Katana jsonl shape (NEXT27 twin proof): endpoint and
+	// method nest under request{}, status under response{}.
+	// Top-level scrape lost method/status and regex-scraped
+	// body URLs as endpoints.
+	if req, ok := obj["request"].(map[string]any); ok {
+		if ep := jsonField(req, "endpoint", "url"); ep != "" &&
+			multiflowURLRe.MatchString(ep) {
+			p.addURLMethod(multiflowURLRe.FindString(ep),
+				jsonField(req, "method"), nil, nil)
+			if resp, ok := obj["response"].(map[string]any); ok {
+				if code, err := strconv.Atoi(jsonField(resp, "status_code", "status")); err == nil {
+					if u, err := url.Parse(ep); err == nil && u.Hostname() != "" {
+						p.addLive(u.Hostname(), ep, code, nil, "", "")
+					}
+				}
+			}
+			return true
+		}
+	}
+	// JS-miner shape (jsluice, NEXT27 twin proof): relative
+	// url + method + queryParams/bodyParams; "type" is the
+	// extraction kind (fetch/stringLiteral), never a
+	// candidate class. Relative routes resolve only
+	// against the job base; unresolvable mints nothing.
+	if _, hasQ := obj["queryParams"]; hasQ {
+		if _, hasB := obj["bodyParams"]; hasB {
+			raw := jsonField(obj, "url")
+			abs := raw
+			if !multiflowURLRe.MatchString(abs) {
+				abs = p.resolveRelative(raw)
+			}
+			if abs == "" {
+				// Parsed record, no resolvable route: honest
+				// empty, not degraded-unparsed (NEXT27).
+				p.emptyOK = true
+				return true
+			}
+			p.addURLMethod(abs, jsonField(obj, "method"),
+				jsonStringList(obj, "queryParams"),
+				jsonStringList(obj, "bodyParams"))
 			return true
 		}
 	}
@@ -790,8 +980,14 @@ func (p *multiflowParseState) parseJSONObject(obj map[string]any) bool {
 	}
 
 	if rawURL != "" && multiflowURLRe.MatchString(rawURL) {
-		p.addURL(multiflowURLRe.FindString(rawURL))
+		p.addURLMethod(multiflowURLRe.FindString(rawURL),
+			jsonField(obj, "method"), nil, nil)
 		parsed = true
+	} else if rawURL != "" {
+		if abs := p.resolveRelative(rawURL); abs != "" {
+			p.addURLMethod(abs, jsonField(obj, "method"), nil, nil)
+			parsed = true
+		}
 	}
 	if host != "" && !live && len(ips) == 0 && len(cnames) == 0 {
 		// host field may itself be a URL (httpx shape).
@@ -802,8 +998,14 @@ func (p *multiflowParseState) parseJSONObject(obj map[string]any) bool {
 		}
 		parsed = true
 	}
-	// arjun {url, params[]} shape.
-	if params := jsonStringList(obj, "params"); len(params) > 0 && rawURL != "" {
+	// arjun {url, params[]} / x8 {url, found_params[]} shape
+	// (NEXT27: x8 param names were dropped, only the bare
+	// URL survived regex scrape).
+	params := jsonStringList(obj, "params")
+	if len(params) == 0 {
+		params = jsonStringList(obj, "found_params", "foundParams")
+	}
+	if len(params) > 0 && rawURL != "" {
 		p.addParamSet(rawURL, params)
 		parsed = true
 	}
@@ -923,6 +1125,29 @@ func multiflowParseToolOutput(job multiflow.Job, out []byte, s *core.Scope) (mul
 			if strings.HasPrefix(line, "{") && p.parseJSONLine(line) {
 				continue
 			}
+			if strings.HasPrefix(line, "[") {
+				var arr []map[string]any
+				if json.Unmarshal([]byte(line), &arr) == nil {
+					parsedArr := false
+					for _, obj := range arr {
+						if p.parseJSONObject(obj) {
+							parsedArr = true
+						}
+					}
+					if parsedArr {
+						continue
+					}
+				}
+			}
+			// Plain relative route line (getJS twin proof:
+			// /assets/index-<hash>.js) resolves vs job base;
+			// without a base it stays unparsed, never guessed.
+			if strings.HasPrefix(line, "/") && !strings.Contains(line, " ") {
+				if abs := p.resolveRelative(line); abs != "" {
+					p.addURL(abs)
+					continue
+				}
+			}
 			if urls := multiflowURLRe.FindAllString(line, -1); len(urls) > 0 {
 				for _, u := range urls {
 					p.addURL(u)
@@ -948,6 +1173,7 @@ func multiflowParseToolOutput(job multiflow.Job, out []byte, s *core.Scope) (mul
 		}
 	}
 	p.finishPorts()
+	p.finishSPA()
 	if p.facts == 0 {
 		if p.emptyOK {
 			return multiflowParsedOutput{}, nil
@@ -971,7 +1197,7 @@ func dedupeEndpoints(eps []discovery.Endpoint) []discovery.Endpoint {
 	seen := map[string]bool{}
 	out := eps[:0]
 	for _, ep := range eps {
-		key := ep.Subdomain + "\x00" + ep.URL
+		key := ep.Subdomain + "\x00" + ep.Method + "\x00" + ep.URL
 		if seen[key] {
 			continue
 		}

@@ -126,9 +126,14 @@ func cmdTUI(args []string) error {
 			// screen passes it through in detachArgs).
 			aggressive, _ := cmd.Flags().GetBool("aggressive")
 			autoApprove, _ := cmd.Flags().GetBool("auto-approve")
+			// NEXT27 merge: detached child inherits the parent's
+			// explicit hunt-anyway answer, never re-asks.
+			if v, _ := cmd.Flags().GetBool("allow-unreachable"); v {
+				sessionAllowUnreachable = true
+			}
 			// Next6: detached child ko card ka jawab flag
 			// se milta hai; dobara nahi puchega.
-			if v, _ := cmd.Flags().GetString("install-consent"); v == "yes" || v == "no" {
+			if v, _ := cmd.Flags().GetString("install-consent"); v == "yes" || v == "no" || v == "core" {
 				tuiInstallConsent = v
 			}
 			// F1 (3 Dec 2026): the detached child runs in the
@@ -172,7 +177,8 @@ func cmdTUI(args []string) error {
 	pipeline.Flags().Bool("payloads", false, "send payload probes (same --approve gate as the CLI)")
 	pipeline.Flags().Bool("aggressive", false, "aggressive depth for this run only (never saved)")
 	pipeline.Flags().Bool("auto-approve", false, "auto-approve every gate for this run only (never saved)")
-	pipeline.Flags().String("install-consent", "", "install-consent card answer from the parent TUI: yes|no (yes = install consent only, never an approve gate)")
+	pipeline.Flags().Bool("allow-unreachable", false, "parent TUI hunt-anyway answer for an unreachable target (NOT PROBED, never an approve gate)")
+	pipeline.Flags().String("install-consent", "", "install-consent card answer from the parent TUI: yes|core|no (yes/core = install consent only, never an approve gate)")
 	pipeline.Flags().String("base", "", "base directory holding config/keys.yaml (keys store)")
 	views := &cobra.Command{
 		Use:   "views",
@@ -258,13 +264,20 @@ func cmdTUISessionLegacy(base string) error {
 func cmdTUINewSession(base string) error {
 	keys.SetStoreBase(tuiBaseDir(base))
 	for {
-		host, err := tui.PickTarget(base)
+		// NEXT27-FE: PickTarget returns the raw typed value so
+		// a lab URL keeps scheme+port (seed_origin); host is
+		// the normalized form for naming/scope checks.
+		rawTarget, err := tui.PickTarget(base)
 		if err != nil {
 			return err
 		}
-		if host == "" {
+		if rawTarget == "" {
 			fmt.Println("new session: no target — back to the session screen")
 			return cmdTUISession(base)
+		}
+		host, err := core.NormalizeTargetInput(rawTarget)
+		if err != nil {
+			return fmt.Errorf("target: %w", err)
 		}
 		sessionDir, err := tui.NewSessionDir(base, host)
 		if err != nil {
@@ -273,7 +286,7 @@ func cmdTUINewSession(base string) error {
 		if err := tui.CopyScopeFile(base, sessionDir, host); err != nil {
 			return err
 		}
-		choice, err := tui.ConfirmTarget(sessionDir, host)
+		choice, err := tui.ConfirmTarget(sessionDir, rawTarget)
 		if err != nil {
 			return err
 		}
@@ -285,6 +298,19 @@ func cmdTUINewSession(base string) error {
 		}
 		fmt.Printf("new session %s - target %s\n",
 			filepath.Base(sessionDir), host)
+		// NEXT27-FE reachability preflight: scope is confirmed,
+		// so one benign GET may check the surface answers
+		// BEFORE seven consent cards + a tool-install offer.
+		// Unreachable + No = back to input, nothing burned.
+		proceed, err := reachabilityGate(sessionDir, host, true)
+		if err != nil {
+			return err
+		}
+		if !proceed {
+			_ = os.RemoveAll(sessionDir)
+			fmt.Println("target unreachable — pick another target or fix DNS/network first")
+			continue
+		}
 		// Auto-approve toggle FIRST: a Yes auto-approves every
 		// gate this run (payload mode armed by the same
 		// opt-in), so the one-time consent questions and the
@@ -350,6 +376,15 @@ func cmdTUINewSession(base string) error {
 		fmt.Println("checking which tools are missing (local catalog scan, no download yet)…")
 		tuiInstallConsent = askTUIInstallConsent(nil)
 		tui.ClearHuntSetupStep()
+		// NEXT27-FE: persist the card decision in the session
+		// dir immediately. Install itself runs at hunt start;
+		// when discover dies first (unreachable target) the
+		// Yes-core answer used to vanish with no record.
+		if tuiInstallConsent != "" {
+			rec := fmt.Sprintf("{\"decision\":%q,\"at\":%q,\"note\":\"install consent only, never an approve gate; install runs at hunt start\"}\n",
+				tuiInstallConsent, time.Now().UTC().Format(time.RFC3339))
+			_ = os.WriteFile(filepath.Join(sessionDir, "install-consent-decision.json"), []byte(rec), 0o644)
+		}
 		// Wave4 (screenshot critique): OAST is never asked in
 		// the normal flow. The managed client auto-restarts
 		// internally and the user only sees the OAST ON live
@@ -358,6 +393,59 @@ func cmdTUINewSession(base string) error {
 		autoOASTForSession(sessionDir)
 		return runSessionScan(sessionDir, host, payloads, aggressive, autoApprove)
 	}
+}
+
+// reachabilityProbe / reachabilityConfirm are injectable for
+// tests (NEXT27-FE). Defaults are the real one-GET probe and
+// the warning card.
+var (
+	reachabilityProbe   = tui.ProbeReachability
+	reachabilityConfirm = tui.ConfirmUnreachableContinue
+)
+
+// sessionAllowUnreachable is the NEXT27 merge wiring between
+// the two reachability lanes: the frontend preflight asks the
+// user (default No) before consent cards, the backend
+// discover/hunt fail-fast refuses a dead target unless
+// --allow-unreachable is passed. An explicit hunt-anyway Yes
+// (or the scripted proceed-with-warning path) must thread
+// into discover+hunt argv, otherwise the Yes dead-ends at
+// the backend refusal. It grants nothing else: approve,
+// payload and exploit gates are untouched, and the run still
+// records NOT PROBED. Reset by every reachabilityGate call.
+var sessionAllowUnreachable bool
+
+// reachabilityGate runs the post-scope-confirm preflight.
+// Interactive: unreachable asks (default No = back). Scripted
+// (--yes/non-TTY): the verdict line prints and the run
+// proceeds — automation already chose, but never silently.
+// Opt-out SHIKARI_NO_PREFLIGHT=1 prints its own named line.
+func reachabilityGate(sessionDir, host string, interactive bool) (bool, error) {
+	sessionAllowUnreachable = false
+	if !tui.ReachabilityPreflightEnabled() {
+		fmt.Println("target reachability: preflight skipped (SHIKARI_NO_PREFLIGHT=1) — backend fail-fast still applies, an unreachable target records NOT PROBED")
+		return true, nil
+	}
+	seedOrigin := ""
+	if sc, err := core.LoadScope(filepath.Join(sessionDir, "config", "scope.yaml")); err == nil && sc != nil {
+		seedOrigin = sc.SeedOrigin
+	}
+	fmt.Printf("checking %s answers (one benign GET, scope confirmed)…\n", host)
+	r := reachabilityProbe(host, seedOrigin)
+	fmt.Println(r.ReachabilityLine())
+	if r.Reachable {
+		return true, nil
+	}
+	if !interactive {
+		fmt.Println("WARNING: hunting an unreachable target records NOT PROBED, never a clean result")
+		sessionAllowUnreachable = true
+		return true, nil
+	}
+	proceed, err := reachabilityConfirm(r)
+	if proceed && err == nil {
+		sessionAllowUnreachable = true
+	}
+	return proceed, err
 }
 
 // discoverArgsFor builds the session discover argv. Lane H1
@@ -379,6 +467,9 @@ func discoverArgsFor(target string, payloads bool, aggressive bool, autoApprove 
 	}
 	if autoApprove {
 		args = append(args, "--auto-approve")
+	}
+	if sessionAllowUnreachable {
+		args = append(args, "--allow-unreachable")
 	}
 	return args
 }
@@ -406,6 +497,13 @@ func runSessionScan(sessionDir, host string, payloads bool, aggressive bool, aut
 	if err := repromptExpiredSessions(sessionDir, host); err != nil {
 		return err
 	}
+	// NEXT27-FE: payload mode truth from second zero. The
+	// hunt writes payload-stats.json only when the hunt phase
+	// starts, so during discover the live inspector read
+	// "mode off — no payloads sent" even after a payloads
+	// Yes. Seed the artifact with the setup choice now; the
+	// hunt overwrites it with real counts.
+	writePayloadStats(sessionDir, payloads, 0, 0, 0, 0)
 	// F1 (3 Dec 2026): capture the base directory BEFORE the
 	// chdir below — after it, "." is the session dir and the
 	// base store is unreachable by CWD. The base anchors the
@@ -460,6 +558,9 @@ func runSessionScan(sessionDir, host string, payloads bool, aggressive bool, aut
 	}
 	if tuiInstallConsent != "" {
 		detachArgs = append(detachArgs, "--install-consent", tuiInstallConsent)
+	}
+	if sessionAllowUnreachable {
+		detachArgs = append(detachArgs, "--allow-unreachable")
 	}
 	// Plan/84: when payloads are armed, the live screen starts in
 	// full verbose mode — the user asked for every payload to be
@@ -545,6 +646,9 @@ func runSessionPipeline(host, modules string, payloads bool, aggressive bool, au
 	}
 	if autoApprove {
 		huntArgs = append(huntArgs, "--auto-approve")
+	}
+	if sessionAllowUnreachable {
+		huntArgs = append(huntArgs, "--allow-unreachable")
 	}
 	huntArgs = applyTUIInstallConsent(huntArgs, tuiInstallConsent)
 	huntErr := guardPhase("hunt", func() error { return cmdHunt(huntArgs) })
@@ -904,6 +1008,14 @@ func finishTUINew(sessionDir, host string, dry, payloads bool, aggressive bool) 
 	if dry {
 		fmt.Println("dry-run: session created and scope updated — scan NOT started")
 		return nil
+	}
+	// NEXT27-FE: scripted path gets the same preflight line;
+	// interactive TTY may back out, --yes automation proceeds
+	// with the NOT PROBED warning printed, never silent.
+	if proceed, err := reachabilityGate(sessionDir, host, tui.IsTTY()); err != nil {
+		return err
+	} else if !proceed {
+		return fmt.Errorf("tui new: target %s unreachable — hunt not started (fix DNS/network, or re-run and choose hunt-anyway)", host)
 	}
 	// Wave8-A: scripted target entry on a TTY gets the same
 	// per-target IDOR capture offer; non-TTY/--yes automation

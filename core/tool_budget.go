@@ -162,6 +162,27 @@ func BudgetFromArgv(argv []string, stdin string) (hosts []string, rate int, ok b
 	if len(argv) > 0 {
 		tool = ToolNameFromArgv0(argv[0])
 	}
+	if argvNext31Trap(argv) {
+		// NEXT31: glob round-2 / single-shot widen /
+		// synonym-code-load-count round-3-4 / abbrev
+		// shape bound ko argv se bahar le jaata hai
+		// -- refuse whole (tool_budget_next31.go).
+		return nil, 0, false
+	}
+	if argvNext30Trap(argv) {
+		// NEXT30: positional round-2 / bundle /
+		// count-synonym-config round-3 / dig multi
+		// shape bound ko argv se bahar le jaata hai
+		// -- refuse whole (tool_budget_next30.go).
+		return nil, 0, false
+	}
+	if argvNext29Trap(argv) {
+		// NEXT29: count-multiplier / synonym-config
+		// round-2 / positional-pin / argfile-bare shape
+		// bound ko argv se bahar le jaata hai -- refuse
+		// whole (tool_budget_next29.go evidence).
+		return nil, 0, false
+	}
 	if argvNext19Trap(argv) {
 		// NEXT19: invalid pin value / synonym pacing /
 		// config-file / env-naam shape bound ko argv
@@ -377,6 +398,21 @@ func RewriteArgvRate(argv []string, rate int) []string {
 	out := append([]string{}, argv...)
 	if rate < 1 {
 		rate = 1
+	}
+	if argvNext31Trap(out) {
+		// NEXT31: trap argv rewrite nahi hota, partial
+		// grant use outrun karega.
+		return out
+	}
+	if argvNext30Trap(out) {
+		// NEXT30: trap argv rewrite nahi hota, partial
+		// grant use outrun karega.
+		return out
+	}
+	if argvNext29Trap(out) {
+		// NEXT29: trap argv rewrite nahi hota, partial
+		// grant use outrun karega.
+		return out
 	}
 	if argvNext19Trap(out) {
 		// NEXT19: invalid pin / synonym / config argv

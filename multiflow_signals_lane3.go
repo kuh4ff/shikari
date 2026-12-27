@@ -1,7 +1,7 @@
 package main
 
 // Lane3 signal producers (multiflow-all, 22 Dec 2026): the
-// seeded-flow precondition census found 66 distinct signal
+// seeded-flow precondition census found 68 distinct signal
 // kinds; the pilot/recon/scan producers + generic tool-output
 // parser cover 21 of them as payload signals. This file adds
 // producers for the kinds that observed hunt facts can prove
@@ -68,6 +68,10 @@ var multiflowLane3ProducerMissing = []string{
 	"signal-producer-conditional:cidr.in-scope (scope entry must literally be a CIDR)",
 	"signal-producer-conditional:dns.cname-dangling (dnsx NXDOMAIN+CNAME or takeover verdict parse only)",
 	"signal-producer-conditional:ip.dedicated (cdncheck non-CDN verdict on an observed in-scope IP only)",
+	"signal-producer-conditional:lang:python/lang:go (staged artefact member names / Go buildinfo marker only)",
+	"signal-producer-conditional:surface.waf (WAF tool verdict or WAF tech fingerprint only; negative verdict mints 0)",
+	"signal-producer-conditional:scope.wildcard/scope.multi-root (attested scope entries only; ledger hooks never receive the scope object)",
+	"signal-producer-conditional:asn.known (asnmap verdict for an in-scope input only; private-use ASN mints 0)",
 }
 
 // seededTechKinds are the only tech:<name> kinds seeded flows
@@ -78,6 +82,7 @@ var seededTechKinds = map[string][]string{
 	"joomla":    {"joomla"},
 	"iis":       {"iis", "microsoft-iis", "microsoft iis"},
 	"nextjs":    {"nextjs", "next.js", "next js", "_next"},
+	"gitlab":    {"gitlab"},
 }
 
 func lane3TechKinds(tech string) []string {
@@ -131,6 +136,35 @@ func lane3SMTPSurface(service string) bool {
 		return true
 	}
 	return false
+}
+
+// lane3ProxySurface reports front-end proxy/CDN evidence
+// (NEXT27, NEXT25 named smuggler gap): a CDN CNAME suffix or
+// a CDN/WAF tech fingerprint. A plain origin banner
+// (nginx/apache/python) mints nothing -- desync and
+// CDN-narrowed port scans must not fire zabardasti on a
+// direct origin (FP control).
+func lane3ProxySurface(cnames, tech []string) (string, bool) {
+	for _, cn := range cnames {
+		lc := strings.ToLower(strings.TrimSuffix(strings.TrimSpace(cn), "."))
+		for _, suf := range []string{".cloudfront.net", ".akamaized.net",
+			".akamaiedge.net", ".fastly.net", ".azureedge.net",
+			".cloudflare.net", ".incapdns.net", ".sucuri.net"} {
+			if strings.HasSuffix(lc, suf) {
+				return "cname:" + suf, true
+			}
+		}
+	}
+	for _, t := range tech {
+		lt := strings.ToLower(strings.TrimSpace(t))
+		for _, name := range []string{"cloudflare", "akamai", "cloudfront",
+			"fastly", "incapsula", "imperva", "sucuri", "azure front door"} {
+			if strings.Contains(lt, name) {
+				return "tech:" + name, true
+			}
+		}
+	}
+	return "", false
 }
 
 func lane3IDParam(params []string) (string, bool) {
@@ -249,12 +283,30 @@ func multiflowLane3Signals(f multiflowFacts) []multiflow.Signal {
 					multiflow.Fingerprint(name, "tls", "host-url"),
 					map[string]string{"host": name, "via": "host-url-https"})
 			}
+			if via, ok := lane3ProxySurface(h.CNAME, h.Tech); ok {
+				add("surface.proxy", name,
+					multiflow.Fingerprint(name, "proxy", via),
+					map[string]string{"host": name, "via": via})
+			}
 			for _, tech := range h.Tech {
 				for _, kind := range lane3TechKinds(tech) {
 					add(kind, name,
 						multiflow.Fingerprint(name, kind),
 						map[string]string{"tech": strings.ToLower(strings.TrimSpace(tech)), "host": name})
 				}
+				// NEXT29 tech.known: any named fingerprint
+				// is stack evidence for extension/plugin/
+				// tech-shard flows; placeholders mint 0.
+				if known, ok := lane29TechKnown(tech); ok {
+					add("tech.known", name,
+						multiflow.Fingerprint(name, "tech.known", known),
+						map[string]string{"tech": known, "host": name})
+				}
+			}
+			if via, ok := lane29WAFSurface(h.Tech); ok {
+				add("surface.waf", name,
+					multiflow.Fingerprint(name, "waf", via),
+					map[string]string{"host": name, "via": via})
 			}
 			// Bucket endpoint observed as this host's CNAME:
 			// provenance is the in-scope host, target is the
@@ -420,6 +472,12 @@ func multiflowLane3Signals(f multiflowFacts) []multiflow.Signal {
 				multiflow.Fingerprint(bucket, "endpoint", u), attrs)
 		}
 	}
+	// NEXT30 store facts: dns.subzone / host.redirect /
+	// host.candidate:permutation (multiflow_signals_next30.go).
+	sigs = append(sigs, lane30StoreSignals(f)...)
+	// NEXT31 estate-shape facts: host.resolved:multi /
+	// host.live:multi (multiflow_signals_next31.go).
+	sigs = append(sigs, lane31StoreSignals(f)...)
 	sort.Slice(sigs, func(i, j int) bool {
 		if sigs[i].Kind != sigs[j].Kind {
 			return sigs[i].Kind < sigs[j].Kind
@@ -435,7 +493,9 @@ func multiflowLane3Signals(f multiflowFacts) []multiflow.Signal {
 // multiflowLane3ScopeSignals mints cidr.in-scope only from a
 // scope entry that literally parses as a CIDR prefix and is
 // not private/reserved space. A wildcard/hostname scope is
-// not a CIDR fact and mints nothing.
+// not a CIDR fact and mints no cidr.in-scope; NEXT30 scope
+// shape facts (scope.wildcard / scope.multi-root) are
+// appended from the same attested entries.
 func multiflowLane3ScopeSignals(s *core.Scope) []multiflow.Signal {
 	if s == nil {
 		return nil
@@ -459,6 +519,7 @@ func multiflowLane3ScopeSignals(s *core.Scope) []multiflow.Signal {
 			Attrs:       map[string]string{"cidr": prefix.String()},
 		})
 	}
+	sigs = append(sigs, lane30ScopeShapeSignals(s)...)
 	return sigs
 }
 
@@ -586,6 +647,21 @@ func multiflowStagedSignals(runDir string) ([]multiflow.Signal, []string) {
 				"source": e.Source, "bytes": strconv.Itoa(len(raw)),
 			},
 		})
+		// NEXT29 language sub-gate: lang:python/lang:go
+		// only from the artefact's own member names /
+		// Go buildinfo marker (lane29StagedLangs FP
+		// controls), never from manifest prose.
+		for lang, evidence := range lane29StagedLangs(kind, rel, raw) {
+			sigs = append(sigs, multiflow.Signal{
+				Kind:        "lang:" + lang,
+				Target:      rel,
+				Fingerprint: multiflow.Fingerprint("staged-lang", lang, digest),
+				Attrs: map[string]string{
+					"path": rel, "sha256": digest,
+					"evidence": evidence, "source": e.Source,
+				},
+			})
+		}
 	}
 	return sigs, problems
 }
@@ -762,6 +838,11 @@ func multiflowParseLane3Output(job multiflow.Job, out []byte, s *core.Scope, kno
 						multiflow.Fingerprint(effHost, kind),
 						map[string]string{"tech": strings.ToLower(tech), "host": effHost})
 				}
+				if known, ok := lane29TechKnown(tech); ok {
+					add("tech.known", effHost,
+						multiflow.Fingerprint(effHost, "tech.known", known),
+						map[string]string{"tech": known, "host": effHost})
+				}
 			}
 		}
 
@@ -792,6 +873,11 @@ func multiflowParseLane3Output(job multiflow.Job, out []byte, s *core.Scope, kno
 			}
 		}
 	}
+	// NEXT29: WAF/CDN/LB verdict chain into surface.waf +
+	// surface.proxy (smuggler/lbd/waf deep flows).
+	sigs = append(sigs, lane29ParseVerdictOutput(job, out, s)...)
+	// NEXT30: asnmap verdict into asn.known (asnmap.f2 gate).
+	sigs = append(sigs, lane30ParseASNOutput(job, out, s)...)
 	return sigs
 }
 
@@ -906,6 +992,24 @@ func multiflowSignalCensus() []SignalProducerRow {
 		// NEXT25 orch lane applicability gates.
 		"surface.tls": {"lane3", "toolparse"},
 		"port.smtp":   {"lane3", "toolparse"},
+		// NEXT27 applicability gates.
+		"surface.proxy": {"lane3", "legacy", "lane3-conditional"},
+		// NEXT29 applicability gates.
+		"tech.known":  {"lane3", "lane3-conditional"},
+		"surface.waf": {"lane3", "lane3-conditional"},
+		"tech:gitlab": {"lane3", "lane3-conditional"},
+		"lang:python": {"lane3-conditional"},
+		"lang:go":     {"lane3-conditional"},
+		// NEXT30 applicability gates.
+		"scope.wildcard":             {"lane3-conditional"},
+		"scope.multi-root":           {"lane3-conditional"},
+		"dns.subzone":                {"lane3"},
+		"host.redirect":              {"lane3"},
+		"host.candidate:permutation": {"lane3"},
+		"asn.known":                  {"lane3-conditional"},
+		// NEXT31 applicability gates.
+		"host.resolved:multi": {"lane3"},
+		"host.live:multi":     {"lane3"},
 	}
 	flowCount := map[string]map[string]bool{}
 	for _, set := range tools.SeedFlowRegistry().Sets {

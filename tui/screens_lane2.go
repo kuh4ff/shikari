@@ -23,6 +23,7 @@ package tui
 import (
 	"fmt"
 	"regexp"
+	"runtime"
 	"strings"
 	"time"
 
@@ -468,6 +469,15 @@ func SetupGatesState(gates []SetupGate, sel int) ShellState {
 		if !ok {
 			g = SetupGate{ID: c.ID, Name: c.Name, Status: "PENDING", Consequence: c.Consequence}
 		}
+		// NEXT27-FE: WSL is a Windows-only gate. On Linux the
+		// row read PENDING/"linux-only tools cannot run on
+		// this machine" — false, they run natively (doctor
+		// already PASSes it). Not-needed is the truth here.
+		if c.ID == "wsl" && runtime.GOOS != "windows" &&
+			(g.Status == "PENDING" || g.Status == "SKIP" || g.Status == "") {
+			g.Status = "PASS"
+			g.Detail = "not needed on " + runtime.GOOS + " (linux-only tools run natively)"
+		}
 		if g.Name == "" {
 			g.Name = c.Name
 		}
@@ -697,12 +707,12 @@ type GraphFlowInput struct {
 	LiveLines       []string // recon/crawl/hunt/validate live
 	FunnelLines     []string // per-tool funnel drill
 	CoverageLines   []string // coverage.json + family coverage
-	AccountingLines []string // registry-accounting.json 273-row projection
+	AccountingLines []string // registry-accounting.json 274-row projection
 	GraphPresent    bool     // graph.json existed (0 nodes is then real)
 }
 
 // GraphsFlowsState tab: 0 graphs, 1 flows, 2 funnel,
-// 3 coverage, 4 accounting (273-row registry), 5 commands.
+// 3 coverage, 4 accounting (274-row registry), 5 commands.
 func GraphsFlowsState(in GraphFlowInput, tab int) ShellState {
 	st := lane2Base("graphs", "graphs / flows / funnel / coverage", nil)
 	st.Tabs = []string{"graphs", "flows", "funnel", "coverage", "accounting", "commands"}
@@ -753,7 +763,7 @@ func GraphsFlowsState(in GraphFlowInput, tab int) ShellState {
 	case 4:
 		if len(in.AccountingLines) == 0 {
 			st.Rows = append(st.Rows, fmt.Sprintf(
-				"[%s] registry accounting: no run loaded - 273-row coverage unknown, not zero",
+				"[%s] registry accounting: no run loaded - 274-row coverage unknown, not zero",
 				LabelBlocked))
 		}
 		st.Rows = append(st.Rows, in.AccountingLines...)

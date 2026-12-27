@@ -1,6 +1,6 @@
 package tui
 
-// Fixwave lane D P1-5/P1-6: the chain screen and the 273-row
+// Fixwave lane D P1-5/P1-6: the chain screen and the 274-row
 // registry accounting read the real backend artifacts.
 //
 //   - chains.json (run dir): chainLoopReport written by the
@@ -173,7 +173,7 @@ type accountingRow struct {
 	Rejected   int    `json:"rejected"`
 }
 
-// AccountingProjection is the 273-row accounting read model.
+// AccountingProjection is the 274-row accounting read model.
 type AccountingProjection struct {
 	Present bool
 	Path    string
@@ -244,7 +244,7 @@ var accountingStatuses = []string{
 func (p AccountingProjection) AccountingLines(maxDrill int) []string {
 	if !p.Present {
 		return []string{fmt.Sprintf(
-			"[%s] registry accounting: no registry-accounting.json in run/bundle - 273-row coverage unknown, not zero (written into the report bundle journal/)",
+			"[%s] registry accounting: no registry-accounting.json in run/bundle - 274-row coverage unknown, not zero (written into the report bundle journal/)",
 			LabelBlocked)}
 	}
 	label := LabelOK

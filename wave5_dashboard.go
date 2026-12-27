@@ -30,6 +30,8 @@ import (
 	"sync"
 	"time"
 
+	"golang.org/x/term"
+
 	"shikari/core"
 	"shikari/core/fileacl"
 	"shikari/core/keys"
@@ -354,6 +356,57 @@ func renderReadiness(st *readinessState) string {
 	}
 	fmt.Fprintf(&b, "readiness: %d pass, %d warn, %d fail, %d unknown, %d skipped — %s (checked %s)\n",
 		pass, warn, fail, unk, skip, readyWord, st.Updated)
+	return b.String()
+}
+
+// renderReadinessCompact is the first-screen form
+// (NEXT27-FE): the full render is ~50 lines, so on a 42-row
+// terminal the title and first items scrolled off before the
+// user saw them — the first thing a new user met was a
+// headless list. Compact = title + one line per item (fix
+// only for FAIL) + start-here + readiness, fitting one
+// screen; full unlocks/consequence detail stays on
+// `shikari dashboard` and per-item approval.
+func renderReadinessCompact(st *readinessState, width int) string {
+	if width <= 0 {
+		width = 120
+	}
+	trunc := func(s string, n int) string {
+		if len([]rune(s)) <= n {
+			return s
+		}
+		return string([]rune(s)[:n-1]) + "…"
+	}
+	var b strings.Builder
+	b.WriteString("SHIKARI — welcome (local setup checks, no network, nothing scanned yet)\n")
+	pass, warn, fail, unk, skip := 0, 0, 0, 0, 0
+	for i, r := range st.Rows {
+		switch r.Status {
+		case "PASS":
+			pass++
+		case "WARN":
+			warn++
+		case "FAIL":
+			fail++
+		case "SKIPPED":
+			skip++
+		default:
+			unk++
+		}
+		line := fmt.Sprintf("%2d. %s %-22s (%s) %s", i+1, statusSymbol(r.Status), r.Title, r.Tier, r.Detail)
+		b.WriteString(trunc(line, width) + "\n")
+		if r.Status == "FAIL" && r.Fix != "" {
+			b.WriteString(trunc("    fix: "+r.Fix, width) + "\n")
+		}
+	}
+	b.WriteString(trunc("Start here: press Enter for the main menu, then 'new hunt' and type your target — scope is confirmed before any scan.", width) + "\n")
+	b.WriteString(trunc("Setup items are optional now or later (number = set up that item, full detail: `shikari dashboard`); WARN/FAIL never blocks the menu.", width) + "\n")
+	readyWord := "setup incomplete — menu/hunt still open, missing pieces skip named"
+	if st.Ready {
+		readyWord = "all core setup done"
+	}
+	b.WriteString(trunc(fmt.Sprintf("readiness: %d pass, %d warn, %d fail, %d unknown, %d skipped — %s (checked %s)",
+		pass, warn, fail, unk, skip, readyWord, st.Updated), width) + "\n")
 	return b.String()
 }
 
@@ -876,7 +929,13 @@ func maybeDashboardBeforeTUI(home string) bool {
 		fmt.Println("not ready (non-interactive: dashboard shown, main continues; approve via `shikari dashboard --approve-all`)")
 		return false
 	}
-	fmt.Print(renderReadiness(st))
+	// NEXT27-FE: first screen must fit one terminal — compact
+	// form here, full detail on `shikari dashboard`.
+	width := 120
+	if w, _, err := term.GetSize(int(os.Stdout.Fd())); err == nil && w > 0 {
+		width = w
+	}
+	fmt.Print(renderReadinessCompact(st, width))
 	return dashboardInteractive(home, st, os.Stdin, os.Stdout) == errDashboardQuit
 }
 

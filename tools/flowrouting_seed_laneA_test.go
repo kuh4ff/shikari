@@ -183,12 +183,12 @@ func TestLaneASeedGateDiscipline(t *testing.T) {
 	}
 }
 
-func TestHunterArchetypeSeedFull121(t *testing.T) {
+func TestHunterArchetypeSeedFull122(t *testing.T) {
 	if err := ValidateHunterArchetypeSeeds(); err != nil {
 		t.Fatalf("hunter seeds invalid: %v", err)
 	}
-	if len(HunterArchetypeSeeds) != 121 {
-		t.Fatalf("hunters seeded = %d distinct, want 121", len(HunterArchetypeSeeds))
+	if len(HunterArchetypeSeeds) != 122 {
+		t.Fatalf("hunters seeded = %d distinct, want 122", len(HunterArchetypeSeeds))
 	}
 	assignments := 0
 	byFamily := map[string]int{}
@@ -209,12 +209,12 @@ func TestHunterArchetypeSeedFull121(t *testing.T) {
 			byArchetype[c]++
 		}
 	}
-	if byFamily["H"] != 60 || byFamily["BC"] != 46 || byFamily["PSW"] != 15 {
-		t.Fatalf("family split = %v, want H60/BC46/PSW15", byFamily)
+	if byFamily["H"] != 61 || byFamily["BC"] != 46 || byFamily["PSW"] != 15 {
+		t.Fatalf("family split = %v, want H61/BC46/PSW15", byFamily)
 	}
-	// Appendix A recount: 121 primary + 12 combo secondary = 133.
-	if assignments != 133 {
-		t.Fatalf("archetype assignments = %d, want 133", assignments)
+	// Appendix A recount: 122 primary + 13 combo secondary = 135.
+	if assignments != 135 {
+		t.Fatalf("archetype assignments = %d, want 135", assignments)
 	}
 	if len(byArchetype) != 12 {
 		t.Fatalf("archetypes used = %d, want all 12", len(byArchetype))
@@ -224,7 +224,7 @@ func TestHunterArchetypeSeedFull121(t *testing.T) {
 		"H01": {"F-XAB", "F-WRITE"}, "H02": {"F-ANON", "F-AUTH-A"},
 		"H32": {"F-PROTO"}, "BC04": {"F-PARAM", "F-DOM"},
 		"PSW10": {"F-PARAM", "F-BLIND"}, "H60": {"F-INV"},
-		"BC46": {"F-FILE"}, "PSW15": {"F-AUTH-A"},
+		"BC46": {"F-FILE"}, "PSW15": {"F-AUTH-A"}, "H61": {"F-ANON", "F-XAB"},
 	} {
 		got := HunterArchetypeSeeds[hunter]
 		if len(got) != len(want) {

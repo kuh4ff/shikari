@@ -195,8 +195,8 @@ func TestLoadFlowRegistryDirStrict(t *testing.T) {
 }
 
 func TestHunterArchetypeSeedsResolve(t *testing.T) {
-	if len(HunterArchetypeSeeds) != 121 {
-		t.Fatalf("hunters seeded = %d, want 121", len(HunterArchetypeSeeds))
+	if len(HunterArchetypeSeeds) != 122 {
+		t.Fatalf("hunters seeded = %d, want 122", len(HunterArchetypeSeeds))
 	}
 	if len(HunterArchetypes) != 12 {
 		t.Fatalf("archetypes = %d, want 12", len(HunterArchetypes))

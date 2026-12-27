@@ -1,6 +1,6 @@
 package main
 
-// `shikari chains` — wave9 Phase 3: 121 hunters interconnected
+// `shikari chains` — wave9 Phase 3: 122 hunters interconnected
 // (6 families) + 22 bug-combination chains DAG. Read-only plan
 // view: registry census, family counts, chain graph with counts
 // per arrow against an empty store (blocked preconditions named).
@@ -26,7 +26,7 @@ func cmdChains(args []string) error {
 	if err := hunters.ValidateChains(hunters.Chains()); err != nil {
 		return err
 	}
-	fmt.Printf("hunters: %d contracts (60 H + 46 BC + 15 PSW), empty consumes/emits 0\n", len(contracts))
+	fmt.Printf("hunters: %d contracts (61 H + 46 BC + 15 PSW), empty consumes/emits 0\n", len(contracts))
 	var fams []string
 	for f := range fam {
 		fams = append(fams, f)

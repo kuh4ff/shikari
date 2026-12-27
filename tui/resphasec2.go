@@ -884,6 +884,15 @@ func requestDetailLines(m *LiveModel, ev events.Event) []string {
 		}
 	}
 	linked := false
+	// NEXT27-FE distinct partitions: CandidatesArr is
+	// unconfirmed only, so a confirmed finding at this URL
+	// must still link (labelled confirmed, never candidate).
+	for _, c := range m.sum.Findings {
+		if c.URL == ev.URL {
+			lines = append(lines, fmt.Sprintf("linked candidate: %s — %s (%s) [CONFIRMED]", c.ID, c.Title, c.Severity))
+			linked = true
+		}
+	}
 	for _, c := range m.sum.CandidatesArr {
 		if c.URL == ev.URL {
 			lines = append(lines, fmt.Sprintf("linked candidate: %s — %s (%s)", c.ID, c.Title, c.Severity))

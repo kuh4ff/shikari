@@ -255,17 +255,20 @@ func TestReportAutoValidateFailStillReports(t *testing.T) {
 	}
 }
 
-// No candidates / stopped hunt: named skip, no subprocess.
+// No candidates: NEXT27-FE report-only generation (validate
+// named-skipped) so an unreachable hunt still gets its NOT
+// PROBED bundle; stopped hunt stays a named skip.
 func TestReportAutoSkipsNamed(t *testing.T) {
 	fakeReportExe(t)
 	dir := t.TempDir()
 	m := NewLiveModel(dir, make(chan error, 1))
-	if cmd := m.onHuntFinished(nil); cmd != nil {
-		t.Fatal("no candidates must not spawn generation")
+	cmd := m.onHuntFinished(nil)
+	if cmd == nil {
+		t.Fatal("no candidates must spawn report-only generation")
 	}
-	if m.reportAutoState != reportAutoSkipped ||
-		!strings.Contains(m.reportAutoDetail, "no candidates.json") {
-		t.Fatalf("state=%v detail=%q, want named skip", m.reportAutoState, m.reportAutoDetail)
+	m = driveReportAuto(t, m, cmd)
+	if calls := readCalls(t, dir); len(calls) != 1 || calls[0] != "report" {
+		t.Fatalf("calls=%v, want report only (validate skipped)", calls)
 	}
 
 	dir2 := reportAutoFixture(t)

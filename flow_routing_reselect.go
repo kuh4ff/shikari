@@ -82,8 +82,52 @@ func flowRoutingStoreSignals(runDir string) tools.FlowSignals {
 		for _, tech := range h.Tech {
 			if t := strings.ToLower(strings.TrimSpace(tech)); t != "" {
 				signals["tech:"+t] = 0.8
+				// NEXT27: seeded kinds are normalised
+				// (tech:nextjs); raw tech:next.js never
+				// matched, and SPA tech never minted
+				// surface.spa in the ledger.
+				for _, kind := range lane3TechKinds(tech) {
+					signals[kind] = 0.85
+				}
+				for _, spa := range multiflowSPATech {
+					if strings.Contains(t, spa) {
+						signals["surface.spa"] = 0.85
+					}
+				}
+				// NEXT29 ledger parity: tech.known from
+				// any named fingerprint.
+				if _, ok := lane29TechKnown(tech); ok {
+					signals["tech.known"] = 0.85
+				}
 			}
 		}
+		if _, ok := lane29WAFSurface(h.Tech); ok {
+			signals["surface.waf"] = 0.9
+		}
+		if _, ok := lane3ProxySurface(h.CNAME, h.Tech); ok {
+			signals["surface.proxy"] = 0.9
+		}
+		// NEXT30 ledger parity: store-derived kinds mint
+		// here too. scope.wildcard / scope.multi-root /
+		// asn.known cannot (no scope object / ASN fact at
+		// this layer) and stay signal-absent by name.
+		if lane30SubzoneOf(h.Name, st.Target) != "" {
+			signals["dns.subzone"] = 0.9
+		}
+		if _, ok := lane30HostRedirect(h); ok {
+			signals["host.redirect"] = 0.9
+		}
+		if _, ok := lane30PermutationCandidate(h); ok {
+			signals["host.candidate:permutation"] = 0.85
+		}
+	}
+	// NEXT31 ledger parity: estate-shape kinds mint from
+	// the same store counters as the multiflow layer.
+	if len(lane31ResolvedSubdomains(st.Hosts, st.Target)) >= 3 {
+		signals["host.resolved:multi"] = 0.9
+	}
+	if len(lane31LiveHosts(st.Hosts)) >= 2 {
+		signals["host.live:multi"] = 0.9
 	}
 	loginServices := map[string]bool{
 		"ssh": true, "ftp": true, "telnet": true, "rdp": true,

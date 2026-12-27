@@ -74,9 +74,9 @@ func (e Entry) TwinPort() int {
 // against it. It mirrors the switch in cmdHunt (main.go) — if a
 // module is added there, add it here too.
 var KnownModules = []string{
-	"a01", "a05", "h02", "h06", "h05", "h08",
+	"a01", "a05", "h02", "h06", "h05", "burp-otp", "h08",
 	"h16_clientside", "pack-live", "pack-inventory", "ai-pack",
-	"bugclasses", "psw",
+	"share-link", "bugclasses", "psw",
 	"sql-injection-blind", "path-traversal-encoding",
 	"business-logic-client-price", "information-disclosure",
 	"access-control-referer", "api-testing-docs",
@@ -101,11 +101,18 @@ var KnownModules = []string{
 	"xs-leak", "xslt-injection", "xxe-injection", "zip-slip",
 }
 
-// DefaultModules is the smoke-tested module set auto runs when the
-// user does not pass --modules and the entry names none.
+// DefaultModules is the module set hunt/auto run when the user
+// does not pass --modules and the entry names none. Lane C
+// (ALLRUN): the default schedules EVERY top-level module,
+// gated ones included (h05/burp-otp --har, h06 --approve
+// graphql, h08 --approve race) -- scheduling is not approval,
+// each gated module named-skips on its own gate instead of
+// reading not-scheduled. Explicit --modules still overrides.
+// Must stay equal to allRunModules() in allrun_laneC.go (test-pinned).
 var DefaultModules = []string{
-	"a01", "a05", "h02", "h16_clientside", "pack-live", "pack-inventory", "ai-pack",
-	"bugclasses", "psw",
+	"a01", "a05", "h02", "h05", "burp-otp", "h06", "h08",
+	"h16_clientside", "pack-live", "pack-inventory", "ai-pack",
+	"share-link", "bugclasses", "psw",
 }
 
 var knownModuleSet = func() map[string]bool {

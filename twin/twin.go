@@ -175,6 +175,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/graphql", s.handleGraphQL)
 	mux.HandleFunc("/cart", s.handleCart)
 	mux.HandleFunc(LabLoginPath, s.handleLabLogin) // NEXT20 lab browser-login (not /api/login)
+	s.registerProfileNext27(mux)                   // NEXT27 muse.ai-profile surface
 	return mux
 }
 
@@ -234,7 +235,7 @@ func (s *Server) handleRoot(w http.ResponseWriter, r *http.Request) {
 	// (page se script-src extraction) twin par hamesha
 	// degraded-empty rehte the -- asal app apna bundle root
 	// se load karti hai. Script tag wahi chain proof karta hai.
-	_, _ = w.Write([]byte(`<html><head><script src="/static/app.js"></script></head><body>SHIKARI Twin — seeded test target. No real data.</body></html>`))
+	_, _ = w.Write([]byte(`<html><head><script src="/static/app.js"></script><script src="/static/chat.js"></script></head><body>SHIKARI Twin — seeded test target. No real data.</body></html>`))
 }
 
 // handlePublic is the SEEDED H13 signal: the response becomes

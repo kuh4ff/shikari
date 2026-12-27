@@ -238,8 +238,13 @@ func multiflowSignals(f multiflowFacts) []multiflow.Signal {
 
 	// Inventory-shaped signals on the target host.
 	if target != "" {
-		jsBundles, routes := 0, 0
+		jsBundles, routes, spaChunks := 0, 0, 0
+		seenChunk := map[string]bool{}
 		for _, ep := range f.Inv.Endpoints {
+			if spaChunkPath(ep.Path) && !seenChunk[strings.ToLower(ep.Path)] {
+				seenChunk[strings.ToLower(ep.Path)] = true
+				spaChunks++
+			}
 			kind := ep.Kind
 			if kind == "" {
 				kind = discovery.EndpointKind(ep.Path, ep.Protocol)
@@ -249,6 +254,17 @@ func multiflowSignals(f multiflowFacts) []multiflow.Signal {
 			} else if kind != "static" {
 				routes++
 			}
+		}
+		// NEXT27: hashed bundle chunks are SPA evidence even
+		// when API routes are many and httpx tech missed the
+		// framework (muse.ai-profile twin: 2 chunks, tech
+		// only server banner, old shell rule never minted).
+		if spaChunks >= 2 {
+			sigs = append(sigs, multiflow.Signal{
+				Kind: "surface.spa", Target: target,
+				Fingerprint: multiflow.Fingerprint(target, "spa-chunks", strconv.Itoa(spaChunks)),
+				Attrs:       map[string]string{"via": "hashed-bundle-chunks", "chunks": strconv.Itoa(spaChunks)},
+			})
 		}
 		// SPA shell shape: many bundles, almost no routes.
 		if jsBundles >= 5 && routes <= 2 {

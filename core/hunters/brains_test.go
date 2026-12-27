@@ -9,25 +9,25 @@ import (
 )
 
 // TestBrainsCoverTruth is the load-bearing test: the registry must
-// cover exactly the 121 truth hunters (H01–H60 + BC01–BC46 +
+// cover exactly the 122 truth hunters (H01–H61 + BC01–BC46 +
 // PSW01–PSW15). A hunter without a brain entry fails the build.
 func TestBrainsCoverTruth(t *testing.T) {
 	r, err := LoadEmbedded()
 	if err != nil {
 		t.Fatalf("embedded brains registry failed to load: %v", err)
 	}
-	if got := len(r.Hunters); got != 121 {
-		t.Fatalf("brains cover %d hunters, want 121", got)
+	if got := len(r.Hunters); got != 122 {
+		t.Fatalf("brains cover %d hunters, want 122", got)
 	}
-	if r.TruthTotal != 121 {
-		t.Fatalf("truth_total = %d, want 121", r.TruthTotal)
+	if r.TruthTotal != 122 {
+		t.Fatalf("truth_total = %d, want 122", r.TruthTotal)
 	}
 	for _, id := range TruthIDs() {
 		if r.ByID(id) == nil {
 			t.Errorf("truth hunter %s has no brain entry", id)
 		}
 	}
-	if got, want := r.Counts, map[string]int{"H": 60, "BC": 46, "PSW": 15}; !mapsEqual(got, want) {
+	if got, want := r.Counts, map[string]int{"H": 61, "BC": 46, "PSW": 15}; !mapsEqual(got, want) {
 		t.Errorf("family counts = %v, want %v", got, want)
 	}
 }
@@ -55,8 +55,8 @@ func TestBrainsMatchDisk(t *testing.T) {
 	if err != nil {
 		t.Fatalf("brains.json on disk failed to load: %v", err)
 	}
-	if len(r.Hunters) != 121 {
-		t.Fatalf("brains.json on disk covers %d hunters, want 121", len(r.Hunters))
+	if len(r.Hunters) != 122 {
+		t.Fatalf("brains.json on disk covers %d hunters, want 122", len(r.Hunters))
 	}
 }
 
@@ -208,6 +208,7 @@ func TestBrainsByModule(t *testing.T) {
 		"h06":            {"H06"},
 		"h08":            {"H08"},
 		"h16_clientside": {"H16"},
+		"share-link":     {"H61"},
 		"ai-pack":        {"H17", "H37", "H38", "H39", "H44", "H45", "H51"},
 	}
 	for mod, want := range cases {

@@ -81,6 +81,9 @@ var autoApproveGateClasses = []string{
 	// unapproved na rahe; registry me wo flows ab nahi.
 	"network-enum", "mail-send", "secret-validation",
 	"cloud-write", "extract", "detect", "write", "capture",
+	// NEXT31 H61: share-write write-probe gate (approveHas
+	// covered it by construction; map consumers now name it).
+	"share-write",
 }
 
 // autoApproveOn reports whether this run explicitly opted

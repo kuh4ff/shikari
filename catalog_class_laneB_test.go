@@ -19,8 +19,8 @@ func laneBRows(t *testing.T) []registryRow {
 	t.Helper()
 	m := &bundleModel{Target: "example.test"}
 	rows := buildRegistryAccounting(m, &journalData{ArtifactFiles: map[string][]byte{}})
-	if len(rows) != 273 {
-		t.Fatalf("registry rows = %d, want 273 (152 tools + 121 hunters)", len(rows))
+	if len(rows) != 274 {
+		t.Fatalf("registry rows = %d, want 274 (152 tools + 122 hunters)", len(rows))
 	}
 	return rows
 }
@@ -57,8 +57,8 @@ func TestLaneBCatalogCensus(t *testing.T) {
 		}
 		total += byClass[class]
 	}
-	if total != 152 || hunters != 121 || total+hunters != 273 {
-		t.Errorf("census total=%d hunters=%d, want 152+121=273", total, hunters)
+	if total != 152 || hunters != 122 || total+hunters != 274 {
+		t.Errorf("census total=%d hunters=%d, want 152+122=274", total, hunters)
 	}
 	for _, class := range toolClassOrder {
 		if toolClassMeaningHinglish(class) == "" {
@@ -139,8 +139,8 @@ func TestLaneBNonWebRowsNamedReasonAction(t *testing.T) {
 func TestLaneBReportMDClassHisaab(t *testing.T) {
 	m := &bundleModel{Target: "example.test", Registry: laneBRows(t)}
 	md := professionalReportMD(m)
-	if n := strings.Count(md, "- registry-row "); n != 273 {
-		t.Errorf("report.md registry rows = %d, want 273", n)
+	if n := strings.Count(md, "- registry-row "); n != 274 {
+		t.Errorf("report.md registry rows = %d, want 274", n)
 	}
 	for _, want := range []string{
 		"Tool classes -- catalog ka hisaab",

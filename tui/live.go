@@ -3025,7 +3025,7 @@ func (m LiveModel) centerContent(g layoutGeom) (string, bool, []string) {
 		// means summary, never blank.
 		lines := []string{
 			fmt.Sprintf("confirmed %d · candidates %d · rejected %d · endpoints %d",
-				m.sum.Confirmed, m.sum.Candidates, m.sum.Rejected, m.sum.Endpoints),
+				m.sum.Confirmed, m.sum.CandidatesUnconfirmed, m.sum.Rejected, m.sum.Endpoints),
 		}
 		if m.finished && m.runErr != nil {
 			lines = append(lines, "HUNT FINISHED WITH ERROR - see strip above; q = results, R = report")
@@ -3157,8 +3157,13 @@ func (m LiveModel) findingsCenter(g layoutGeom, maxContent int) (string, bool, [
 		}
 		head = []string{
 			"HUNT FINISHED — " + outcome,
-			fmt.Sprintf("  endpoints %d · candidates %d · confirmed %d · rejected %d",
-				m.sum.Endpoints, m.sum.Candidates, m.sum.Confirmed, m.sum.Rejected),
+			fmt.Sprintf("  endpoints %d · candidates %d unconfirmed · confirmed %d · rejected %d",
+				m.sum.Endpoints, m.sum.CandidatesUnconfirmed, m.sum.Confirmed, m.sum.Rejected),
+		}
+		// NEXT27-FE: unreachable truth on the finished head —
+		// a DNS-fail hunt must never read as clean.
+		if line := m.sum.NotProbedLine(); line != "" {
+			head = append(head, "  ⚠ "+line)
 		}
 		if m.crashLog != "" {
 			head = append(head, "  scan crashed — crash log: "+m.crashLog)
@@ -3255,6 +3260,11 @@ func (m LiveModel) phaseEmptyLines(g layoutGeom) []string {
 			m.sum.Endpoints, m.sum.Candidates, m.sum.Confirmed, m.sum.Rejected),
 		fmt.Sprintf("  params %d · forms %d · roles %d · reqs %d · payloads %d",
 			m.sum.Params, m.sum.Forms, m.sum.RolesMeasured, m.evReq, m.evPay),
+	}
+	// NEXT27-FE: mid-run unreachable warning (threshold in
+	// TargetNotAnsweringLine) — know at exchange 20, not 142.
+	if line := m.sum.TargetNotAnsweringLine(); line != "" {
+		lines = append(lines, "  ⚠ "+line)
 	}
 	if h, t := m.currentHunter(), m.currentTool(); h != "" || t != "" {
 		lines = append(lines, "  now: "+strings.TrimSpace(h+" · "+t))

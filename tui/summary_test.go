@@ -68,8 +68,10 @@ func TestLoadSummaryCounts(t *testing.T) {
 	if sum.Confirmed != 2 {
 		t.Fatalf("want 2 confirmed (stale labelled row demoted), got %d", sum.Confirmed)
 	}
-	if sum.Candidates != 4 {
-		t.Fatalf("want 4 candidates (3 + 1 demoted stale row), got %d", sum.Candidates)
+	// NEXT27-FE distinct partitions: universe 3 + 1 demoted
+	// = 4 Candidates, minus 2 confirmed = 2 unconfirmed.
+	if sum.Candidates != 4 || sum.CandidatesUnconfirmed != 2 {
+		t.Fatalf("want universe 4 / unconfirmed 2, got %d/%d", sum.Candidates, sum.CandidatesUnconfirmed)
 	}
 	if len(sum.CandidatesArr) != 4 {
 		t.Fatalf("want demoted row back in CandidatesArr (3+1), got %d", len(sum.CandidatesArr))

@@ -1,9 +1,9 @@
 package hunters
 
-// Wave9 Phase 3: 121 hunters interconnected + bug-combination
+// Wave9 Phase 3: 122 hunters interconnected + bug-combination
 // chains as a conditional DAG.
 //
-// Substrate: the brains registry (121 = 60 H + 46 BC + 15 PSW).
+// Substrate: the brains registry (122 = 61 H + 46 BC + 15 PSW).
 // Every hunter gets a contract — family (6), consumes (asset kinds
 // + predicates), emits (candidate kinds + unlocked positions),
 // needs (sessions/OAST/approve). A hunter with empty consumes
@@ -74,6 +74,7 @@ var explicitFamily = map[string]string{
 	"H16": FamInject, "H13": FamInject, "H14": FamInject,
 	"PSW04": FamRecon, "BC04": FamRecon, "H32": FamRecon,
 	"H01": FamAuthz, "H31": FamAuthz, "BC30": FamAuthz, "BC24": FamAuthz, "PSW05": FamAuthz,
+	"H61": FamAuthz,
 	"H15": FamAuth, "H09": FamAuth, "PSW15": FamAuth, "PSW12": FamAuth,
 	"H06": FamJSAPI, "H02": FamJSAPI, "BC01": FamJSAPI, "PSW06": FamJSAPI,
 }
@@ -235,6 +236,20 @@ func contractForBrain(b Brain) HunterContract {
 		c.Passive = true
 		c.Feedback = []string{"candidate-evidenced"}
 	}
+	if b.ID == "H61" {
+		// NEXT31 share-link contract, exact shape (generic FamAuthz
+		// object-id/SessionPair would misstate it): consumes ONLY
+		// own inventory share links + inventory sibling /api/
+		// resources, guest/test-a/test-b matrix (sessions optional,
+		// guest-only named thinner), write probe approve-gated.
+		c.Consumes = []string{"Endpoint:share-link-own", "Endpoint:api-sibling-inventory"}
+		c.Emits = []string{"Candidate:share-scope", "position:other-user-data"}
+		c.Sessions = "triple"
+		c.Approve = "write"
+		c.Granularity = "per-share-link"
+		c.Feedback = []string{"candidate-evidenced", "position-granted"}
+		c.ParamClasses = nil // inventory share-link queued, never param-sprayed
+	}
 	// Needs from the brain's own env/payload declarations.
 	for _, e := range b.Env {
 		switch e.Kind {
@@ -277,7 +292,7 @@ func appendUnique(s []string, v string) []string {
 	return append(s, v)
 }
 
-// HunterContracts generates contracts for all 121 registry hunters.
+// HunterContracts generates contracts for all 122 registry hunters.
 func HunterContracts() ([]HunterContract, error) {
 	reg, err := LoadEmbedded()
 	if err != nil {
@@ -291,11 +306,11 @@ func HunterContracts() ([]HunterContract, error) {
 	return out, nil
 }
 
-// ValidateHunterContracts: 121/121, family counts sum to 121,
+// ValidateHunterContracts: 122/122, family counts sum to 122,
 // empty consumes/emits = 0.
 func ValidateHunterContracts(all []HunterContract) (map[string]int, error) {
-	if len(all) != 121 {
-		return nil, fmt.Errorf("hunters: contracts %d want 121", len(all))
+	if len(all) != 122 {
+		return nil, fmt.Errorf("hunters: contracts %d want 122", len(all))
 	}
 	fam := map[string]int{}
 	seen := map[string]bool{}
@@ -328,8 +343,8 @@ func ValidateHunterContracts(all []HunterContract) (map[string]int, error) {
 	for _, n := range fam {
 		sum += n
 	}
-	if sum != 121 {
-		return nil, fmt.Errorf("hunters: family counts sum %d want 121", sum)
+	if sum != 122 {
+		return nil, fmt.Errorf("hunters: family counts sum %d want 122", sum)
 	}
 	return fam, nil
 }

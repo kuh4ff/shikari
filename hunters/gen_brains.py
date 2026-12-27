@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Generate hunters/brains.json — one execution profile ("brain") per
-SHIKARI hunter (121: H01-H60 + BC01-BC46 + PSW01-PSW15).
+SHIKARI hunter (122: H01-H61 + BC01-BC46 + PSW01-PSW15).
 
 Ground truth sources (read, never invented):
-  - plan/04-TEST-ENGINE.md §2: canonical H01-H60 names + one-liners.
+  - plan/04-TEST-ENGINE.md §2: canonical H01-H61 names + one-liners.
   - modules/bugclasses/*/Meta() and modules/psw/*/Meta(): BC/PSW
     ID, slug, name, CWE, ceiling, mode, summary — extracted by regex.
   - modules/pack/live.go + inventory.go: the severity/CWE each pack
@@ -156,6 +156,8 @@ H = {
          "CWE-200", "Info", "advisory", "validate", "main.go"),
  "H60": ("Document Truth Hunter", "Plan vs code -> truth-drift candidate.",
          "CWE-200", "Info", "pipeline", "truth", "modules/h60_truth"),
+ "H61": ("Share-Link Scope Hunter", "Own share links -> extra-scope / token-replay / expired-revoked scope-creep candidate (guest + test-a + test-b matrix).",
+         "CWE-862", "High", "probe", "share-link", "modules/share_link"),
 }
 
 # ---------------------------------------------------------------- skip taxonomy
@@ -703,12 +705,31 @@ h_override("H59",
              "note": "Advisory only. A bad score never confirms or rejects a finding."},
     [skip("advisory-only", "All scores are inside the canonical sets — nothing to annotate.")])
 h_override("H60",
-    ["Read the canonical hunter list from plan/04-TEST-ENGINE.md (H01-H60, BC01-BC46, PSW01-PSW15).",
+    ["Read the canonical hunter list from plan/04-TEST-ENGINE.md (H01-H61, BC01-BC46, PSW01-PSW15).",
      "Verify each hunter has an implementation path on disk (modules/ map in modules/h60_truth).",
      "Report covered vs missing; a missing hunter is a truth drift, not a silent gap."],
     [env("config-file", "plan/04-TEST-ENGINE.md", "Canonical hunter list")],
     NO_PAY, STD_VALIDATION,
     [skip("config-missing", "Plan file not found — truth cannot be checked.")])
+h_override("H61",
+    ["Select ONLY own share links already in the inventory (/share/<token> or share query) plus inventory sibling /api/ resources; never guess, enumerate or mutate an id or token (the only derived URL is <own link>/edit).",
+     "Guest read of the shared object is intended scope, never a finding; record the guest vs test-a vs test-b status matrix per link (sessions absent = guest-only, named thinner).",
+     "Angles: extra-scope fields in the share response, X-Share-Token replay onto collection and cross-object sibling resources, read link reaching an edit surface, expired/revoked link still serving content.",
+     "Write probe (POST <link>/edit) runs ONLY with --approve share-write; without it ran 0 and the edit surface stays surface-only, write not proven.",
+     "Every angle needs two independent signals plus a passed clean-link/no-token control, else needs-review, never High. Raw token never printed or recorded — sha256:<8hex> only."],
+    INV + [env("session", "config/sessions.json:test-a", "Live test-account session A for the guest/test-a/test-b matrix (own test account)", True),
+           env("session", "config/sessions.json:test-b", "Live test-account session B for the guest/test-a/test-b matrix (own test account)", True),
+           env("approval", "share-write", "hunt --approve share-write gates ONLY the POST edit write probe; read angles run without it", True),
+           env("twin-route", "twin /share/<token> seeded links", "Seeded twin share links (leak + clean + expired/revoked + dead control)", True)],
+    NO_PAY,
+    {"method": "two-signal + clean control per angle, then validate reconfirm from inventory (candidate URL is token-masked; a generic re-GET never confirms) behind the share-scope registry gate (control marker mandatory, fail-closed)",
+     "control": "clean own share link (shared object only, edit denied, token replay denied) + no-token guest denial + dead link 410",
+     "independent": True,
+     "note": "The registry gate / reconfirm is a different code path from the hunter prober — H61 never confirms its own output. Control pending or failed keeps the candidate needs-review."},
+    [skip("no-surface", "No own share link in the inventory — named skip, never clean; create a share link in the own test account, add it to the inventory, re-run."),
+     skip("approval-missing", "No --approve share-write — write probe not sent (ran 0); read angles still run, edit surface only, write not proven."),
+     skip("out-of-scope-host", "Share link host outside scope.yaml — named skip, never probed."),
+     skip("no-two-live-sessions", "test-a/test-b sessions absent — matrix is guest-only and named thinner, never faked.")])
 
 # ---------------------------------------------------------------- BC/PSW defaults
 # Extra env needs beyond the inventory, keyed by hunter ID.
@@ -821,7 +842,7 @@ def main():
                 sys.exit(1)
             hunters.append(bc_psw_brain(meta[hid]))
     # Coverage gate: the registry must cover exactly the truth set.
-    want = {f"H{i:02d}" for i in range(1, 61)} | {f"BC{i:02d}" for i in range(1, 47)} | {f"PSW{i:02d}" for i in range(1, 16)}
+    want = {f"H{i:02d}" for i in range(1, 62)} | {f"BC{i:02d}" for i in range(1, 47)} | {f"PSW{i:02d}" for i in range(1, 16)}
     got = {h["id"] for h in hunters}
     assert len(hunters) == len(got), "duplicate hunter id"
     assert got == want, f"coverage gap: missing={sorted(want-got)} extra={sorted(got-want)}"
@@ -837,8 +858,8 @@ def main():
         for s in h["skips"]:
             assert s["code"] in codes, f'{h["id"]}: unknown skip code {s["code"]}'
     doc = {"version": 1, "schema": "shikari-brains/1",
-           "truth_total": 121, "counts": {"H": 60, "BC": 46, "PSW": 15},
-           "sources": ["plan/04-TEST-ENGINE.md §2 (H01-H60)",
+           "truth_total": 122, "counts": {"H": 61, "BC": 46, "PSW": 15},
+           "sources": ["plan/04-TEST-ENGINE.md §2 (H01-H61)",
                        "modules/bugclasses/*/Meta() (BC01-BC46)",
                        "modules/psw/*/Meta() (PSW01-PSW15)",
                        "modules/pack/live.go + inventory.go (pack severity/CWE)",

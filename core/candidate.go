@@ -2,7 +2,7 @@ package core
 
 import "strings"
 
-// Candidate is the single output format of every hunter (H01–H60).
+// Candidate is the single output format of every hunter (H01–H61).
 // A candidate is NOT a finding: it must pass 3-pass validation (L8)
 // before it reaches findings/ or a report. See plan/04-TEST-ENGINE.md.
 type Candidate struct {

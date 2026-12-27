@@ -1013,6 +1013,14 @@ func setupStepSessions(home string, opts setupOpts, sio *setupIO) setupSignal {
 			sio.printf("  %s stored (value never shown). %s\n", role, sig.Detail)
 		case "s", "skip", "n", "no":
 			sio.printf("  skipped %s - consequence: %s\n", role, consequence)
+			// NEXT27-FE: skipping a required role makes the
+			// pair impossible — asking test-b/test-c/test-admin
+			// after test-a was skipped is dead questioning.
+			// Stop the loop; capture can resume next session.
+			if required {
+				sio.printf("  IDOR pair incomplete without %s — not asking the remaining roles; capture later by starting a new session for this target\n", role)
+				return sessionsSignal(home)
+			}
 		default:
 			sio.ask(fmt.Sprintf("  press Enter when %s is captured: ", role))
 			sig = sessionsSignal(home)

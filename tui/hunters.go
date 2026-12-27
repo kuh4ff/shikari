@@ -67,7 +67,8 @@ type hunterRow struct {
 var moduleSlugs = map[string]bool{
 	"a01": true, "a05": true, "h02": true, "h05": true, "h06": true,
 	"h08": true, "h16_clientside": true, "pack-live": true,
-	"pack-inventory": true, "ai-pack": true, "bugclasses": true, "psw": true,
+	"pack-inventory": true, "ai-pack": true, "share-link": true,
+	"bugclasses": true, "psw": true,
 }
 
 func resolveBrainsPath() string {
@@ -97,7 +98,7 @@ func resolveBrainsPath() string {
 // the exe-relative/cwd candidates - the update/dev override);
 // otherwise the embedded registry (core/hunters LoadEmbedded)
 // is the fallback, so an installed exe alone on PATH still
-// shows all 121 hunters instead of an empty board (P1-3/B6).
+// shows all 122 hunters instead of an empty board (P1-3/B6).
 // A disk file that exists but does not parse falls through to
 // embedded rather than blanking the board.
 func loadHunterRegistry() []hunterBrain {

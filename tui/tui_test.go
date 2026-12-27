@@ -38,8 +38,10 @@ func TestLoadSummaryFixture(t *testing.T) {
 	if !s.Scanned || s.Target != "example.test" || s.Endpoints != 2 {
 		t.Fatalf("summary mismatch: %+v", s)
 	}
-	if s.Candidates != 2 || s.Confirmed != 1 || s.Rejected != 1 {
-		t.Fatalf("counts mismatch: cand=%d conf=%d rej=%d", s.Candidates, s.Confirmed, s.Rejected)
+	// NEXT27-FE distinct partitions: Candidates = universe
+	// (2 = 1 confirmed + 1 rejected), unconfirmed = 0.
+	if s.Candidates != 2 || s.CandidatesUnconfirmed != 0 || s.Confirmed != 1 || s.Rejected != 1 {
+		t.Fatalf("counts mismatch: cand=%d unconf=%d conf=%d rej=%d", s.Candidates, s.CandidatesUnconfirmed, s.Confirmed, s.Rejected)
 	}
 	if s.PerHunter["a01_access"] != 1 || s.PerHunter["a05_config"] != 1 {
 		t.Fatalf("per-hunter mismatch: %v", s.PerHunter)
@@ -67,7 +69,7 @@ func TestLoadSummaryEmptyDir(t *testing.T) {
 
 func TestPlainTextFixture(t *testing.T) {
 	txt := LoadSummary(fixtureDir(t)).PlainText()
-	for _, want := range []string{"example.test", "endpoints: 2", "candidates: 2", "confirmed findings: 1", "a01_access", "EV-H01-001"} {
+	for _, want := range []string{"example.test", "endpoints: 2", "candidates: 0 unconfirmed (2 universe)", "confirmed findings: 1", "EV-H01-001"} {
 		if !strings.Contains(txt, want) {
 			t.Fatalf("plain text missing %q:\n%s", want, txt)
 		}
@@ -119,8 +121,8 @@ func TestDashboardKeys(t *testing.T) {
 func TestDashboardRefresh(t *testing.T) {
 	dir := fixtureDir(t)
 	m := NewDashboardModel(dir)
-	if m.sum.Candidates != 2 {
-		t.Fatalf("want 2 candidates, got %d", m.sum.Candidates)
+	if m.sum.Candidates != 2 || m.sum.CandidatesUnconfirmed != 0 {
+		t.Fatalf("want universe 2 / unconfirmed 0, got %d/%d", m.sum.Candidates, m.sum.CandidatesUnconfirmed)
 	}
 	writeFile(t, dir, "candidates.json", `[]`)
 	writeFile(t, dir, "findings.json", `[]`)

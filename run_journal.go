@@ -25,8 +25,8 @@ package main
 // journal: journal/run-journal.jsonl + journal/registry-
 // accounting.json + full log artifacts ship in every bundle and
 // are covered by manifest/SHA256SUMS. Counts are computed from
-// the journal with distinct-count + dedup stated. All 374
-// registry rows (253 catalog tools + 121 hunters) are accounted:
+// the journal with distinct-count + dedup stated. All 274
+// registry rows (152 catalog tools + 122 hunters) are accounted:
 // ran / skipped-why / blocked-why / failed / timeout /
 // not-applicable-why / no-record-why. Zero silent absence.
 
@@ -85,7 +85,7 @@ type journalRecord struct {
 }
 
 // registryRow accounts for exactly one registry row
-// (152 catalog tools + 121 hunters = 273 post
+// (152 catalog tools + 122 hunters = 274 post
 // delete-catalog; 244+121=365 tha 0.152 par).
 type registryRow struct {
 	ID   string `json:"id"`   // tool name or hunter ID (H01/BC01/PSW01)
@@ -684,6 +684,18 @@ func redactArgvBundle(argv []string) []string {
 
 // journalCounts: distinct-count summary computed FROM the journal.
 // Distinct = distinct (kind,name) pairs; invocations = records.
+// sameModuleKey: NEXT31 H61 join bug -- candidate module
+// "share_link" (underscore, Go package) vs brain slug/module
+// "share-link" (hyphen, --modules key) never matched, so the
+// census row would read no-evidence even when H61 ran and
+// produced candidates. Hyphen/underscore are one identity.
+func sameModuleKey(a, b string) bool {
+	norm := func(s string) string {
+		return strings.ReplaceAll(strings.ToLower(strings.TrimSpace(s)), "_", "-")
+	}
+	return norm(a) == norm(b)
+}
+
 // moduleAliasKeys returns every identity key one module
 // string may be counted under: itself, bc_-stripped slug,
 // hunter ID for that slug/module, tools_-stripped tool name,
@@ -705,6 +717,8 @@ func moduleAliasKeys(module string) []string {
 	slug := strings.TrimPrefix(strings.TrimPrefix(low, "bc_"), "bc-")
 	slug = strings.TrimPrefix(strings.TrimPrefix(slug, "psw_"), "psw-")
 	add(slug)
+	add(strings.ReplaceAll(slug, "_", "-"))
+	add(strings.ReplaceAll(slug, "-", "_"))
 	add("bc_" + slug)
 	add("psw_" + slug)
 	add(strings.TrimPrefix(low, "tools_"))
@@ -712,9 +726,10 @@ func moduleAliasKeys(module string) []string {
 	add(canonicalToolName(module))
 	if reg, err := hunters.LoadEmbedded(); err == nil {
 		for _, b := range reg.All() {
-			if strings.EqualFold(b.Module, slug) || strings.EqualFold(b.Slug, slug) || strings.EqualFold(b.ID, module) {
+			if sameModuleKey(b.Module, slug) || sameModuleKey(b.Slug, slug) || strings.EqualFold(b.ID, module) {
 				add(b.ID)
 				add(b.Slug)
+				add(strings.ReplaceAll(strings.ToLower(b.Slug), "-", "_"))
 				add(b.Module)
 				add("bc_" + strings.ToLower(b.Module))
 			}
@@ -736,7 +751,7 @@ func canonicalModuleIdentity(module string) string {
 	slug = strings.TrimPrefix(strings.TrimPrefix(slug, "psw_"), "psw-")
 	if reg, err := hunters.LoadEmbedded(); err == nil {
 		for _, b := range reg.All() {
-			if strings.EqualFold(b.ID, module) || strings.EqualFold(b.Module, slug) || strings.EqualFold(b.Slug, slug) {
+			if strings.EqualFold(b.ID, module) || sameModuleKey(b.Module, slug) || sameModuleKey(b.Slug, slug) {
 				return b.ID
 			}
 		}
@@ -1301,7 +1316,7 @@ func alsoMissingNote(status, reason, name string, snap *resolutionSnapshot) stri
 }
 
 // buildRegistryAccounting accounts for every registry row:
-// catalog tools + hunters (244 + 121 = 365 at 0.146; counts
+// catalog tools + hunters (152 + 122 = 274; 244 + 121 = 365 at 0.146; counts
 // derive from the live catalog/registry, never hard-coded). Evidence is matched by
 // tool name/binary, hunter ID/slug/module, journal records,
 // scorecard rows and candidate modules. A row with no evidence
@@ -1717,7 +1732,8 @@ func hunterEvidenceKeys(id, slug string) []string {
 	case "", "pack-live", "pack-inventory", "ai-pack", "bugclasses", "psw":
 		return keys
 	}
-	return append(keys, slug, "bc_"+slug, "bc-"+slug, "psw_"+slug, "psw-"+slug)
+	return append(keys, slug, strings.ReplaceAll(slug, "-", "_"),
+		"bc_"+slug, "bc-"+slug, "psw_"+slug, "psw-"+slug)
 }
 
 // isProbeArgvMain mirrors core.isProbeArgv for the journal

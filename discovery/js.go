@@ -19,6 +19,10 @@ func ExtractJSAPIs(body, base string) []string {
 	seen := map[string]bool{}
 	var out []string
 	add := func(ref string) {
+		// NEXT27: ${id} mid-path becomes the {id} slot, suffix
+		// kept — cutting here starved BOLA hunters of chat/file
+		// object routes on SPA targets.
+		ref = strings.ReplaceAll(normalizeTemplateSlots(ref), "={id}", "=")
 		if ref == "" {
 			return
 		}
@@ -65,7 +69,7 @@ func ExtractJSAPIs(body, base string) []string {
 // href:"/dashboard", router.push('/register'). Template literals
 // (backticks) count too — Next.js emits route strings in all three
 // quote styles.
-var jsRouteRe = regexp.MustCompile("[\"'`](/(?:[A-Za-z0-9][A-Za-z0-9_-]*/?)+)[\"'`]")
+var jsRouteRe = regexp.MustCompile("[\"'`]((?:/(?:[A-Za-z0-9][A-Za-z0-9_-]*|\\$\\{[^}]+\\}))+/?)['\"`]")
 
 // validJSRoute is the shape filter for a candidate app route.
 // It rejects what is provably not a page route, before any live
@@ -108,7 +112,7 @@ func ExtractJSRoutes(body string) []string {
 	seen := map[string]bool{}
 	var out []string
 	for _, m := range jsRouteRe.FindAllStringSubmatch(body, -1) {
-		p := strings.TrimSuffix(m[1], "/")
+		p := strings.TrimSuffix(normalizeTemplateSlots(m[1]), "/")
 		if p == "" || p == "/" || seen[p] {
 			continue
 		}

@@ -127,6 +127,22 @@ blocked_paths: []
 			{Subdomain: "127.0.0.1", Method: "GET", Path: "/oauth/authorize", URL: base + "/oauth/authorize", Protocol: "rest", Source: "twin"},
 			{Subdomain: "127.0.0.1", Method: "GET", Path: "/graphql", URL: base + "/graphql", Protocol: "graphql", Source: "twin"},
 			{Subdomain: "127.0.0.1", Method: "GET", Path: "/cart", URL: base + "/cart", Forms: []discovery.Form{{Action: "/cart", Method: "POST", Inputs: []string{"productId", "quantity", "price"}}}, Protocol: "rest", Source: "twin"},
+			// NEXT30 share-link profile rows (muse.ai-profile
+			// twin): own share links (seeded creep + clean
+			// controls + expired/revoked pairs) and the sibling
+			// resources a creeping token must not reach. At the
+			// END: the head order is load-bearing (plan/39).
+			{Subdomain: "127.0.0.1", Method: "GET", Path: "/api/chats", URL: base + "/api/chats", Protocol: "rest", Source: "twin"},
+			{Subdomain: "127.0.0.1", Method: "GET", Path: "/api/chats/101", URL: base + "/api/chats/101", Protocol: "rest", Source: "twin"},
+			{Subdomain: "127.0.0.1", Method: "/api/chats/102", URL: base + "/api/chats/102", Protocol: "rest", Source: "twin"},
+			{Subdomain: "127.0.0.1", Method: "GET", Path: "/api/connectors", URL: base + "/api/connectors", Protocol: "rest", Source: "twin"},
+			{Subdomain: "127.0.0.1", Method: "GET", Path: "/api/files/201/download", URL: base + "/api/files/201/download", Protocol: "rest", Source: "twin"},
+			{Subdomain: "127.0.0.1", Method: "GET", Path: "/share/seeded-share-token", URL: base + "/share/seeded-share-token", Protocol: "rest", Source: "twin"},
+			{Subdomain: "127.0.0.1", Method: "GET", Path: "/share/clean-token", URL: base + "/share/clean-token", Protocol: "rest", Source: "twin"},
+			{Subdomain: "127.0.0.1", Method: "GET", Path: "/share/expired-share-token", URL: base + "/share/expired-share-token", Protocol: "rest", Source: "twin"},
+			{Subdomain: "127.0.0.1", Method: "GET", Path: "/share/clean-expired-token", URL: base + "/share/clean-expired-token", Protocol: "rest", Source: "twin"},
+			{Subdomain: "127.0.0.1", Method: "GET", Path: "/share/revoked-share-token", URL: base + "/share/revoked-share-token", Protocol: "rest", Source: "twin"},
+			{Subdomain: "127.0.0.1", Method: "GET", Path: "/share/clean-revoked-token", URL: base + "/share/clean-revoked-token", Protocol: "rest", Source: "twin"},
 		},
 	}
 	if err := discovery.WriteInventory(dir, inv); err != nil {

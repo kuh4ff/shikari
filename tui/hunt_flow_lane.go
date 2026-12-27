@@ -485,7 +485,7 @@ func sortedKeys(m map[string]bool) []string {
 
 // huntFamilyLines renders per-family hunter coverage: distinct
 // hunters done/skipped/running over the family registry total.
-// The denominator is the full 121-hunter registry - shrinking it
+// The denominator is the full 122-hunter registry - shrinking it
 // to make coverage look bigger is exactly the lie this prevents.
 func huntFamilyLines(_ []HuntPhaseLive, done, skipped, running map[string]bool) (lane, family []string) {
 	contracts, err := hunters.HunterContracts()

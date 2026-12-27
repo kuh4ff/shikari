@@ -6,8 +6,8 @@ import (
 	"testing"
 )
 
-// G3.1 registry census: 121 contracts, families sum 121.
-func TestWave9Phase3HunterRegistry121(t *testing.T) {
+// G3.1 registry census: 122 contracts, families sum 122.
+func TestWave9Phase3HunterRegistry122(t *testing.T) {
 	all, err := HunterContracts()
 	if err != nil {
 		t.Fatal(err)
@@ -207,6 +207,6 @@ func TestWave9Phase3DeepChainCoverage(t *testing.T) {
 			t.Fatalf("family %s in no chain", f)
 		}
 	}
-	t.Logf("chain coverage: %d/121 hunters in 22 chains, family participation %v, uncovered %d named in report",
-		len(inChain), familyInChains, 121-len(inChain))
+	t.Logf("chain coverage: %d/122 hunters in 22 chains, family participation %v, uncovered %d named in report",
+		len(inChain), familyInChains, 122-len(inChain))
 }

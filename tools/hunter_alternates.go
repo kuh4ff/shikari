@@ -2,14 +2,14 @@ package tools
 
 // Hunter alternate flows (remaining Lane B, 19 Dec 2026).
 //
-// Every one of the 121 hunters (H 60 + BC 46 + PSW 15) has a
+// Every one of the 122 hunters (H 61 + BC 46 + PSW 15) has a
 // primary archetype in HunterArchetypeSeeds (Lane C Appendix A,
-// 133 assignments; first code is the primary, a combo second code
+// 135 assignments; first code is the primary, a combo second code
 // is an assignment, not an alternate). This file enumerates the
 // alternate flow each hunter falls back to when its primary is
 // blocked, absent or inconclusive: a different archetype, surface
 // or method, with a named trigger, its own gate class and its own
-// benign control. 138 alternates seeded; 15 hunters carry two or
+// benign control. 139 alternates seeded; 15 hunters carry two or
 // three, the rest exactly one.
 //
 // Gate classes never merge: detect (auto), payload, exploit,
@@ -25,7 +25,7 @@ package tools
 // two independent signals plus a passed benign control plus a
 // recorded baseline, and AI/Luna never confirms or sets severity.
 // An alternate definition is not coverage and not live proof:
-// live per-hunter remains 0/121 until a real hunt proves it.
+// live per-hunter remains 0/122 until a real hunt proves it.
 
 import (
 	"fmt"
@@ -86,8 +86,8 @@ type HunterAlternate struct {
 	IdentifyOnly bool   // identify/inventory ceiling: never confirms alone
 }
 
-// HunterAlternateSeeds is the enumerated alternate table: 138
-// rows covering all 121 hunters. Order is hunter order then
+// HunterAlternateSeeds is the enumerated alternate table: 139
+// rows covering all 122 hunters. Order is hunter order then
 // alt number; selection is deterministic over this order.
 var HunterAlternateSeeds = []HunterAlternate{
 	{HunterID: "H01", AlternateID: "H01.alt1", Archetype: "F-ANON", Surface: "api", Identity: "anon", Trigger: "blocked:no-session", GateClass: "detect", Purpose: "Unauthenticated read of own A-created object: public-by-design vs leak decided by canary visibility, no session needed", Control: "nonexistent-id-anon-404", ManualReason: "", IdentifyOnly: false},
@@ -118,7 +118,7 @@ var HunterAlternateSeeds = []HunterAlternate{
 	{HunterID: "H21", AlternateID: "H21.alt1", Archetype: "F-API", Surface: "api", Identity: "test-a", Trigger: "inconclusive", GateClass: "detect", Purpose: "Own-account data-export field inventory when privacy data-flow mapping inconclusive; own data only", Control: "export-own-fields-only", ManualReason: "inventory-only:data-flow", IdentifyOnly: false},
 	{HunterID: "H22", AlternateID: "H22.alt1", Archetype: "F-PROTO", Surface: "protocol", Identity: "anon", Trigger: "signal-absent", GateClass: "detect", Purpose: "TLS version/cipher protocol probe hand-off when crypto inventory has no signal; weak claim only from protocol proof", Control: "modern-tls-baseline", ManualReason: "inventory-only:crypto-agility", IdentifyOnly: false},
 	{HunterID: "H23", AlternateID: "H23.alt1", Archetype: "F-DOM", Surface: "dom", Identity: "anon", Trigger: "inconclusive", GateClass: "manual", Purpose: "Manual deception-pattern review card of own-scope pages when automated note inconclusive", Control: "benign-page-no-deception-pattern", ManualReason: "advisory:deception-review", IdentifyOnly: true},
-	{HunterID: "H24", AlternateID: "H24.alt1", Archetype: "F-INV", Surface: "report", Identity: "none", Trigger: "degraded-empty", GateClass: "manual", Purpose: "Manual run-continuity audit card when journal accounting degraded; no-record rows named, never hidden", Control: "journal-121-rows-accounted", ManualReason: "pipeline:continuity-audit", IdentifyOnly: true},
+	{HunterID: "H24", AlternateID: "H24.alt1", Archetype: "F-INV", Surface: "report", Identity: "none", Trigger: "degraded-empty", GateClass: "manual", Purpose: "Manual run-continuity audit card when journal accounting degraded; no-record rows named, never hidden", Control: "journal-122-rows-accounted", ManualReason: "pipeline:continuity-audit", IdentifyOnly: true},
 	{HunterID: "H25", AlternateID: "H25.alt1", Archetype: "F-DOM", Surface: "dom", Identity: "anon", Trigger: "signal-absent", GateClass: "detect", Purpose: "Service-worker registration scope check in browser when manifest inventory absent", Control: "no-sw-registration-baseline", ManualReason: "inventory-only:pwa-surface", IdentifyOnly: false},
 	{HunterID: "H26", AlternateID: "H26.alt1", Archetype: "F-DOM", Surface: "dom", Identity: "anon", Trigger: "signal-absent", GateClass: "detect", Purpose: "Extension messaging surface inventory from page JS when no extension endpoint signal", Control: "no-externally-connectable-baseline", ManualReason: "inventory-only:extension-surface", IdentifyOnly: false},
 	{HunterID: "H27", AlternateID: "H27.alt1", Archetype: "F-ANON", Surface: "web", Identity: "anon", Trigger: "signal-absent", GateClass: "detect", Purpose: "WASM module fetch and export inventory from public assets when runtime signal absent", Control: "no-wasm-asset-baseline", ManualReason: "inventory-only:wasm-surface", IdentifyOnly: false},
@@ -157,6 +157,7 @@ var HunterAlternateSeeds = []HunterAlternate{
 	{HunterID: "H58", AlternateID: "H58.alt2", Archetype: "F-INV", Surface: "offline", Identity: "none", Trigger: "inconclusive", GateClass: "verify-secret", Purpose: "Own-secret validity check via provider safe whoami endpoint, explicit decision only; never data access with found key", Control: "example-key-invalid", ManualReason: "verify-secret:own-secret-only", IdentifyOnly: false},
 	{HunterID: "H59", AlternateID: "H59.alt1", Archetype: "F-INV", Surface: "report", Identity: "none", Trigger: "inconclusive", GateClass: "manual", Purpose: "Manual scoring-calibration review card against confirmed journal evidence; AI never sets severity", Control: "severity-within-registry-ceiling", ManualReason: "advisory:scoring-calibration", IdentifyOnly: true},
 	{HunterID: "H60", AlternateID: "H60.alt1", Archetype: "F-INV", Surface: "report", Identity: "none", Trigger: "inconclusive", GateClass: "manual", Purpose: "Manual document-truth audit card: every report claim traced to journal ref", Control: "claim-has-journal-ref", ManualReason: "pipeline:document-truth", IdentifyOnly: true},
+	{HunterID: "H61", AlternateID: "H61.alt1", Archetype: "F-INV", Surface: "web", Identity: "none", Trigger: "surface-absent", GateClass: "manual", Purpose: "Manual share-link inventory card when no own share link is in inventory: create a share link in the own test account, add it to inventory, re-run H61; never guess or enumerate a token", Control: "clean-link-shared-object-only", ManualReason: "pipeline:share-link-inventory", IdentifyOnly: true},
 	{HunterID: "BC01", AlternateID: "BC01.alt1", Archetype: "F-INV", Surface: "offline", Identity: "none", Trigger: "inconclusive", GateClass: "verify-secret", Purpose: "Own-secret validity check via provider safe whoami endpoint when pattern signal inconclusive; hash-only, never data access", Control: "example-key-invalid", ManualReason: "verify-secret:own-secret-only", IdentifyOnly: false},
 	{HunterID: "BC01", AlternateID: "BC01.alt2", Archetype: "F-AUTH-A", Surface: "api", Identity: "test-a", Trigger: "signal-absent", GateClass: "detect", Purpose: "Authenticated bundle key-pattern scan when public bundle has no key signal; value hash-only", Control: "publishable-key-not-secret", ManualReason: "", IdentifyOnly: false},
 	{HunterID: "BC02", AlternateID: "BC02.alt1", Archetype: "F-PARAM", Surface: "web", Identity: "test-a", Trigger: "inconclusive", GateClass: "detect", Purpose: "Reset-token expiry/reuse parameter behaviour on own account when cross-account simulation inconclusive", Control: "expired-token-rejected", ManualReason: "", IdentifyOnly: false},
@@ -264,7 +265,7 @@ func HunterAlternateCoverage() (primaryHunters, alternateHunters, alternates int
 }
 
 // ValidateHunterAlternates enforces the alternate contract:
-// exactly the 121 seeded hunters, each with exactly one primary
+// exactly the 122 seeded hunters, each with exactly one primary
 // (first assignment) and at least one alternate, single-owner
 // alternate ids, distinct purpose per hunter, an alternate
 // archetype distinct from every primary assignment unless its

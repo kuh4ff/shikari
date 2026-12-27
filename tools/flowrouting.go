@@ -560,7 +560,7 @@ var HunterArchetypes = map[string]string{
 }
 
 // HunterArchetypeSeeds maps hunters to archetypes. The full
-// 121-hunter Lane C Appendix A table replaces this placeholder
+// 122-hunter Lane C Appendix A table replaces this placeholder
 // in flowrouting_seed_laneA.go init(); the entries below are the
 // pre-expansion notable seed, kept only as a fallback shape.
 var HunterArchetypeSeeds = map[string][]string{

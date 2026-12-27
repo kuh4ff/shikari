@@ -48,6 +48,10 @@ func Run(inv discovery.Inventory, scope *core.Scope) ([]core.Candidate, []string
 			"Agent memory surface exists. Memory poisoning needs a dedicated check with the user's own data."},
 		{"/agents/", "h39_trust", "Inter-agent endpoint present (trust note)",
 			"Inter-agent surface exists. Trust between agents is the check."},
+		{"/share/", "h17_llm", "Share-link endpoint present (scope-creep note)",
+			"Share link surface exists. Disclosed pattern: a share token granting more than the shared object (files, connectors, other chats). Check with own test-a/test-b shares only; dedicated hunter: hunt --modules share-link (NEXT30) - this row is the presence note, not a finding."},
+		{"/connectors", "h39_trust", "Connector/OAuth endpoint present (trust note)",
+			"Connected-account surface exists. Token scope, disconnect revocation and cross-account connector access need a dedicated check with own accounts only."},
 	}
 	for _, ep := range inv.Endpoints {
 		for _, r := range rules {

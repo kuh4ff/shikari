@@ -168,10 +168,10 @@ func TestSessionModelKeys(t *testing.T) {
 
 func TestDashboardSplitLabels(t *testing.T) {
 	m := NewDashboardModel(fixtureDir(t))
-	if got := m.View().Content; !strings.Contains(got, "Confirmed 1 · Candidates 2 · Rejected 1") {
+	if got := m.View().Content; !strings.Contains(got, "Confirmed 1 · Candidates 0 · Rejected 1") {
 		t.Fatalf("dashboard title must split the three groups:\n%s", got)
 	}
-	if got := m.View().Content; !strings.Contains(got, "[CONFIRMED]") || !strings.Contains(got, "[candidate]") {
+	if got := m.View().Content; !strings.Contains(got, "[CONFIRMED]") || !strings.Contains(got, "[rejected]") {
 		t.Fatalf("dashboard items must carry their status labels:\n%s", got)
 	}
 }

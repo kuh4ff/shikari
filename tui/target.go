@@ -180,6 +180,14 @@ func PickTarget(dir string) (string, error) {
 		return "", fmt.Errorf("target input needs a terminal (stdout is not a TTY)")
 	}
 	existing := ScopeTargetsIn(dir)
+	// NEXT27-FE: a fresh user has no in-scope host, so the
+	// select offered exactly one row ("Type a new target…")
+	// and cost an extra confusing Enter before typing.
+	// Straight to the input; the select only earns its place
+	// when a real choice exists.
+	if len(existing) == 0 {
+		return typeNewTarget()
+	}
 	options := make([]huh.Option[string], 0, len(existing)+1)
 	for _, h := range existing {
 		options = append(options, huh.NewOption(h, h))
@@ -197,33 +205,49 @@ func PickTarget(dir string) (string, error) {
 	}
 	raw := picked
 	if raw == "" {
-		var typed string
-		form2 := huh.NewForm(
-			huh.NewGroup(
-				huh.NewInput().Title("Target (host or URL — any target of your choice)").
-					Description("Example: example.com or https://example.com — only scan hosts you own or that are in an authorized program scope. Next step asks you to confirm before anything is scanned.").
-					Placeholder("example.com").Value(&typed).
-					Validate(func(s string) error {
-						if _, err := core.NormalizeTargetInput(s); err != nil {
-							return err
-						}
-						return nil
-					}),
-			),
-		)
-		if err := runObservedForm("target.type", form2); err != nil {
-			return "", err
-		}
-		raw = typed
+		return typeNewTarget()
 	}
 	if strings.TrimSpace(raw) == "" {
 		return "", nil
 	}
-	host, err := core.NormalizeTargetInput(raw)
-	if err != nil {
+	if _, err := core.NormalizeTargetInput(raw); err != nil {
 		return "", fmt.Errorf("target: %w", err)
 	}
-	return host, nil
+	return raw, nil
+}
+
+// typeNewTarget is the typed-target input. It returns the
+// RAW typed value (validated), not just the bare host:
+// NEXT27-FE found a typed lab URL (http://127.0.0.1:12777)
+// lost its scheme+port here, so seed_origin never reached
+// scope.yaml and the hunt probed the wrong origin. Callers
+// normalize for display/session naming and pass the raw
+// value to ConfirmTarget, which preserves seed_origin.
+func typeNewTarget() (string, error) {
+	var typed string
+	form := huh.NewForm(
+		huh.NewGroup(
+			huh.NewInput().Title("Target (host or URL — any target of your choice)").
+				Description("Example: example.com or https://example.com — only scan hosts you own or that are in an authorized program scope. Next step asks you to confirm before anything is scanned.").
+				Placeholder("example.com").Value(&typed).
+				Validate(func(s string) error {
+					if _, err := core.NormalizeTargetInput(s); err != nil {
+						return err
+					}
+					return nil
+				}),
+		),
+	)
+	if err := runObservedForm("target.type", form); err != nil {
+		return "", err
+	}
+	if strings.TrimSpace(typed) == "" {
+		return "", nil
+	}
+	if _, err := core.NormalizeTargetInput(typed); err != nil {
+		return "", fmt.Errorf("target: %w", err)
+	}
+	return strings.TrimSpace(typed), nil
 }
 
 // ConfirmTarget normalizes raw, shows the host (and the
@@ -295,6 +319,31 @@ func ConfirmInstallConsent(title string) (bool, error) {
 		return false, err
 	}
 	return ok, nil
+}
+
+// ConfirmInstallConsentChoice is the three-way install card
+// (NEXT27-FE): the old card was all-or-nothing — 94 tools /
+// ~2.3 GB or hunt bare — and the smaller core-six step meant
+// leaving the TUI for a CLI flag. Choices: "core" (core six
+// only), "yes" (all missing), "no" (default, download 0,
+// named skips). Install consent only; approve gates are
+// never granted here. Esc/error = "no" via the caller.
+func ConfirmInstallConsentChoice(title string) (string, error) {
+	choice := "no"
+	form := huh.NewForm(
+		huh.NewGroup(
+			huh.NewSelect[string]().Title(withHuntSetupHeader(title)).
+				Options(
+					huh.NewOption("No, hunt without them (named skips) — default", "no"),
+					huh.NewOption("Yes, install core six only, then hunt", "core"),
+					huh.NewOption("Yes, install all missing tools, then hunt", "yes"),
+				).Value(&choice),
+		),
+	)
+	if err := runObservedForm("hunt.install-consent", form); err != nil {
+		return "no", err
+	}
+	return choice, nil
 }
 
 // ConfirmAggressive asks once whether this run uses aggressive

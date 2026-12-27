@@ -127,6 +127,37 @@ func reportArtifactsFresh(dir string) bool {
 	return true
 }
 
+// reportBundleProofFresh is the no-candidates proof
+// (NEXT27-FE): report.md + FINAL bundle.json + bundle dir on
+// disk, with no findings/candidates freshness to compare —
+// validate never ran because there was nothing to validate.
+func reportBundleProofFresh(dir string) bool {
+	if _, err := os.Stat(filepath.Join(dir, "reports", "report.md")); err != nil {
+		return false
+	}
+	proofPath := filepath.Join(dir, "reports", "bundle.json")
+	proofInfo, err := os.Stat(proofPath)
+	if err != nil {
+		return false
+	}
+	if errInfo, err := os.Stat(filepath.Join(dir, "reports", "bundle-error.txt")); err == nil && errInfo.ModTime().After(proofInfo.ModTime()) {
+		return false
+	}
+	data, err := os.ReadFile(proofPath)
+	if err != nil {
+		return false
+	}
+	var proof struct {
+		BundleDir string `json:"bundle_dir"`
+		Final     bool   `json:"final"`
+	}
+	if json.Unmarshal(data, &proof) != nil || !proof.Final || proof.BundleDir == "" {
+		return false
+	}
+	_, err = os.Stat(filepath.Join(proof.BundleDir, "report.md"))
+	return err == nil
+}
+
 // validateArtifactsFresh reports whether validate already ran
 // for the current candidates.json (findings.json at least as
 // new). When true, generation is report-only — e.g. the manual
@@ -226,10 +257,25 @@ func (m *LiveModel) startReportAuto(manual bool) tea.Cmd {
 		return nil
 	}
 	if _, err := os.Stat(filepath.Join(m.dir, "candidates.json")); err != nil {
-		m.reportAutoState = reportAutoSkipped
-		m.reportAutoDetail = "no candidates.json in this run dir — nothing to validate/report"
-		m.lastAction = m.reportAutoStatusLine()
-		return nil
+		// NEXT27-FE: no candidates.json (discover died on an
+		// unreachable target) used to skip the bundle and
+		// print "press R to generate" — but R re-entered this
+		// same guard, a dead key. The report command handles
+		// a missing candidates file honestly (coverage names
+		// the phase not run), and the NOT PROBED bundle is
+		// exactly what the user needs. Report-only, validate
+		// named-skipped.
+		if err := acquireReportAutoLock(m.dir); err != nil {
+			m.reportAutoState = reportAutoFailed
+			m.reportAutoDetail = err.Error()
+			m.lastAction = m.reportAutoStatusLine()
+			return nil
+		}
+		m.reportAutoErrs = nil
+		m.reportAutoState = reportAutoRunning
+		m.reportAutoPhase = "report"
+		m.lastAction = "report bundle: generating — report running (no candidates.json: validate skipped, bundle records the run truth)"
+		return m.reportAutoCmd("report")
 	}
 	if !manual && reportArtifactsFresh(m.dir) {
 		m.reportAutoState = reportAutoDone
@@ -335,7 +381,11 @@ func (m *LiveModel) handleReportAutoPhase(msg reportAutoPhaseMsg) tea.Cmd {
 	m.readEvents()
 	m.refreshLogViewport()
 	m.clampSelections()
-	if len(m.reportAutoErrs) == 0 && !reportArtifactsFresh(m.dir) {
+	proofFresh := reportArtifactsFresh(m.dir)
+	if _, err := os.Stat(filepath.Join(m.dir, "candidates.json")); err != nil {
+		proofFresh = reportBundleProofFresh(m.dir)
+	}
+	if len(m.reportAutoErrs) == 0 && !proofFresh {
 		// Exit 0 is not proof (audit 24 Dec 2026): the report
 		// subprocess can succeed while the FINAL bundle proof
 		// is missing/stale or bundle-error.txt is newer. Never

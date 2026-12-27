@@ -171,6 +171,9 @@ var NeverSaveable = map[string]bool{
 	"sqlmap-exploit": true, "xsser-exploit": true,
 	"commix": true, "crack": true, "bruteforce": true,
 	"poison": true, "exploit": true, "file-read": true,
+	// NEXT31 H61: share write probe is per-run --approve only,
+	// never a saved consent.
+	"share-write": true,
 	// Auto-approve is per-run only and is NEVER written to
 	// the consent store: a saved auto-approve would turn
 	// every future run into an auto-approved run.

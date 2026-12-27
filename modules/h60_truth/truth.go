@@ -1,7 +1,7 @@
 // Package h60_truth implements H60 Document Truth Hunter (Wave 5)
 // and H36 Self-Defense (repo secret scan) plus the H55 payload
 // provenance check. It compares plan/04-TEST-ENGINE.md's canonical
-// H01–H60 list against the code and reports covered vs missing.
+// H01–H61 list against the code and reports covered vs missing.
 // AI-layer hunters (H17, H37, H38, H39, H44, H45, H51) live in
 // modules/ai_pack (Wave 6).
 package h60_truth
@@ -47,9 +47,10 @@ var impl = map[string]string{
 	"H55": "modules/h60_truth", "H56": "modules/pack",
 	"H57": "modules/pack", "H58": "modules/pack",
 	"H59": "main.go", "H60": "modules/h60_truth",
+	"H61": "modules/share_link",
 }
 
-var hunterRe = regexp.MustCompile(`\bH([0-5][0-9]|60)\b`)
+var hunterRe = regexp.MustCompile(`\bH([0-5][0-9]|6[01])\b`)
 
 // bcRe finds the BC01–BC46 bug-class hunters (plan/38) in the plan.
 var bcRe = regexp.MustCompile(`\bBC([0-9]{2})\b`)
@@ -136,9 +137,9 @@ type Result struct {
 }
 
 // Check reads the plan's hunter list and verifies each has code.
-// Total = H01–H60 found in the plan + BC01–BC46 found in the plan
+// Total = H01–H61 found in the plan + BC01–BC46 found in the plan
 // + PSW01–PSW15 found in the plan (plan/04 §2 lists all three
-// tables; 60 + 46 + 15 = 121 when complete).
+// tables; 61 + 46 + 15 = 122 when complete).
 func Check(planPath, repoRoot string) (*Result, error) {
 	data, err := os.ReadFile(planPath)
 	if err != nil {

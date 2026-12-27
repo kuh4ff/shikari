@@ -13,11 +13,11 @@ import (
 
 // Empty journal: every one of the 374 registry rows must carry a
 // specific classified reason -- zero unexplained no-record rows,
-// distinct counts reconcile exactly (253 tools + 121 hunters).
+// distinct counts reconcile exactly (152 tools + 122 hunters).
 func TestLaneBAccountingNoUnexplainedNoRecord(t *testing.T) {
 	rows := buildRegistryAccounting(&bundleModel{}, &journalData{})
-	if len(rows) != 273 {
-		t.Fatalf("registry rows = %d, want 273", len(rows))
+	if len(rows) != 274 {
+		t.Fatalf("registry rows = %d, want 274", len(rows))
 	}
 	byKind := map[string]int{}
 	byStatus := map[string]int{}
@@ -38,15 +38,15 @@ func TestLaneBAccountingNoUnexplainedNoRecord(t *testing.T) {
 			}
 		}
 	}
-	if byKind["tool"] != 152 || byKind["hunter"] != 121 {
+	if byKind["tool"] != 152 || byKind["hunter"] != 122 {
 		t.Fatalf("distinct kinds wrong: %v", byKind)
 	}
 	sum := 0
 	for _, n := range byStatus {
 		sum += n
 	}
-	if sum != 273 {
-		t.Fatalf("status counts sum %d, want 273: %v", sum, byStatus)
+	if sum != 274 {
+		t.Fatalf("status counts sum %d, want 274: %v", sum, byStatus)
 	}
 	// The classification classes must actually be exercised by
 	// catalog/contract data on any machine.
@@ -80,9 +80,9 @@ func TestLaneBNonHuntHunterReasons(t *testing.T) {
 	}
 }
 
-// B4: families derive from brains; sum is the 111 hunt-runnable
+// B4: families derive from brains; sum is the 112 hunt-runnable
 // hunters, pack-inventory 23, a05 non-hunter 0.
-func TestLaneBHuntFamiliesSum111(t *testing.T) {
+func TestLaneBHuntFamiliesSum112(t *testing.T) {
 	fams := huntFamilies()
 	byName := map[string]int{}
 	sum := 0
@@ -90,8 +90,8 @@ func TestLaneBHuntFamiliesSum111(t *testing.T) {
 		byName[f.name] = f.total
 		sum += f.total
 	}
-	if sum != 111 {
-		t.Fatalf("families sum = %d, want 111: %v", sum, byName)
+	if sum != 112 {
+		t.Fatalf("families sum = %d, want 112: %v", sum, byName)
 	}
 	if byName["pack-inventory"] != 23 {
 		t.Fatalf("pack-inventory = %d, want 23", byName["pack-inventory"])

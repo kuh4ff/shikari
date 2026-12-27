@@ -78,6 +78,9 @@ var KnownApproveValues = map[string]bool{
 	// discover but were missing here, so a profile could
 	// never gate on them.
 	"osint": true, "msf-scan": true,
+	// NEXT31 H61: share-write is a real approveHas capability
+	// (write probe only); a profile may gate on it.
+	"share-write": true,
 }
 
 // ProfileDimension is one varying dimension of a tool: its values

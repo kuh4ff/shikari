@@ -678,7 +678,7 @@ func TestPrintVersion(t *testing.T) {
 	for _, want := range []string{
 		"shikari 0.1.0-phase0",
 		"build: ",
-		"hunters: 121 (60 H + 46 BC + 15 PSW)",
+		"hunters: 122 (61 H + 46 BC + 15 PSW)",
 		"store: shikari.db",
 	} {
 		if !strings.Contains(out, want) {

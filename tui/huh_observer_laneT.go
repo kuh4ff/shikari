@@ -246,7 +246,9 @@ func (m *formWrapModel) keyLine() string {
 		if m.filtering {
 			return "keys: type to filter - enter select - esc stop filtering"
 		}
-		return "keys: up/down move - / filter - enter select - esc back"
+		// NEXT27-FE: install-consent is a select now; its Esc
+		// still means No-install/hunt-on, never back.
+		return "keys: up/down move - / filter - enter select - " + m.escMeaning()
 	}
 	return ""
 }

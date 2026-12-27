@@ -108,8 +108,8 @@ func TestStrategyProfilesCoverAll(t *testing.T) {
 	// whose tools delete-catalog removed, plus osint/msf-scan,
 	// real approveHas capabilities the auto-approve lane found
 	// missing; sqlmap-deep is Phase C C2).
-	if len(KnownApproveValues) != 16 {
-		t.Errorf("KnownApproveValues has %d entries, want 16 (delete-catalog 14 + osint/msf-scan)", len(KnownApproveValues))
+	if len(KnownApproveValues) != 17 {
+		t.Errorf("KnownApproveValues has %d entries, want 17 (delete-catalog 14 + osint/msf-scan + share-write NEXT31)", len(KnownApproveValues))
 	}
 	for _, v := range []string{"sqli-exploit", "crack", "msf-auth", "msf-exploit", "payloads", "sqlmap-deep", "osint", "msf-scan"} {
 		if !KnownApproveValues[v] {

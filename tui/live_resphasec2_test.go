@@ -436,7 +436,7 @@ func TestTUIClickMap(t *testing.T) {
 	{
 		m := resModel(t, false)
 		view := m.View().Content
-		y := lineIndex(t, view, "hunters 0/121 done") // embedded registry (P1-3): no-registry line is gone
+		y := lineIndex(t, view, "hunters 0/122 done") // embedded registry (P1-3): no-registry line is gone
 		m = resClick(t, m, 2, y)
 		if _, ok := m.dialogs.Top().(*phasesDialog); !ok {
 			t.Fatalf("P8b work line must open the phases view, got %T", m.dialogs.Top())

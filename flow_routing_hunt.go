@@ -81,11 +81,12 @@ type flowDecisionRecord struct {
 func flowRoutingSignals(inv discovery.Inventory, liveSessions int) tools.FlowSignals {
 	signals := tools.FlowSignals{}
 	// Lane D: an attested inventory target is the scope root fact
-	// 121 seeded flows require; without it they could never select.
+	// 122 seeded flows require; without it they could never select.
 	if strings.TrimSpace(inv.Target) != "" {
 		signals["scope.root"] = 0.9
 	}
 	nonStatic, _, _ := inv.EndpointCounts()
+	spaChunks := map[string]bool{}
 	if len(inv.Endpoints) > 0 {
 		signals["host.candidate"] = 0.7
 		signals["host.resolved"] = 0.7
@@ -101,6 +102,27 @@ func flowRoutingSignals(inv discovery.Inventory, liveSessions int) tools.FlowSig
 		}
 		if kind == "api" || ep.Protocol == "graphql" {
 			signals["surface.api"] = 0.9
+		}
+		// NEXT27 ledger parity: surface.spa/graphql/ws were
+		// never minted here, so SPA flows stayed
+		// signal-absent in the ledger on exactly the
+		// SPA+API profile they exist for.
+		if spaChunkPath(ep.Path) {
+			spaChunks[strings.ToLower(ep.Path)] = true
+		}
+		if ep.Protocol == "graphql" || strings.Contains(strings.ToLower(ep.Path), "graphql") {
+			signals["endpoint.graphql"] = 0.9
+		}
+		if ep.Protocol == "websocket" || wsPath(ep.Path) {
+			signals["surface.websocket"] = 0.9
+		}
+		for _, seg := range strings.Split(strings.ToLower(ep.Path), "/") {
+			if seg == "upload" || seg == "uploads" {
+				signals["surface.upload"] = 0.9
+			}
+			if seg == "share" {
+				signals["surface.share-link"] = 0.9
+			}
 		}
 		// surface.tls only from an observed https endpoint
 		// URL; an http inventory never selects TLS flows.
@@ -124,6 +146,9 @@ func flowRoutingSignals(inv discovery.Inventory, liveSessions int) tools.FlowSig
 				signals["endpoint.param:id"] = 0.8
 			}
 		}
+	}
+	if len(spaChunks) >= 2 {
+		signals["surface.spa"] = 0.9
 	}
 	if liveSessions > 0 {
 		signals["session.own"] = 1.0

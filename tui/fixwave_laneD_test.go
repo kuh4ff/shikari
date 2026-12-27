@@ -107,14 +107,14 @@ func TestFixwaveFlowNodeStates(t *testing.T) {
 	}
 }
 
-// P1-3: embedded fallback gives 121 rows; disk override wins.
+// P1-3: embedded fallback gives 122 rows; disk override wins.
 func TestFixwaveHunterEmbeddedFallback(t *testing.T) {
 	t.Setenv("SHIKARI_BRAINS", filepath.Join(t.TempDir(), "missing.json"))
 	// resolveBrainsPath returns the env path even when missing;
 	// load must fall through to embedded, not blank.
 	rows := loadHunterRegistry()
-	if len(rows) != 121 {
-		t.Fatalf("embedded registry rows %d, want 121", len(rows))
+	if len(rows) != 122 {
+		t.Fatalf("embedded registry rows %d, want 122", len(rows))
 	}
 	dw := 0
 	for _, r := range rows {

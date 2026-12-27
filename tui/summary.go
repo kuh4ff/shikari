@@ -46,26 +46,29 @@ type Summary struct {
 	Scanned        bool // inventory.json present and parsed
 	Endpoints      int
 	EndpointsTotal int // inventory rows incl. static assets (headline Endpoints excludes them)
-	Candidates     int
-	Confirmed      int
-	Rejected       int
-	Params         int
-	Forms          int
-	RolesMeasured  int
-	ToolsRun       int
-	ToolsMissing   int
-	GraphNodes     int
-	GraphEdges     int
-	PerHunter      map[string]int // candidates per module
-	Findings       []core.Candidate
-	CandidatesArr  []core.Candidate
-	RejectedArr    []RejectedEntry
-	Checkpoints    []CheckpointEvent
-	AutoTargets    int // auto-summary.json target count, -1 when absent
-	AutoDone       int // auto targets done
-	AutoFailed     int
-	CoverageNote   string
-	Strategy       StrategySummary // strategy.json, when present (Phase C C4)
+	Candidates     int // candidate universe (candidates.json rows)
+	// CandidatesUnconfirmed is the distinct partition:
+	// universe minus confirmed minus rejected (NEXT27-FE).
+	CandidatesUnconfirmed int
+	Confirmed             int
+	Rejected              int
+	Params                int
+	Forms                 int
+	RolesMeasured         int
+	ToolsRun              int
+	ToolsMissing          int
+	GraphNodes            int
+	GraphEdges            int
+	PerHunter             map[string]int // candidates per module
+	Findings              []core.Candidate
+	CandidatesArr         []core.Candidate
+	RejectedArr           []RejectedEntry
+	Checkpoints           []CheckpointEvent
+	AutoTargets           int // auto-summary.json target count, -1 when absent
+	AutoDone              int // auto targets done
+	AutoFailed            int
+	CoverageNote          string
+	Strategy              StrategySummary // strategy.json, when present (Phase C C4)
 	// Resilience Phase C (C2, §1.6): the proxy snapshot
 	// from proxy-stats.json, when a pool ran. ProxyOK is
 	// false when no pool was configured (quiet-when-zero).
@@ -76,6 +79,37 @@ type Summary struct {
 	// read "interrupted", never live. RunDeadPID names it.
 	RunDead    bool
 	RunDeadPID int
+	// NEXT27-FE exchange truth from exchanges.jsonl: total
+	// captured, answered (HTTP status > 0), transport-error.
+	// Exchanges > 0 with 0 answered is NOT PROBED — the
+	// target never answered, so confirmed 0 is not clean.
+	Exchanges         int
+	ExchangesAnswered int
+	ExchangesError    int
+}
+
+// NotProbedLine is the unreachable truth banner, "" when the
+// target answered at least once or no exchange was captured.
+// Every finished/results surface shows it verbatim so a
+// DNS-fail hunt can never read as a clean 0-bug result.
+func (s Summary) NotProbedLine() string {
+	if s.Exchanges == 0 || s.ExchangesAnswered > 0 {
+		return ""
+	}
+	return fmt.Sprintf("NOT PROBED — target unreachable: %d exchange(s), 0 answered, %d transport error(s); confirmed 0 is NOT a clean result",
+		s.Exchanges, s.ExchangesError)
+}
+
+// TargetNotAnsweringLine is the mid-run form: enough
+// exchanges failed with zero answers that the user should
+// know now, not at the finished screen. Threshold keeps a
+// slow first response from crying wolf.
+func (s Summary) TargetNotAnsweringLine() string {
+	if s.Exchanges < 20 || s.ExchangesAnswered > 0 {
+		return ""
+	}
+	return fmt.Sprintf("TARGET NOT ANSWERING — %d exchange(s) so far, 0 answered; this hunt is heading for NOT PROBED, not a clean result",
+		s.Exchanges)
 }
 
 // strategyAuditEntry mirrors one record of strategy.json —
@@ -363,6 +397,32 @@ func LoadSummary(dir string) Summary {
 		s.RejectedArr = rejected
 		s.Rejected = len(rejected)
 	}
+	// NEXT27-FE distinct partitions: candidates.json is the
+	// candidate UNIVERSE — confirmed and rejected rows are
+	// subsets of it (lab twin: 28 universe = 2 confirmed +
+	// 3 rejected + 23 unconfirmed). Results listed all three
+	// files raw: 33 items, confirmed/rejected double-counted
+	// as candidates too. Candidates/CandidatesArr keep
+	// universe semantics (hunt-phase counts, validate/reject
+	// actions); CandidatesUnconfirmed is the distinct
+	// partition number every results surface shows.
+	s.CandidatesUnconfirmed = s.Candidates
+	if len(s.CandidatesArr) > 0 && (len(s.Findings) > 0 || len(s.RejectedArr) > 0) {
+		decided := map[string]bool{}
+		for _, f := range s.Findings {
+			decided[f.ID] = true
+		}
+		for _, r := range s.RejectedArr {
+			decided[r.ID] = true
+		}
+		n := 0
+		for _, c := range s.CandidatesArr {
+			if !decided[c.ID] {
+				n++
+			}
+		}
+		s.CandidatesUnconfirmed = n
+	}
 	var auto struct {
 		Targets []struct {
 			Status string `json:"status"`
@@ -394,6 +454,34 @@ func LoadSummary(dir string) Summary {
 				s.Checkpoints = append(s.Checkpoints, ev)
 			}
 		}
+	}
+	// NEXT27-FE: exchange truth (streamed, status/error only
+	// — bodies never parsed here). Corrupt lines are skipped,
+	// never invented into a count.
+	if f, err := os.Open(filepath.Join(dir, "exchanges.jsonl")); err == nil {
+		sc := bufio.NewScanner(f)
+		sc.Buffer(make([]byte, 1024*1024), 1024*1024)
+		for sc.Scan() {
+			line := sc.Bytes()
+			if len(line) == 0 {
+				continue
+			}
+			var ex struct {
+				Status int    `json:"status"`
+				Error  string `json:"error"`
+			}
+			if json.Unmarshal(line, &ex) != nil {
+				continue
+			}
+			s.Exchanges++
+			if ex.Status > 0 {
+				s.ExchangesAnswered++
+			}
+			if ex.Error != "" {
+				s.ExchangesError++
+			}
+		}
+		f.Close()
 	}
 	// Brain v2 Phase C (C4, §7.3): the finished-summary
 	// strategy section reads the audit trail, not the event
@@ -456,8 +544,16 @@ func (s Summary) PlainText() string {
 	}
 	fmt.Fprintf(&b, "endpoints: %d  params: %d  forms: %d  roles measured: %d\n",
 		s.Endpoints, s.Params, s.Forms, s.RolesMeasured)
-	fmt.Fprintf(&b, "candidates: %d  confirmed findings: %d  rejected: %d\n",
-		s.Candidates, s.Confirmed, s.Rejected)
+	fmt.Fprintf(&b, "candidates: %d unconfirmed (%d universe)  confirmed findings: %d  rejected: %d\n",
+		s.CandidatesUnconfirmed, s.Candidates, s.Confirmed, s.Rejected)
+	if s.Exchanges > 0 {
+		fmt.Fprintf(&b, "exchanges: %d  answered: %d  transport errors: %d\n",
+			s.Exchanges, s.ExchangesAnswered, s.ExchangesError)
+	}
+	// NEXT27-FE: unreachable truth above every count reading.
+	if line := s.NotProbedLine(); line != "" {
+		b.WriteString("WARNING: " + line + "\n")
+	}
 	// Lane D: authenticated coverage hole, named in the summary
 	// whenever the journal proves no live session ran.
 	if banner := AuthCoverageBannerLine(s.Dir); banner != "" {

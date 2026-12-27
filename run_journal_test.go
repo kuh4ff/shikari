@@ -143,8 +143,8 @@ func TestRunJournalReportTruth(t *testing.T) {
 		t.Fatalf("interrupted katana must be failed, not silent: %+v", score["katana"])
 	}
 	// Registry: all 374 accounted with reasons.
-	if len(fj.Registry) != 273 {
-		t.Fatalf("registry rows = %d, want 273 (152 tools + 121 hunters)", len(fj.Registry))
+	if len(fj.Registry) != 274 {
+		t.Fatalf("registry rows = %d, want 274 (152 tools + 122 hunters)", len(fj.Registry))
 	}
 	reg := map[string]registryRow{}
 	for _, r := range fj.Registry {
@@ -196,7 +196,7 @@ func TestRunJournalReportTruth(t *testing.T) {
 	if err := json.Unmarshal(mdata, &manifest); err != nil {
 		t.Fatal(err)
 	}
-	if manifest.RegistryCounts["registry_rows"] != 273 {
+	if manifest.RegistryCounts["registry_rows"] != 274 {
 		t.Fatalf("manifest registry rows wrong: %v", manifest.RegistryCounts)
 	}
 	covered := map[string]string{}

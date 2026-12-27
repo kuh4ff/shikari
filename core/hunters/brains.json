@@ -1,14 +1,14 @@
 {
   "version": 1,
   "schema": "shikari-brains/1",
-  "truth_total": 121,
+  "truth_total": 122,
   "counts": {
-    "H": 60,
+    "H": 61,
     "BC": 46,
     "PSW": 15
   },
   "sources": [
-    "plan/04-TEST-ENGINE.md \u00a72 (H01-H60)",
+    "plan/04-TEST-ENGINE.md \u00a72 (H01-H61)",
     "modules/bugclasses/*/Meta() (BC01-BC46)",
     "modules/psw/*/Meta() (PSW01-PSW15)",
     "modules/pack/live.go + inventory.go (pack severity/CWE)",
@@ -2934,7 +2934,7 @@
       "impl": "modules/h60_truth",
       "summary": "Plan vs code -> truth-drift candidate.",
       "steps": [
-        "Read the canonical hunter list from plan/04-TEST-ENGINE.md (H01-H60, BC01-BC46, PSW01-PSW15).",
+        "Read the canonical hunter list from plan/04-TEST-ENGINE.md (H01-H61, BC01-BC46, PSW01-PSW15).",
         "Verify each hunter has an implementation path on disk (modules/ map in modules/h60_truth).",
         "Report covered vs missing; a missing hunter is a truth drift, not a silent gap."
       ],
@@ -2963,6 +2963,88 @@
         {
           "code": "config-missing",
           "reason": "Plan file not found \u2014 truth cannot be checked."
+        }
+      ]
+    },
+    {
+      "id": "H61",
+      "slug": "share-link",
+      "name": "Share-Link Scope Hunter",
+      "family": "H",
+      "cwe": "CWE-862",
+      "ceiling": "High",
+      "mode": "probe",
+      "module": "share-link",
+      "impl": "modules/share_link",
+      "summary": "Own share links -> extra-scope / token-replay / expired-revoked scope-creep candidate (guest + test-a + test-b matrix).",
+      "steps": [
+        "Select ONLY own share links already in the inventory (/share/<token> or share query) plus inventory sibling /api/ resources; never guess, enumerate or mutate an id or token (the only derived URL is <own link>/edit).",
+        "Guest read of the shared object is intended scope, never a finding; record the guest vs test-a vs test-b status matrix per link (sessions absent = guest-only, named thinner).",
+        "Angles: extra-scope fields in the share response, X-Share-Token replay onto collection and cross-object sibling resources, read link reaching an edit surface, expired/revoked link still serving content.",
+        "Write probe (POST <link>/edit) runs ONLY with --approve share-write; without it ran 0 and the edit surface stays surface-only, write not proven.",
+        "Every angle needs two independent signals plus a passed clean-link/no-token control, else needs-review, never High. Raw token never printed or recorded \u2014 sha256:<8hex> only."
+      ],
+      "env": [
+        {
+          "kind": "inventory",
+          "name": "inventory.json",
+          "detail": "Discovery inventory (endpoints, params, protocols) from `shikari discover`",
+          "optional": false
+        },
+        {
+          "kind": "session",
+          "name": "config/sessions.json:test-a",
+          "detail": "Live test-account session A for the guest/test-a/test-b matrix (own test account)",
+          "optional": true
+        },
+        {
+          "kind": "session",
+          "name": "config/sessions.json:test-b",
+          "detail": "Live test-account session B for the guest/test-a/test-b matrix (own test account)",
+          "optional": true
+        },
+        {
+          "kind": "approval",
+          "name": "share-write",
+          "detail": "hunt --approve share-write gates ONLY the POST edit write probe; read angles run without it",
+          "optional": true
+        },
+        {
+          "kind": "twin-route",
+          "name": "twin /share/<token> seeded links",
+          "detail": "Seeded twin share links (leak + clean + expired/revoked + dead control)",
+          "optional": true
+        }
+      ],
+      "payloads": {
+        "generator": null,
+        "encodings": [],
+        "approval": null,
+        "mutation": "none \u2014 no payloads for this hunter",
+        "detector_wired": false
+      },
+      "validation": {
+        "method": "two-signal + clean control per angle, then validate reconfirm from inventory (candidate URL is token-masked; a generic re-GET never confirms) behind the share-scope registry gate (control marker mandatory, fail-closed)",
+        "control": "clean own share link (shared object only, edit denied, token replay denied) + no-token guest denial + dead link 410",
+        "independent": true,
+        "note": "The registry gate / reconfirm is a different code path from the hunter prober \u2014 H61 never confirms its own output. Control pending or failed keeps the candidate needs-review."
+      },
+      "skips": [
+        {
+          "code": "no-surface",
+          "reason": "No own share link in the inventory \u2014 named skip, never clean; create a share link in the own test account, add it to the inventory, re-run."
+        },
+        {
+          "code": "approval-missing",
+          "reason": "No --approve share-write \u2014 write probe not sent (ran 0); read angles still run, edit surface only, write not proven."
+        },
+        {
+          "code": "out-of-scope-host",
+          "reason": "Share link host outside scope.yaml \u2014 named skip, never probed."
+        },
+        {
+          "code": "no-two-live-sessions",
+          "reason": "test-a/test-b sessions absent \u2014 matrix is guest-only and named thinner, never faked."
         }
       ]
     },

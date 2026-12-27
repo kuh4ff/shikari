@@ -20,13 +20,13 @@ var (
 	// template literal `/rest/products/search?q=${q}` matches up to
 	// the ${ interpolation. A path inside a longer word cannot
 	// match: the /api/ or /rest/ must start right after the quote.
-	apiRe = regexp.MustCompile("(?i)[\"'`](/(?:api|rest)/[A-Za-z0-9/_\\-?=&.]+)")
+	apiRe = regexp.MustCompile("(?i)[\"'`](/(?:api|rest)/[A-Za-z0-9/_\\-?=&.${}:]+)")
 	// apiTemplateRe finds API paths inside backtick template
 	// literals: `${host}/rest/products/search?q=${v}` — the path
 	// follows an interpolation, so no quote precedes it and apiRe
 	// cannot see it. The match stops at the next ${ or the closing
 	// backtick.
-	apiTemplateRe = regexp.MustCompile("`[^`]*?\\$\\{[^}]*\\}(/(?:api|rest)/[A-Za-z0-9/_\\-?=&.]+)")
+	apiTemplateRe = regexp.MustCompile("`[^`]*?\\$\\{[^}]*\\}(/(?:api|rest)/[A-Za-z0-9/_\\-?=&.${}:]+)")
 	// paramRe extracts query param NAMES from a RawQuery string.
 	// The (?:^|[?&]) anchor matters: RawQuery has no leading "?",
 	// so without the ^ alternative the FIRST param of every URL

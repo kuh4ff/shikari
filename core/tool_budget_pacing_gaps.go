@@ -366,6 +366,21 @@ func pacingRateFromArgv(tool string, argv []string) (int, bool) {
 	if argvHasNoRateOrPacingTool(argv) {
 		return 0, false
 	}
+	if argvNext31Trap(argv) {
+		// NEXT31: synonym-code-load shape pacing bound
+		// jhootha banata hai.
+		return 0, false
+	}
+	if argvNext30Trap(argv) {
+		// NEXT30: positional round-2 / synonym-config
+		// round-3 shape pacing bound jhootha banata hai.
+		return 0, false
+	}
+	if argvNext29Trap(argv) {
+		// NEXT29: synonym/config round-2 / positional-
+		// pin shape pacing bound jhootha banata hai.
+		return 0, false
+	}
 	if argvNext19Trap(argv) {
 		// NEXT19: invalid pin value / synonym / config
 		// shape pacing bound jhootha banata hai.
