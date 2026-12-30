@@ -93,6 +93,13 @@ type budgetBundleData struct {
 	BlockedOutcomes  []string
 	ReleaseOutcomes  []string
 	TotalVolume      int
+	// NEXT213: planner-module-order row (NEXT166) budget
+	// journal ki pehli row hai, plan nahi hai -- uska alag
+	// sach hisaab, corrupt kabhi nahi.
+	PlannerOrderPresent bool
+	PlannerOrderChanged bool
+	PlannerModules      []string
+	PlannerOrderNote    string
 }
 
 type plannedOrderRow146 struct {
@@ -399,6 +406,35 @@ func foldHypotheses(data []byte, common ledgerCommon) hypothesisBundleData {
 			d.Corrupt++
 			continue
 		}
+		// NEXT214: writer event/source/status registry.
+		// Writer event sirf planned|closed|still-open
+		// (main.go + chain_cell_next130), source sirf
+		// default-inventory|plan-file|chain. Ajnabi event
+		// pehle chup-chaap open gin jata tha, ajnabi source
+		// partition me naya khana bana deta tha. Source ""
+		// purana journal hai (unknown named), status ""
+		// plan-file se aa sakta hai (LoadPlan status nahi
+		// jaanchta) -- dono named-legacy, ajnabi value
+		// corrupt.
+		switch ev.Event {
+		case "planned", "closed", "still-open":
+		default:
+			d.Corrupt++
+			continue
+		}
+		switch ev.Source {
+		case "", "default-inventory", "plan-file", "chain":
+		default:
+			d.Corrupt++
+			continue
+		}
+		switch ev.Hypothesis.Status {
+		case "", planner.StatusOpen, planner.StatusConfirmed,
+			planner.StatusFalsified, planner.StatusDeferredByMemory:
+		default:
+			d.Corrupt++
+			continue
+		}
 		a := latest[ev.Hypothesis.ID]
 		if a == nil {
 			a = &agg{}
@@ -443,7 +479,42 @@ func foldHypotheses(data []byte, common ledgerCommon) hypothesisBundleData {
 	return d
 }
 
-// foldBudget slice ka aakhri budget-plan + slice ke spend jod.
+// budgetRowKnownEvent budget.jsonl ke saare writer event
+// naam hain (NEXT213 class-fix). Har writer gin kar ye
+// suchi bani hai: budget-plan (budget_next133),
+// planner-module-order (main.go NEXT166),
+// execution-order/runner-executed/reserve-*
+// (next146_order_reserve), chain-reserve-spend +
+// reserve-spend/blocked/release (chain_generation_next135).
+// Is suchi ke bahar ka event corrupt hai -- naya writer
+// aaye to yahan naam + shape dono jodna lazmi hai, warna
+// report fail-closed bolega (chup-chaap PASS kabhi nahi).
+func budgetRowKnownEvent(event string) bool {
+	switch event {
+	case "budget-plan", "planner-module-order", "execution-order",
+		"runner-executed", "chain-reserve-spend", "reserve-spend",
+		"reserve-blocked", "reserve-release", "reserve-consumer",
+		"reserve-reconcile":
+		return true
+	}
+	return false
+}
+
+func budgetReserveClassKnown(class string) bool {
+	switch class {
+	case "chain", "authz-api-race", "release-back":
+		return true
+	}
+	return false
+}
+
+// foldBudget slice ka aakhri budget-plan + slice ke spend
+// jod. NEXT213: har row pehle object + known-event +
+// per-event shape se jaanchi jati hai; planner-module-order
+// jaisi non-plan row apna hisaab rakhti hai, plan nahi
+// banti, aur asal corrupt line (bad JSON, non-object,
+// ajnabi event, gayab lazmi key, negative kharch) ab bhi
+// corrupt ginti hai -- fake PASS 0.
 func foldBudget(data []byte, common ledgerCommon) budgetBundleData {
 	d := budgetBundleData{ledgerCommon: common}
 	for _, line := range strings.Split(string(data), "\n") {
@@ -451,6 +522,14 @@ func foldBudget(data []byte, common ledgerCommon) budgetBundleData {
 		if line == "" {
 			continue
 		}
+		// Row JSON object hi honi chahiye: null/number/array
+		// purane fold me khaali event wala plan ban jata tha.
+		var raw map[string]json.RawMessage
+		if json.Unmarshal([]byte(line), &raw) != nil || raw == nil {
+			d.Corrupt++
+			continue
+		}
+		has := func(key string) bool { _, ok := raw[key]; return ok }
 		var ev struct {
 			Event         string                     `json:"event"`
 			Total         int                        `json:"total"`
@@ -470,17 +549,67 @@ func foldBudget(data []byte, common ledgerCommon) budgetBundleData {
 			ReleaseSpent    int                  `json:"release_back_spent"`
 			Left            int                  `json:"left"`
 			TotalVolume     int                  `json:"total_volume"`
+			// NEXT166 planner row + runner hisaab.
+			Changed    *bool    `json:"changed"`
+			Modules    []string `json:"modules"`
+			Note       string   `json:"note"`
+			Name       string   `json:"name"`
+			Probes     int      `json:"probes"`
+			Candidates int      `json:"candidates"`
+			Skips      int      `json:"skips"`
 		}
 		if json.Unmarshal([]byte(line), &ev) != nil {
 			d.Corrupt++
 			continue
 		}
+		// Khaali event sirf purani plan-shape row par chalega
+		// (total+reserve+allocations lazmi); bina shape wali
+		// row corrupt hai, plan kabhi nahi banti.
+		if ev.Event != "" && !budgetRowKnownEvent(ev.Event) {
+			d.Corrupt++
+			continue
+		}
 		switch ev.Event {
 		case "budget-plan", "":
+			ok := has("total") && has("reserve") && has("allocations") &&
+				ev.Allocations != nil && ev.Total >= 0 && ev.Reserve >= 0 &&
+				ev.Reserve <= ev.Total
+			for _, a := range ev.Allocations {
+				if a.Name == "" || a.BaseCap < 0 || a.Lease < 0 ||
+					a.Lease > a.BaseCap || a.Value < 0 {
+					ok = false
+				}
+			}
+			if !ok {
+				d.Corrupt++
+				continue
+			}
 			d.PlanPresent = true
 			d.Total, d.Reserve, d.ReserveReason = ev.Total, ev.Reserve, ev.ReserveReason
 			d.Allocations = ev.Allocations
+		case "planner-module-order":
+			ok := has("changed") && has("modules") && has("note") &&
+				ev.Changed != nil && ev.Modules != nil &&
+				strings.TrimSpace(ev.Note) != ""
+			for _, m := range ev.Modules {
+				if strings.TrimSpace(m) == "" {
+					ok = false
+				}
+			}
+			if !ok {
+				d.Corrupt++
+				continue
+			}
+			d.PlannerOrderPresent = true
+			d.PlannerOrderChanged = *ev.Changed
+			d.PlannerModules = ev.Modules
+			d.PlannerOrderNote = ev.Note
 		case "chain-reserve-spend":
+			if !has("spent") || ev.Spent < 0 || ev.Generations < 0 ||
+				ev.Probed < 0 || (ev.Class != "" && ev.Class != "chain") {
+				d.Corrupt++
+				continue
+			}
 			// NEXT146: chain class aggregate row, ek hi baar
 			// gina jata hai (reserve-spend chain row nahi banta).
 			d.Spent += ev.Spent
@@ -493,26 +622,62 @@ func foldBudget(data []byte, common ledgerCommon) budgetBundleData {
 				d.Generations = ev.Generations
 			}
 		case "execution-order":
+			ok := has("planned") && ev.Planned != nil && ev.TotalVolume >= 0
+			for _, pr := range ev.Planned {
+				if pr.Name == "" || pr.Value < 0 || pr.Lease < 0 ||
+					pr.BaseCap < 0 || pr.Phase < 0 {
+					ok = false
+				}
+			}
+			if !ok {
+				d.Corrupt++
+				continue
+			}
 			d.OrderPresent = true
 			d.OrderActive = ev.AllocatorActive
 			d.Planned = ev.Planned
 			d.TotalVolume = ev.TotalVolume
 		case "runner-executed":
+			if strings.TrimSpace(ev.Name) == "" || ev.Probes < 0 ||
+				ev.Candidates < 0 || ev.Skips < 0 {
+				d.Corrupt++
+				continue
+			}
 			d.Executed++
 		case "reserve-spend":
+			if !has("spent") || ev.Spent <= 0 ||
+				!budgetReserveClassKnown(ev.Class) {
+				d.Corrupt++
+				continue
+			}
 			d.Spent += ev.Spent
 			if d.ReserveByClass == nil {
 				d.ReserveByClass = map[string]int{}
 			}
 			d.ReserveByClass[ev.Class] += ev.Spent
-		case "reserve-blocked":
-			d.BlockedOutcomes = append(d.BlockedOutcomes, ev.Outcome)
-		case "reserve-release":
-			d.ReleaseOutcomes = append(d.ReleaseOutcomes, ev.Outcome)
-		case "reserve-consumer":
-			// Kharch reserve-spend row se gina hai, yahan
-			// double-count nahi.
+		case "reserve-blocked", "reserve-release", "reserve-consumer":
+			if strings.TrimSpace(ev.Outcome) == "" || ev.Spent < 0 ||
+				ev.Probes < 0 || ev.Candidates < 0 ||
+				(ev.Class != "" && !budgetReserveClassKnown(ev.Class)) {
+				d.Corrupt++
+				continue
+			}
+			// Kharch reserve-spend/chain row se gina hai, yahan
+			// double-count nahi; sirf outcome hisaab hai.
+			switch ev.Event {
+			case "reserve-blocked":
+				d.BlockedOutcomes = append(d.BlockedOutcomes, ev.Outcome)
+			case "reserve-release":
+				d.ReleaseOutcomes = append(d.ReleaseOutcomes, ev.Outcome)
+			}
 		case "reserve-reconcile":
+			if !has("reserve") || !has("left") || !has("chain_spent") ||
+				!has("authz_api_race_spent") || !has("release_back_spent") ||
+				ev.Reserve < 0 || ev.Left < 0 || ev.ChainSpent < 0 ||
+				ev.AuthzSpent < 0 || ev.ReleaseSpent < 0 {
+				d.Corrupt++
+				continue
+			}
 			d.ReconcilePresent = true
 			d.ReconcileReserve = ev.Reserve
 			d.ReserveLeft = ev.Left
@@ -528,8 +693,6 @@ func foldBudget(data []byte, common ledgerCommon) budgetBundleData {
 			d.ReserveByClass["authz-api-race"] = ev.AuthzSpent
 			d.ReserveByClass["release-back"] = ev.ReleaseSpent
 			d.Spent = ev.ChainSpent + ev.AuthzSpent + ev.ReleaseSpent
-		default:
-			d.Corrupt++
 		}
 	}
 	return d
@@ -546,7 +709,12 @@ func foldPatterns(data []byte, common ledgerCommon) patternBundleData {
 			continue
 		}
 		var row patternAccountRow
-		if json.Unmarshal([]byte(line), &row) != nil || row.PatternID == "" {
+		// NEXT214: writer (writePatternAccounting) har row
+		// me endpoint + hypothesis_id likhta hai; bina inke
+		// row matched/candidate gin-ti me ghus jati thi.
+		if json.Unmarshal([]byte(line), &row) != nil || row.PatternID == "" ||
+			strings.TrimSpace(row.Endpoint) == "" ||
+			strings.TrimSpace(row.Hypothesis) == "" {
 			d.Corrupt++
 			continue
 		}
@@ -590,6 +758,32 @@ func foldPatterns(data []byte, common ledgerCommon) patternBundleData {
 	return d
 }
 
+// chainGenOutcomeKnown chain-generations.jsonl ke saare
+// writer outcome hain (NEXT214, gin kar): probed-clean /
+// probed-candidate (executor), blocked:* wajah-naam
+// (chain_generation_next135 + chain_next142 slot table).
+// Naya writer outcome aaye to yahan naam jodna lazmi hai,
+// warna report fail-closed bolega.
+func chainGenOutcomeKnown(outcome string) bool {
+	switch outcome {
+	case "probed-clean", "probed-candidate",
+		"blocked:stop-guard", "blocked:b-batch-user-input",
+		"blocked:never-internal-fingerprint",
+		"blocked:approve-gate", "blocked:budget-reserve-empty",
+		"blocked:budget-overrun", "blocked:no-probe-sent",
+		"blocked:unmapped-hop", "blocked:no-method-bind",
+		"blocked:no-evidence-endpoint",
+		"blocked:no-cookie-session", "blocked:no-probe-point",
+		"blocked:no-clean-cell", "blocked:control-failed",
+		"blocked:hunt-deadline", "blocked:payloads-incomplete",
+		"blocked:no-own-api-key", "blocked:no-own-session",
+		"blocked:no-own-token", "blocked:no-own-upload-evidence",
+		"blocked:shared-url-only":
+		return true
+	}
+	return false
+}
+
 // foldChainGen distinct generation + outcome partition.
 func foldChainGen(data []byte, common ledgerCommon) chainGenBundleData {
 	d := chainGenBundleData{ledgerCommon: common}
@@ -600,8 +794,20 @@ func foldChainGen(data []byte, common ledgerCommon) chainGenBundleData {
 			continue
 		}
 		var rec chainGenerationRecord
-		if json.Unmarshal([]byte(line), &rec) != nil || rec.Outcome == "" ||
-			strings.TrimSpace(rec.Reason) == "" {
+		// NEXT214: ajnabi outcome pehle BlockedOther me
+		// ghul jata tha, negative probes kharch ghata
+		// sakta tha, generation 0/negative distinct
+		// generation gin jata tha. Writer har row me
+		// generation>=1, host/chain/step/hunter aur
+		// probes>=0 likhta hai -- wahi shape yahan.
+		if json.Unmarshal([]byte(line), &rec) != nil ||
+			!chainGenOutcomeKnown(rec.Outcome) ||
+			strings.TrimSpace(rec.Reason) == "" ||
+			rec.Generation < 1 || rec.Probes < 0 || rec.Budget < 0 ||
+			strings.TrimSpace(rec.Host) == "" ||
+			strings.TrimSpace(rec.ChainID) == "" ||
+			strings.TrimSpace(rec.StepID) == "" ||
+			strings.TrimSpace(rec.Hunter) == "" {
 			d.Corrupt++
 			continue
 		}
@@ -1095,7 +1301,10 @@ func assertLedgerBundle(m *bundleModel, files map[string][]byte) error {
 		if shipped.Total != l.Budget.Total || shipped.Reserve != l.Budget.Reserve ||
 			shipped.Spent != l.Budget.Spent || shipped.PlanPresent != l.Budget.PlanPresent ||
 			shipped.OrderPresent != l.Budget.OrderPresent || shipped.Executed != l.Budget.Executed ||
-			shipped.ReconcilePresent != l.Budget.ReconcilePresent {
+			shipped.ReconcilePresent != l.Budget.ReconcilePresent ||
+			shipped.Corrupt != l.Budget.Corrupt ||
+			shipped.PlannerOrderPresent != l.Budget.PlannerOrderPresent ||
+			shipped.PlannerOrderChanged != l.Budget.PlannerOrderChanged {
 			return fmt.Errorf("bundle ledger assertion A5: shipped budget fold != model")
 		}
 	}

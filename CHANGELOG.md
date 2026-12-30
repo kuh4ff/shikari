@@ -1,10 +1,22 @@
 # Changelog
 
 All notable changes to SHIKARI are recorded here. Versions are semantic
-(`MAJOR.MINOR.PATCH`); the latest published release is v0.163.0
-(30 Dec 2026), cut on the owner's say after the accumulated
+(`MAJOR.MINOR.PATCH`); the latest published release is v0.163.1
+(31 Dec 2026), cut on the owner's say after the accumulated
 NEXT34-NEXT212 waves below were tested as a whole. Entries state what
 was verified, and say so when something is not yet proven.
+
+## [0.163.1] - 2026-12-31
+
+Patch release on the owner's say, one bug only: `shikari report`
+failed with `bundle ledger assertion A5: budget corrupt line 1`
+whenever the planner module-order row was first in budget.jsonl
+(found live in the v0.163.0 fresh-install and muse.ai tests).
+The report ledger now knows all 10 budget writer events with
+per-event shape validation; unknown or malformed rows still fail
+closed. Proof: regression test with 16 negative controls, full
+suite green, fresh twin hunt -> validate -> report exit 0.
+Confirmed real 0, payable 0; auth/keys/Windows gaps unchanged.
 
 ## [0.163.0] - 2026-12-30
 

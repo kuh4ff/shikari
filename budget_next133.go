@@ -93,9 +93,17 @@ func budgetSectionMD(m *bundleModel) string {
 	d := m.Ledgers.Budget
 	if !d.Present || !d.PlanPresent {
 		b.WriteString("- budget: not-recorded -- budget.jsonl absent ya is cycle ke slice me budget-plan row nahi (pre-NEXT133 run ya purana plan reuse 0); fixed per-runner cap chala hoga, value allocation sabit nahi.\n")
+		if d.PlannerOrderPresent {
+			fmt.Fprintf(&b, "- planner-module-order: changed=%v modules %s -- %s (plan row nahi hai, lease hisaab isse sabit nahi).\n",
+				d.PlannerOrderChanged, strings.Join(d.PlannerModules, ","), redactBundleText(d.PlannerOrderNote))
+		}
 		b.WriteString(ledgerPrevLine(d.ledgerCommon, "budget row"))
 		b.WriteString("\n")
 		return b.String()
+	}
+	if d.PlannerOrderPresent {
+		fmt.Fprintf(&b, "- planner-module-order: changed=%v modules %s -- %s\n",
+			d.PlannerOrderChanged, strings.Join(d.PlannerModules, ","), redactBundleText(d.PlannerOrderNote))
 	}
 	sum := d.Reserve
 	for _, a := range d.Allocations {
