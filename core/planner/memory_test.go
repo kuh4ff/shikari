@@ -45,13 +45,19 @@ func TestMemoryConfirmedMovesHypothesesUp(t *testing.T) {
 	}
 	mem := Memory{Enabled: true, History: st, TargetType: "e-commerce"}
 	ordered := mem.Prioritise(hyps, nil)
-	// A confirmed r5 strategy on an e-commerce target moves
-	// the r5 hypotheses up — ahead of the r4 injection
-	// hypotheses (boost is a tie-break above payoff rank for
-	// the boosted engine's own band, and r5 outranks r4 here
-	// because only r5 is boosted).
-	if ordered[0].Engine != EngineR5 {
-		t.Fatalf("memory first engine = %s, want r5 (confirmed strategy moves it up)", ordered[0].Engine)
+	// NEXT143: boost same-payoff tie-break hi hai, band kabhi
+	// nahi tootta — confirmed r5 (payoff 5) authz (payoff 1)
+	// se upar nahi ja sakta. Purana daava (r5 sabse pehle)
+	// sort bug tha, comment ke khilaf.
+	if ordered[0].Engine != EngineR2 {
+		t.Fatalf("memory first engine = %s, want r2 (boost band nahi todta)", ordered[0].Engine)
+	}
+	// Band ke andar boost kaam karta hai: r5 hypotheses apne
+	// payoff band me sabse pehle hain (band me akeli engine).
+	for _, h := range ordered {
+		if h.PayoffRank == PayoffRace && h.Engine != EngineR5 {
+			t.Fatalf("race band me ajnabi engine %s", h.Engine)
+		}
 	}
 	// The store is closed EXPLICITLY before TempDir cleanup.
 	if err := st.Close(); err != nil {

@@ -3,6 +3,8 @@ package hunters
 import (
 	"strings"
 	"testing"
+
+	"shikari/core/oast"
 )
 
 func TestWave9Phase4ValidateFeedbackAndStarved(t *testing.T) {
@@ -64,11 +66,11 @@ func TestWave9Phase4SignalPacksOASTAndAICompiler(t *testing.T) {
 		t.Fatalf("no signal must offer no pack, got %v", packs)
 	}
 	// OAST late hit reopens exact step only
-	chainID, stepID, ok := OASTReopen("chain.ssrf-cloud/confirm-ssrf")
+	chainID, stepID, ok := OASTReopen(oast.Record{ChainID: "chain.ssrf-cloud", StepID: "confirm-ssrf"})
 	if !ok || chainID != "chain.ssrf-cloud" || stepID != "confirm-ssrf" {
 		t.Fatalf("oast reopen %s/%s ok=%v", chainID, stepID, ok)
 	}
-	if _, _, ok := OASTReopen("chain.invented/nope"); ok {
+	if _, _, ok := OASTReopen(oast.Record{ChainID: "chain.invented", StepID: "nope"}); ok {
 		t.Fatal("unknown correlation must reopen nothing")
 	}
 	// AI compiler rejects invented hunter/edge with receipts

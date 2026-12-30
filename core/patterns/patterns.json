@@ -1,0 +1,752 @@
+{
+ "patterns": [
+  {
+   "benign_control": "exact registered redirect_uri par normal authorize redirect aaye, marker host kabhi nahi",
+   "bug_class": "oauth-redirect-validation",
+   "chain_id": "chain.redirect-oauth",
+   "chain_step": "oauth-code",
+   "false_positive_trap": "authorize endpoint login wall ke peeche ho to redirect login page ka hota hai, redirect_uri ka nahi -- Location me marker host hi signal hai, sirf 302 nahi",
+   "hypothesis_class": "authz",
+   "id": "pat.oauth-redirect-prefix",
+   "param_names": [
+    "redirect_uri"
+   ],
+   "payoff_rank": 1,
+   "preconditions": [
+    "endpoint:oauth",
+    "param:redirect_uri"
+   ],
+   "probe": {
+    "control_value": "https://app.example/callback",
+    "param": "redirect_uri",
+    "probe_value": "https://app.example.marker.example/callback",
+    "signal": "marker.example",
+    "signal_kind": "location-contains"
+   },
+   "root_cause": "redirect_uri validation prefix match hai, exact host/path match nahi -- allowed prefix ke baad attacker host chipak jaata hai",
+   "seeded_proof": {
+    "clean_expect": "exact-host twin marker host reject kare",
+    "negative_control": "registered redirect_uri dono twin par marker bina chale",
+    "twin_route": "/oauth/authorize",
+    "vuln_expect": "prefix-match twin marker host par redirect kare"
+   },
+   "severity_ceiling": "high-ceiling sirf code capture chain confirmed hone par; pattern match akela medium se upar daava nahi"
+  },
+  {
+   "benign_control": "allowed host ka fetch normal jawab de, marker host fetch na ho",
+   "bug_class": "ssrf-allowlist-bypass",
+   "chain_id": "chain.ssrf-internal",
+   "chain_step": "confirm-ssrf",
+   "false_positive_trap": "URL echo hona fetch nahi hai -- signal fetched-host marker hai, response me probe URL dikhna akela candidate nahi; internal/metadata host kabhi probe nahi",
+   "hypothesis_class": "injection",
+   "id": "pat.ssrf-url-allowlist-prefix",
+   "param_names": [
+    "url",
+    "uri",
+    "target",
+    "fetch_url",
+    "callback_url"
+   ],
+   "payoff_rank": 2,
+   "preconditions": [
+    "endpoint:url-like-param"
+   ],
+   "probe": {
+    "control_value": "https://allowed.example/probe",
+    "param": "url",
+    "probe_value": "https://allowed.example@marker.example/probe",
+    "signal": "fetched-host=marker.example",
+    "signal_kind": "body-contains"
+   },
+   "root_cause": "server-side fetch allowlist string prefix par hai, parsed host par nahi -- userinfo (@) se asal host badal jaata hai",
+   "seeded_proof": {
+    "clean_expect": "parsed-host twin marker host reject kare",
+    "negative_control": "allowed host dono twin par normal fetch ho",
+    "twin_route": "/api/fetch",
+    "vuln_expect": "prefix-allowlist twin marker host fetch kare"
+   },
+   "severity_ceiling": "high-ceiling sirf marker fetch + internal position chain par; echo-only low/informative"
+  },
+  {
+   "benign_control": "apna object (test-a) normal mile; test-b object denied ho",
+   "bug_class": "bola-idor",
+   "chain_id": "chain.idor-authz",
+   "chain_step": "idor-read",
+   "false_positive_trap": "public/shared object sabko dikhta hai -- signal sirf own test-b private object hai, kisi asal user ka data kabhi nahi",
+   "hypothesis_class": "authz",
+   "id": "pat.idor-object-id-no-owner-check",
+   "param_names": [
+    "id",
+    "object_id",
+    "order_id",
+    "user_id",
+    "account_id"
+   ],
+   "payoff_rank": 1,
+   "preconditions": [
+    "endpoint:api",
+    "endpoint:object-id"
+   ],
+   "probe": {
+    "control_value": "1001",
+    "param": "id",
+    "probe_value": "1002",
+    "signal": "owner=test-b-object",
+    "signal_kind": "body-contains"
+   },
+   "root_cause": "object id se record milta hai par owner check nahi -- dusre own test account ka object bhi khul jaata hai",
+   "seeded_proof": {
+    "clean_expect": "owner-check twin test-b object deny kare",
+    "negative_control": "test-a apna object dono twin par mile",
+    "twin_route": "/api/orders",
+    "vuln_expect": "owner-check-bina twin test-b object de"
+   },
+   "severity_ceiling": "high-ceiling private object + write sibling chain par; akela read medium-high, data sensitivity par"
+  },
+  {
+   "benign_control": "normal field update chale, role user hi rahe",
+   "bug_class": "mass-assignment",
+   "chain_id": "chain.idor-authz",
+   "chain_step": "mass-assign",
+   "false_positive_trap": "role echo hona persist hona nahi -- signal tabhi jab dobara padhne par bhi role badla dikhe; apne test account par hi, revert ke saath",
+   "hypothesis_class": "authz",
+   "id": "pat.mass-assignment-role-field",
+   "param_names": [
+    "role"
+   ],
+   "payoff_rank": 1,
+   "preconditions": [
+    "endpoint:api",
+    "param:role"
+   ],
+   "probe": {
+    "control_value": "user",
+    "param": "role",
+    "probe_value": "admin-marker",
+    "signal": "role=admin-marker",
+    "signal_kind": "body-contains"
+   },
+   "root_cause": "update endpoint poora object bind karta hai, allowlist nahi -- role jaisa privileged field bhi persist ho jaata hai",
+   "seeded_proof": {
+    "clean_expect": "allowlist twin role ignore kare",
+    "negative_control": "role=user dono twin par normal rahe",
+    "twin_route": "/api/profile/update",
+    "vuln_expect": "bind-all twin role=admin-marker persist kare"
+   },
+   "severity_ceiling": "high-ceiling privileged role persist + admin surface chain par; echo-only informative"
+  },
+  {
+   "benign_control": "apni origin par normal CORS jawab; marker origin reflect na ho",
+   "bug_class": "cors-credentialed-reflect",
+   "chain_id": "chain.cors-cred",
+   "chain_step": "confirm-cors",
+   "false_positive_trap": "reflect bina credentials ke ya public data par impact nahi -- signal ke saath Allow-Credentials: true bhi chahiye, warna demote",
+   "hypothesis_class": "authz",
+   "id": "pat.cors-origin-reflect-creds",
+   "param_names": [],
+   "payoff_rank": 1,
+   "preconditions": [
+    "endpoint:api",
+    "endpoint:credentialed-api"
+   ],
+   "probe": {
+    "control_header_value": "https://app.example",
+    "header_name": "Origin",
+    "header_value": "https://marker.example",
+    "require_acac": true,
+    "signal": "access-control-allow-origin: https://marker.example",
+    "signal_kind": "header-contains"
+   },
+   "root_cause": "CORS Origin bina allowlist reflect hota hai aur credentials bhi allowed hain -- koi bhi site credentialed read kar sakti hai",
+   "seeded_proof": {
+    "clean_expect": "allowlist twin marker origin reflect na kare",
+    "negative_control": "app origin dono twin par normal chale",
+    "twin_route": "/api/me",
+    "vuln_expect": "reflect-all twin marker origin + credentials de"
+   },
+   "severity_ceiling": "medium-high ceiling credentialed private read chain par; reflect akela low-medium"
+  },
+  {
+   "benign_control": "normal host par canonical app host hi aaye",
+   "bug_class": "cache-poisoning-unkeyed-header",
+   "chain_id": "chain.cache-xss",
+   "chain_step": "confirm-cache",
+   "false_positive_trap": "reflect hona cache poison nahi -- cache HIT par dusri request me marker bache tabhi candidate; akeli reflect low",
+   "hypothesis_class": "injection",
+   "id": "pat.cache-unkeyed-host-header",
+   "param_names": [],
+   "payoff_rank": 2,
+   "preconditions": [
+    "endpoint:cacheable"
+   ],
+   "probe": {
+    "control_header_value": "app.example",
+    "header_name": "X-Forwarded-Host",
+    "header_value": "marker.example",
+    "signal": "canonical-host=marker.example",
+    "signal_kind": "body-contains"
+   },
+   "root_cause": "X-Forwarded-Host jaisa header response me reflect hota hai par cache key me nahi -- poisoned jawab dusro ko mil sakta hai",
+   "seeded_proof": {
+    "clean_expect": "header-ignore twin app host hi de",
+    "negative_control": "app host dono twin par normal aaye",
+    "twin_route": "/home",
+    "vuln_expect": "unkeyed-header twin marker host canonical me de"
+   },
+   "severity_ceiling": "high-ceiling cached poison dusre user tak chain par; reflect-only low"
+  },
+  {
+   "benign_control": "apna valid token normal auth de; unsigned marker token reject ho",
+   "bug_class": "jwt-verification",
+   "chain_id": "chain.jwt-session",
+   "chain_step": "jwt-weakness",
+   "false_positive_trap": "token parse hona auth nahi -- signal accepted-marker session hai; sirf apne token par, dusre ka session kabhi nahi",
+   "hypothesis_class": "authz",
+   "id": "pat.jwt-alg-none-accept",
+   "param_names": [],
+   "payoff_rank": 1,
+   "preconditions": [
+    "endpoint:api",
+    "endpoint:credentialed-api"
+   ],
+   "probe": {
+    "control_header_value": "Bearer own-valid-token",
+    "header_name": "Authorization",
+    "header_value": "Bearer alg-none-marker-token",
+    "signal": "auth=accepted-marker",
+    "signal_kind": "body-contains"
+   },
+   "root_cause": "JWT verification alg header par bharosa karti hai -- alg=none token bina signature accept ho jaata hai",
+   "seeded_proof": {
+    "clean_expect": "signature-check twin marker token reject kare",
+    "negative_control": "own valid token dono twin par auth de",
+    "twin_route": "/api/session",
+    "vuln_expect": "alg-trust twin unsigned marker token accept kare"
+   },
+   "severity_ceiling": "critical-ceiling sirf forged session chain confirmed par; parse-error informative"
+  },
+  {
+   "benign_control": "normal image naam store ho, executable roop me kabhi nahi",
+   "bug_class": "upload-validation",
+   "chain_id": "chain.upload-xss",
+   "chain_step": "upload-bypass",
+   "false_positive_trap": "file store hona execute hona nahi -- signal stored-as executable hai; harmless marker naam hi, asal shell kabhi nahi",
+   "hypothesis_class": "injection",
+   "id": "pat.upload-double-extension",
+   "param_names": [
+    "filename",
+    "file",
+    "name"
+   ],
+   "payoff_rank": 2,
+   "preconditions": [
+    "endpoint:upload"
+   ],
+   "probe": {
+    "control_value": "photo.jpg",
+    "param": "filename",
+    "probe_value": "marker.php.jpg",
+    "signal": "stored-as=executable-marker",
+    "signal_kind": "body-contains"
+   },
+   "root_cause": "upload extension check sirf aakhri extension dekhta hai, beech wala executable extension server parse kar leta hai",
+   "seeded_proof": {
+    "clean_expect": "full-name-check twin double extension reject kare",
+    "negative_control": "photo.jpg dono twin par image store ho",
+    "twin_route": "/upload",
+    "vuln_expect": "last-extension twin marker.php.jpg executable store kare"
+   },
+   "severity_ceiling": "high-ceiling stored executable/stored-xss chain par; store-only low"
+  },
+  {
+   "approve": [
+    "graphql"
+   ],
+   "benign_control": "apna node normal mile; test-b node denied/null ho",
+   "bug_class": "graphql-bola",
+   "chain_id": "chain.graphql-idor",
+   "chain_step": "node-idor",
+   "false_positive_trap": "introspection khula hona IDOR nahi -- signal test-b private node data hai; schema akela low/informative",
+   "hypothesis_class": "authz",
+   "id": "pat.graphql-node-idor",
+   "param_names": [
+    "id",
+    "node_id",
+    "object_id"
+   ],
+   "payoff_rank": 1,
+   "preconditions": [
+    "endpoint:graphql",
+    "endpoint:object-id"
+   ],
+   "probe": {
+    "control_value": "1001",
+    "param": "id",
+    "probe_value": "1002",
+    "signal": "owner=test-b-object",
+    "signal_kind": "body-contains"
+   },
+   "root_cause": "GraphQL node(id) global id se object deta hai par per-object owner check nahi -- REST par band darwaza GraphQL se khulta hai",
+   "seeded_proof": {
+    "clean_expect": "owner-check twin test-b node deny kare",
+    "negative_control": "test-a apna node dono twin par mile",
+    "twin_route": "/graphql",
+    "vuln_expect": "owner-check-bina twin test-b node de"
+   },
+   "severity_ceiling": "high-ceiling private node + authz chain par; introspection-only low"
+  },
+  {
+   "benign_control": "relative /home redirect normal chale, marker host kabhi nahi",
+   "bug_class": "open-redirect-normalization",
+   "chain_id": "chain.redirect-oauth",
+   "chain_step": "confirm-redirect",
+   "false_positive_trap": "relative redirect reflect hona open redirect nahi -- Location me marker host hi signal hai; off-scope host par request kabhi bhejna nahi, chain wahi rukti hai",
+   "hypothesis_class": "injection",
+   "id": "pat.open-redirect-backslash",
+   "param_names": [
+    "next",
+    "redirect",
+    "return_to",
+    "return_url"
+   ],
+   "payoff_rank": 2,
+   "preconditions": [
+    "endpoint:redirect-param"
+   ],
+   "probe": {
+    "control_value": "/home",
+    "param": "next",
+    "probe_value": "/\\marker.example/home",
+    "signal": "marker.example",
+    "signal_kind": "location-contains"
+   },
+   "root_cause": "redirect validation slash check karta hai par backslash normalization browser/server alag karta hai -- /\\host off-scope ban jaata hai",
+   "seeded_proof": {
+    "clean_expect": "strict-relative twin backslash reject kare",
+    "negative_control": "/home dono twin par relative redirect de",
+    "twin_route": "/login/redirect",
+    "vuln_expect": "backslash-normalize twin marker host par redirect kare"
+   },
+   "severity_ceiling": "medium-ceiling akela; oauth chain judne par high-ceiling, pattern akela vaada nahi"
+  },
+  {
+   "benign_control": "app.example host par reset link host app.example hi aaye, enumeration shape ek jaisa",
+   "bug_class": "reset-host-header-poisoning",
+   "chain_id": "chain.idor-pii-reset",
+   "chain_step": "reset-weakness",
+   "false_positive_trap": "asal signal reset mail me hai, body signal twin-only; marker host ATO nahi -- token host-bound ya template domain hardcode ho to asar 0; Host header variant named baki NEXT145",
+   "hypothesis_class": "authz",
+   "id": "pat.reset-host-header-poisoning",
+   "param_names": [
+    "email"
+   ],
+   "payoff_rank": 1,
+   "preconditions": [
+    "endpoint:reset"
+   ],
+   "probe": {
+    "control_header_value": "app.example",
+    "control_value": "own-test@example.com",
+    "header_name": "X-Forwarded-Host",
+    "header_value": "marker.example",
+    "param": "email",
+    "probe_value": "own-test@example.com",
+    "signal": "reset-link-host=marker.example",
+    "signal_kind": "body-contains"
+   },
+   "root_cause": "reset link ka host X-Forwarded-Host se banta hai, allowlist nahi -- signal-mail-me-hai, body-signal twin-only; live own test email user-input",
+   "seeded_proof": {
+    "clean_expect": "allowlist marker ko app.example par giraye",
+    "negative_control": "app.example header dono twin par signal 0, header bina signal 0",
+    "twin_route": "/forgot-password",
+    "vuln_expect": "X-Forwarded-Host se link host bane"
+   },
+   "severity_ceiling": "high-ceiling sirf mail link host poison + token use chain par; marker host akela low, ATO daava nahi"
+  },
+  {
+   "benign_control": "app.example origin par normal CORS jawab; marker origin vuln twin par bhi reject",
+   "bug_class": "cors-null-origin-credentialed",
+   "chain_id": "chain.cors-cred",
+   "chain_step": "confirm-cors",
+   "false_positive_trap": "ACAO null akela candidate nahi, ACAC:true saath chahiye (RequireACAC); public data par impact nahi; ek surface par dono CORS pattern match -- gin-ti honest, dedup chup 0",
+   "hypothesis_class": "api-surface",
+   "id": "pat.cors-null-origin-creds",
+   "param_names": [],
+   "payoff_rank": 4,
+   "preconditions": [
+    "endpoint:api",
+    "endpoint:credentialed-api"
+   ],
+   "probe": {
+    "control_header_value": "https://app.example",
+    "header_name": "Origin",
+    "header_value": "null",
+    "require_acac": true,
+    "signal": "access-control-allow-origin: null",
+    "signal_kind": "header-contains"
+   },
+   "root_cause": "CORS allowlist me null origin ghusa hai (sandboxed iframe/file se credentialed read) -- reflect-all se alag root cause",
+   "seeded_proof": {
+    "clean_expect": "sirf app.example ko ACAO+ACAC",
+    "negative_control": "marker origin vuln twin par bhi ACAO 0; ACAC bina signal 0",
+    "twin_route": "/api/account",
+    "vuln_expect": "sirf null+app.example ko ACAO+ACAC, marker reject"
+   },
+   "severity_ceiling": "medium-high ceiling credentialed private read chain par; null ACAO akela low"
+  },
+  {
+   "benign_control": "own token (own-kid) dono twin par auth=own-session, signal 0",
+   "bug_class": "jwt-kid-key-selection",
+   "chain_id": "chain.jwt-session",
+   "chain_step": "header-injection",
+   "false_positive_trap": "marker kid + galat signature 401 dono twin -- parse-error/status akela signal kabhi nahi; sirf own account, dusre ke liye forge kabhi nahi; live own token user-input",
+   "hypothesis_class": "authz",
+   "id": "pat.jwt-kid-header-injection",
+   "param_names": [],
+   "payoff_rank": 1,
+   "preconditions": [
+    "endpoint:api",
+    "endpoint:credentialed-api"
+   ],
+   "probe": {
+    "control_header_value": "Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6Im93bi1raWQifQ.eyJzdWIiOiJvd24tdGVzdCJ9.mizLffFLWscfsfUrJOjWnuS6JZSfC5z9SAIY5rwds84",
+    "header_name": "Authorization",
+    "header_value": "Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6Im1hcmtlci1raWQifQ.eyJzdWIiOiJvd24tdGVzdCJ9.gTO3kpQdZEnrMR25NFrn8hwPgP36VPCQG10zpgT2Znw",
+    "signal": "auth=accepted-marker",
+    "signal_kind": "body-contains"
+   },
+   "root_cause": "JWT kid bina sanitize key lookup me jaata hai -- marker kid lab marker key se verify ho jaata hai; jku/x5u named baki NEXT145",
+   "seeded_proof": {
+    "clean_expect": "sirf registered kid, ajnabi kid 401",
+    "negative_control": "own token dono par own-session; galat signature dono par 401",
+    "twin_route": "/api/session-kid",
+    "vuln_expect": "kid se key chune, marker kid marker key se verify"
+   },
+   "severity_ceiling": "critical-ceiling sirf forged own session chain confirmed par; kid parse akela informative"
+  },
+  {
+   "benign_control": "seedha .js control dono twin par signal 0",
+   "bug_class": "sourcemap-sourcescontent-exposure",
+   "chain_id": "chain.secret-api",
+   "chain_step": "secret-found",
+   "false_positive_trap": "khaali sourcesContent [] clean hai signal 0; mila secret value journal kabhi nahi shape hi, use karna kabhi nahi; map milna akela informative",
+   "hypothesis_class": "api-surface",
+   "id": "pat.secret-sourcemap-exposure",
+   "param_names": [],
+   "payoff_rank": 4,
+   "preconditions": [
+    "endpoint:js"
+   ],
+   "probe": {
+    "control_path_suffix": "",
+    "path_suffix": ".map",
+    "signal": "sourcesContent\":[\"",
+    "signal_kind": "body-contains"
+   },
+   "root_cause": "production .js.map sourcesContent ke saath public hai -- asal source code browser tak",
+   "seeded_proof": {
+    "clean_expect": ".js.map sourcesContent khaali [] sakht trap",
+    "negative_control": "control .js dono par signal 0",
+    "twin_route": "/static/app.js",
+    "vuln_expect": ".js.map sourcesContent non-empty (seeded fake andar)"
+   },
+   "severity_ceiling": "medium-ceiling sourcesContent non-empty + secret-shape chain par; khaali map informative se upar nahi"
+  },
+  {
+   "benign_control": "control sequence control-value, marker signal 0; control cache probe cache na khaye ({{cb}} isolation)",
+   "bug_class": "cache-unkeyed-query-param",
+   "chain_id": "chain.cache-xss",
+   "chain_step": "confirm-cache",
+   "false_positive_trap": "reflect akela cache poison nahi -- bina-param dusri request me marker persist tabhi signal; sirf own unique URL, shared page poison kabhi nahi",
+   "hypothesis_class": "injection",
+   "id": "pat.cache-unkeyed-query-param",
+   "param_names": [
+    "utm_source"
+   ],
+   "payoff_rank": 2,
+   "preconditions": [
+    "endpoint:cacheable"
+   ],
+   "probe": {
+    "sequence": [
+     {
+      "control_value": "control-value",
+      "method": "GET",
+      "param": "utm_source",
+      "probe_value": "marker-value",
+      "role": "probe"
+     },
+     {
+      "method": "GET",
+      "role": "verify",
+      "signal_on": true
+     }
+    ],
+    "signal": "utm=marker-value",
+    "signal_kind": "body-contains"
+   },
+   "root_cause": "cache key me utm_source jaisa param nahi par response usse badalta hai -- host-header se alag unkeyed hissa",
+   "seeded_proof": {
+    "clean_expect": "cache key=path+utm, persist 0",
+    "negative_control": "control sequence marker signal 0, isolation {{cb}} se",
+    "twin_route": "/cache/{{cb}}/page",
+    "vuln_expect": "cache key=path (utm bahar), dusri request marker persist"
+   },
+   "severity_ceiling": "high-ceiling cached poison dusre user tak chain par; own URL persist akela medium se upar daava nahi"
+  },
+  {
+   "approve": [
+    "payloads"
+   ],
+   "benign_control": "allowed.example control fetch, OAST hit 0; seedha {{oast_url}} probe dono twin par reject hit 0 (root cause redirect-follow hai, allowlist-gayab nahi)",
+   "bug_class": "ssrf-redirect-follow",
+   "chain_id": "chain.ssrf-cloud",
+   "chain_step": "confirm-ssrf",
+   "false_positive_trap": "preview/echo service ka apna fetch ya DNS-only hit candidate nahi -- rung http shart; hit aaye par bhi internal reach daava nahi",
+   "hypothesis_class": "injection",
+   "id": "pat.ssrf-redirect-to-marker",
+   "param_names": [
+    "url"
+   ],
+   "payoff_rank": 2,
+   "preconditions": [
+    "endpoint:url-like-param"
+   ],
+   "probe": {
+    "control_value": "https://allowed.example/probe",
+    "param": "url",
+    "probe_value": "{{twin_base}}/allowed/redirect?to={{oast_url}}",
+    "signal": "http",
+    "signal_kind": "oast-hit"
+   },
+   "requires_oast": true,
+   "requires_session": "none",
+   "root_cause": "URL allowlist pehla host check karti hai par server redirect follow karke dusra host fetch kar leta hai -- prefix pattern se alag redirect/TOCTOU root cause",
+   "seeded_proof": {
+    "clean_expect": "har hop origin allowlist, cross-origin redirect rukta hai hit 0",
+    "negative_control": "control allowed.example hit 0; direct-oast extra negative hit 0 dono par",
+    "twin_route": "/api/fetch-redirect",
+    "vuln_expect": "pehla host allowlist pass, redirect follow se sink par OAST hit"
+   },
+   "severity_ceiling": "marker/OAST hit hi saboot; internal address, metadata, credential kabhi nahi -- chain agla hop stop-guard hai, pattern wahi rukta hai"
+  },
+  {
+   "approve": [
+    "payloads",
+    "write"
+   ],
+   "benign_control": "control merge displayName, verify naye object me marker 0; revert ke baad marker saaf, revert fail journal me named",
+   "bug_class": "prototype-pollution",
+   "chain_id": "chain.proto-pollution",
+   "chain_step": "confirm-pollution",
+   "false_positive_trap": "marker sirf probe response me dikhe, verify naye object me na dikhe = pollution nahi candidate nahi; constructor.prototype variant is wave me nahi named baki",
+   "hypothesis_class": "injection",
+   "id": "pat.proto-pollution-json-merge",
+   "param_names": [],
+   "payoff_rank": 2,
+   "preconditions": [
+    "endpoint:json-merge"
+   ],
+   "probe": {
+    "sequence": [
+     {
+      "body": "{\"profile\":{\"__proto__\":{\"shikariMarker\":\"polluted-marker\"}}}",
+      "content_type": "application/json",
+      "control_body": "{\"profile\":{\"displayName\":\"control-value\"}}",
+      "method": "POST",
+      "path_suffix": "/merge/{{cb}}",
+      "role": "probe"
+     },
+     {
+      "method": "GET",
+      "path_suffix": "/defaults/{{cb}}",
+      "role": "verify",
+      "signal_on": true
+     },
+     {
+      "body": "{\"profile\":{\"__proto__\":{\"shikariMarker\":\"\"}}}",
+      "content_type": "application/json",
+      "control_body": "{\"profile\":{\"displayName\":\"control-value\"}}",
+      "method": "POST",
+      "path_suffix": "/merge/{{cb}}",
+      "role": "revert"
+     }
+    ],
+    "signal": "shikariMarker=polluted-marker",
+    "signal_kind": "body-contains"
+   },
+   "requires_session": "one",
+   "root_cause": "deep-merge __proto__ ko bina block merge karta hai, marker property naye object me inherit hokar dikhti hai (twin MODEL hai: Go me prototype nahi, per-cb prototype map JS semantics model karta hai)",
+   "seeded_proof": {
+    "clean_expect": "clean merge __proto__/constructor/prototype key strip, marker 0",
+    "negative_control": "control merge marker 0; probe-response-only marker signal nahi",
+    "twin_route": "/api/profile",
+    "vuln_expect": "vuln deep-merge __proto__ prototype map me, verify naya object marker inherit kare (MODEL named)"
+   },
+   "severity_ceiling": "harmless marker property persist hi saboot; DOM XSS agla hop daava nahi; hypothesis host+endpoint bandhi (Bind), dusre host daava nahi"
+  },
+  {
+   "approve": [
+    "payloads"
+   ],
+   "benign_control": "internal entity control hit 0 parse safal; bina-DOCTYPE XML dono twin par hit 0",
+   "bug_class": "xxe-external-entity",
+   "chain_id": "chain.xxe-ssrf",
+   "chain_step": "confirm-xxe",
+   "false_positive_trap": "parser entity expand kare par network egress band ho to hit 0 falsified nahi still-open; parser band hona aur entity-resolve band hona alag baat hai",
+   "hypothesis_class": "injection",
+   "id": "pat.xxe-external-entity-marker",
+   "param_names": [],
+   "payoff_rank": 2,
+   "preconditions": [
+    "endpoint:xml"
+   ],
+   "probe": {
+    "body": "<?xml version=\"1.0\"?><!DOCTYPE root [<!ENTITY xxe SYSTEM \"{{oast_url}}\">]><root>&xxe;</root>",
+    "content_type": "application/xml",
+    "control_body": "<?xml version=\"1.0\"?><!DOCTYPE root [<!ENTITY xxe \"control-value\">]><root>&xxe;</root>",
+    "method": "POST",
+    "signal": "http",
+    "signal_kind": "oast-hit"
+   },
+   "requires_oast": true,
+   "requires_session": "none",
+   "root_cause": "XML parser external entity resolve karta hai (twin MODEL hai: Go encoding/xml external entity resolve nahi karta, vuln twin vulnerable parser class libxml/Java default ka chhota model hai, loopback guard ke saath)",
+   "seeded_proof": {
+    "clean_expect": "clean DOCTYPE reject / external resolve nahi, hit 0",
+    "negative_control": "internal-entity control hit 0 parse safal; bina-DOCTYPE hit 0",
+    "twin_route": "/api/xml/import/{{cb}}",
+    "vuln_expect": "vuln model SYSTEM entity URL loopback sink par fetch, OAST hit (MODEL named)"
+   },
+   "severity_ceiling": "OAST hit hi saboot; file path kabhi nahi, internal address kabhi nahi, entity content padhna pattern ka kaam nahi"
+  },
+  {
+   "approve": [
+    "write"
+   ],
+   "benign_control": "control display_name plain text dusri view me signal 0; revert ke baad own profile saaf",
+   "bug_class": "stored-xss-render",
+   "chain_id": "chain.xss-admin",
+   "chain_step": "confirm-stored",
+   "false_positive_trap": "sirf apni edit-view raw, dusri view encode = self-XSS ceiling, edit-view signal gin-ti me nahi; marker tag-shape hai execution payload nahi, script/event handler kabhi nahi",
+   "hypothesis_class": "injection",
+   "id": "pat.stored-xss-profile-field",
+   "param_names": [
+    "display_name",
+    "name",
+    "bio",
+    "comment",
+    "title",
+    "description",
+    "profile"
+   ],
+   "payoff_rank": 2,
+   "preconditions": [
+    "endpoint:stored-input"
+   ],
+   "probe": {
+    "sequence": [
+     {
+      "body": "display_name=<shikari-marker>stored</shikari-marker>",
+      "content_type": "application/x-www-form-urlencoded",
+      "control_body": "display_name=control-value",
+      "method": "POST",
+      "path_suffix": "/{{cb}}",
+      "role": "probe"
+     },
+     {
+      "method": "GET",
+      "path_suffix": "/{{cb}}/view",
+      "role": "verify",
+      "signal_on": true
+     },
+     {
+      "body": "display_name=",
+      "content_type": "application/x-www-form-urlencoded",
+      "control_body": "display_name=control-value",
+      "method": "POST",
+      "path_suffix": "/{{cb}}",
+      "role": "revert"
+     }
+    ],
+    "signal": "<shikari-marker>stored</shikari-marker>",
+    "signal_kind": "body-contains"
+   },
+   "requires_session": "one",
+   "root_cause": "profile/display field store hote waqt encode nahi hota, dusri view me raw render hota hai",
+   "seeded_proof": {
+    "clean_expect": "clean html.EscapeString, marker encoded signal 0",
+    "negative_control": "control plain text signal 0; edit-view gin-ti me nahi",
+    "twin_route": "/profile",
+    "vuln_expect": "vuln store+render raw, dusri view marker tag raw"
+   },
+   "severity_ceiling": "raw render saboot hai; admin view/action agla hop hai jiske liye own admin/test account user-input hai, pattern stored-render se aage daava nahi"
+  },
+  {
+   "approve": [
+    "race",
+    "write"
+   ],
+   "benign_control": "control cell SEQUENTIAL hai parallel nahi: redeem kram se dobara, dusra reject ledger entries 1 signal 0 -- race ka benign control hi sequential hai",
+   "bug_class": "race-double-redeem",
+   "chain_id": "chain.race-financial",
+   "chain_step": "race",
+   "false_positive_trap": "dono response 200 par ledger ek entry (idempotent) candidate nahi, signal ledger par hi hai status par kabhi nahi; ajnabi coupon parallel par ledger 0",
+   "hypothesis_class": "race",
+   "id": "pat.race-coupon-double-redeem",
+   "param_names": [
+    "coupon",
+    "coupon_code",
+    "voucher",
+    "promo_code"
+   ],
+   "payoff_rank": 5,
+   "preconditions": [
+    "endpoint:state-changing"
+   ],
+   "probe": {
+    "parallel": {
+     "count": 10,
+     "rounds": 1
+    },
+    "sequence": [
+     {
+      "body": "{\"coupon_code\":\"OWN-MARKER-COUPON\"}",
+      "content_type": "application/json",
+      "control_body": "{\"coupon_code\":\"OWN-MARKER-COUPON\"}",
+      "method": "POST",
+      "path_suffix": "/redeem/{{cb}}",
+      "role": "probe"
+     },
+     {
+      "method": "GET",
+      "path_suffix": "/ledger/{{cb}}",
+      "role": "verify",
+      "signal_on": true
+     },
+     {
+      "body": "{}",
+      "content_type": "application/json",
+      "control_body": "{}",
+      "method": "POST",
+      "path_suffix": "/reset/{{cb}}",
+      "role": "revert"
+     }
+    ],
+    "signal": "ledger-entries>=2",
+    "signal_kind": "body-contains"
+   },
+   "requires_session": "one",
+   "root_cause": "check-then-act bina lock/idempotency -- ek own coupon parallel burst me do baar lagta hai",
+   "seeded_proof": {
+    "clean_expect": "clean mutex atomic, parallel ledger entries 1",
+    "negative_control": "sequential control entries 1; ajnabi coupon entries 0",
+    "twin_route": "/coupon",
+    "vuln_expect": "vuln check-then-act barrier twin-only, parallel ledger entries>=2 har run"
+   },
+   "severity_ceiling": "own ledger me do entry hi saboot; paisa/ledger asal nuksan ka daava pattern nahi karta, validate hop ledger se decide karega"
+  }
+ ],
+ "source": "curated offline root-cause distillation (NEXT136 10 + NEXT144 P11-P15 + NEXT145 P16-P20); no live fetch, no third-party data, no copied PoC",
+ "version": 1
+}

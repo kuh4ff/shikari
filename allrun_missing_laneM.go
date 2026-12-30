@@ -496,10 +496,17 @@ func laneMResolveWordlist(purpose, runDir string, c *laneMCorpus, keyword string
 }
 
 // laneMResolverIPs validates operator resolver entries
-// (bare IP, [ipv6], ip:53) to bare IPs, deduped in order.
-// A non-53 port is dropped: the massdns -r file format is
-// one resolver IP per line and a custom port cannot be
-// expressed in it honestly.
+// (bare IP, [ipv6], ip:port), deduped in order. NEXT129:
+// a non-53 port is preserved (subjack -r / dnsx -r read
+// ip:port lines; the twin lab resolver lives on 15353).
+// NEXT131: an explicit :53 is the same resolver as the
+// bare IP -- normalising it away restores dedup (probe:
+// "192.0.2.53" + "192.0.2.53:53" staged two lines for one
+// resolver, massdns-family consumers reject port lines).
+// A non-numeric / out-of-range port is not a resolver.
+// Massdns-family consumers may reject a port line -- that
+// surfaces as their named degraded run, never a silent
+// drop to the system resolver.
 func laneMResolverIPs(entries []string) []string {
 	seen := map[string]bool{}
 	var out []string
@@ -509,17 +516,26 @@ func laneMResolverIPs(entries []string) []string {
 			continue
 		}
 		ip := net.ParseIP(strings.Trim(e, "[]"))
-		if ip == nil {
-			if host, port, err := net.SplitHostPort(e); err == nil &&
-				port == "53" {
-				ip = net.ParseIP(host)
+		entry := ""
+		if ip != nil {
+			entry = ip.String()
+		} else if host, port, err := net.SplitHostPort(e); err == nil {
+			if hip := net.ParseIP(host); hip != nil {
+				if pn, perr := strconv.Atoi(port); perr == nil &&
+					pn >= 1 && pn <= 65535 {
+					if pn == 53 {
+						entry = hip.String()
+					} else {
+						entry = net.JoinHostPort(hip.String(), port)
+					}
+				}
 			}
 		}
-		if ip == nil || seen[ip.String()] {
+		if entry == "" || seen[entry] {
 			continue
 		}
-		seen[ip.String()] = true
-		out = append(out, ip.String())
+		seen[entry] = true
+		out = append(out, entry)
 	}
 	return out
 }
@@ -532,8 +548,16 @@ func laneMResolversFileValid(p string) bool {
 		return false
 	}
 	for _, line := range strings.Split(string(data), "\n") {
-		if net.ParseIP(strings.TrimSpace(line)) != nil {
+		line = strings.TrimSpace(line)
+		if net.ParseIP(line) != nil {
 			return true
+		}
+		if host, port, err := net.SplitHostPort(line); err == nil &&
+			net.ParseIP(host) != nil {
+			if pn, perr := strconv.Atoi(port); perr == nil &&
+				pn >= 1 && pn <= 65535 {
+				return true
+			}
 		}
 	}
 	return false
@@ -1195,6 +1219,21 @@ func multiflowBridgeSupplyInputs(runDir string, s *core.Scope, job multiflow.Job
 					a["wordlist"] = p
 				}
 			}
+		}
+	}
+	// NEXT131 staged-file supply: a hash-validated
+	// staged-manifest artefact feeds its flow's
+	// input_file (hashid: hash_file) before the generic
+	// corpus staging -- the operator staged that exact
+	// artefact for these flows. No validated artefact =
+	// named missing-input stands, never a corpus guess.
+	if p := stagedInputForJob(runDir, job, write); p != "" {
+		if strings.HasPrefix(job.FlowID, "hashid.") {
+			if a["hash_file"] == "" {
+				a["hash_file"] = p
+			}
+		} else if a["input_file"] == "" {
+			a["input_file"] = p
 		}
 	}
 	if a["input_file"] == "" {

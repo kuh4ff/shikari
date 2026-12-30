@@ -16,6 +16,7 @@ package core
 // policy + counts are printed on the book cover, never hidden.
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -250,27 +251,50 @@ func SetCaptureIdentity(runID, targetID string) {
 // written before hash-chaining -- "legacy:<sha256 of last line>",
 // which VerifyJSONLChain accepts as the anchor after the legacy
 // prefix. "" for a missing/empty file (genesis).
+// NEXT128: reads only the file TAIL (expanding window until the
+// last line is whole), never the whole file -- a resumed run
+// dir's exchanges.jsonl was 162MB in the NEXT122 lab and
+// StartCapture paid a full read + split for one hash.
 func lastChainHash(path string) string {
-	data, err := os.ReadFile(path)
-	if err != nil || len(data) == 0 {
+	f, err := os.Open(path)
+	if err != nil {
 		return ""
 	}
-	lines := strings.Split(strings.TrimRight(string(data), "\n"), "\n")
-	for i := len(lines) - 1; i >= 0; i-- {
-		line := strings.TrimSpace(lines[i])
-		if line == "" {
-			continue
-		}
-		var rec struct {
-			RecordHash string `json:"record_hash"`
-		}
-		if json.Unmarshal([]byte(line), &rec) == nil && rec.RecordHash != "" {
-			return rec.RecordHash
-		}
-		sum := sha256.Sum256([]byte(line))
-		return "legacy:" + hex.EncodeToString(sum[:])
+	defer f.Close()
+	fi, err := f.Stat()
+	if err != nil || fi.Size() == 0 {
+		return ""
 	}
-	return ""
+	size := fi.Size()
+	window := int64(64 * 1024)
+	for {
+		if window > size {
+			window = size
+		}
+		buf := make([]byte, window)
+		if _, err := f.ReadAt(buf, size-window); err != nil {
+			return ""
+		}
+		trimmed := bytes.TrimRight(buf, "\n")
+		if len(trimmed) == 0 {
+			return ""
+		}
+		if i := bytes.LastIndexByte(trimmed, '\n'); i >= 0 || window == size {
+			line := strings.TrimSpace(string(trimmed[i+1:]))
+			if line == "" {
+				return ""
+			}
+			var rec struct {
+				RecordHash string `json:"record_hash"`
+			}
+			if json.Unmarshal([]byte(line), &rec) == nil && rec.RecordHash != "" {
+				return rec.RecordHash
+			}
+			sum := sha256.Sum256([]byte(line))
+			return "legacy:" + hex.EncodeToString(sum[:])
+		}
+		window *= 4 // last line longer than the window: expand
+	}
 }
 
 // chainHash is the record hash: sha256(prev + "\n" + canonical),
@@ -331,9 +355,20 @@ func VerifyJSONLChain(path string) (ChainVerify, error) {
 	if err != nil {
 		return ChainVerify{}, err
 	}
+	return VerifyJSONLChainBytes(data, ""), nil
+}
+
+// VerifyJSONLChainBytes is VerifyJSONLChain over in-memory
+// bytes (NEXT139). anchorPrev is the prev_hash the first
+// chained record must carry: "" for a whole file (genesis),
+// or the epoch-slice anchor when verifying a sliced copy
+// whose earlier lines stayed in the run dir. A legacy
+// (unchained) prefix is only legal before any chained
+// record and only from genesis.
+func VerifyJSONLChainBytes(data []byte, anchorPrev string) ChainVerify {
 	var out ChainVerify
-	prev := ""
-	seenChained := false
+	prev := anchorPrev
+	seenChained := anchorPrev != ""
 	for _, raw := range strings.Split(string(data), "\n") {
 		line := strings.TrimSpace(raw)
 		if line == "" {
@@ -346,12 +381,12 @@ func VerifyJSONLChain(path string) (ChainVerify, error) {
 		}
 		if err := json.Unmarshal([]byte(line), &rec); err != nil {
 			out.BrokenSeq, out.Reason = out.Records, "unparseable JSON line"
-			return out, nil
+			return out
 		}
 		if rec.RecordHash == "" {
 			if seenChained {
 				out.BrokenSeq, out.Reason = out.Records, "unchained record after chained records"
-				return out, nil
+				return out
 			}
 			out.Legacy++
 			sum := sha256.Sum256([]byte(line))
@@ -361,22 +396,22 @@ func VerifyJSONLChain(path string) (ChainVerify, error) {
 		seenChained = true
 		if rec.PrevHash != prev {
 			out.BrokenSeq, out.Reason = out.Records, "prev_hash does not match previous record_hash"
-			return out, nil
+			return out
 		}
 		stripped := strings.Replace(line, `,"record_hash":"`+rec.RecordHash+`"`, "", 1)
 		if stripped == line {
 			out.BrokenSeq, out.Reason = out.Records, "record_hash is not the last field"
-			return out, nil
+			return out
 		}
 		if chainHash(prev, []byte(stripped)) != rec.RecordHash {
 			out.BrokenSeq, out.Reason = out.Records, "record_hash mismatch (record edited after capture)"
-			return out, nil
+			return out
 		}
 		out.Chained++
 		prev = rec.RecordHash
 	}
 	out.OK = true
-	return out, nil
+	return out
 }
 
 // resyncSeq returns max(local, lines on disk) so two capture
@@ -384,6 +419,16 @@ func VerifyJSONLChain(path string) (ChainVerify, error) {
 // ctx) seeded from the same line count never mint duplicate
 // IDs (Lane A: 63 toolruns, 60 distinct IDs). Disk count is
 // the floor; local seq only moves forward.
+//
+// NEXT128: the disk count is amortized O(1) per record. The
+// old countLines re-read the WHOLE file on every record
+// (O(n^2) total; NEXT122 validate throughput halved as
+// exchanges.jsonl grew to 162MB). Now a per-path tracker
+// remembers (size, newline count, partial-tail flag): an
+// unchanged file costs one stat, a grown file costs reading
+// only the appended tail (own last line + any external
+// writer's lines -- duplicate-ID protection unchanged), and
+// only a shrunk/replaced file pays a full streaming recount.
 func resyncSeq(dir, name string, local int) int {
 	if dir == "" {
 		return local
@@ -394,16 +439,115 @@ func resyncSeq(dir, name string, local int) int {
 	return local
 }
 
-func countLines(path string) int {
-	data, err := os.ReadFile(path)
-	if err != nil || len(data) == 0 {
-		return 0
-	}
-	n := strings.Count(string(data), "\n")
-	if data[len(data)-1] != '\n' {
+type seqFileTrack struct {
+	size     int64
+	mtime    int64 // unix nano
+	newlines int
+	partial  bool // non-empty tail without trailing newline = +1 line
+}
+
+var (
+	seqTrackMu sync.Mutex
+	seqTracks  = map[string]*seqFileTrack{}
+)
+
+func (t *seqFileTrack) lines() int {
+	n := t.newlines
+	if t.partial {
 		n++
 	}
 	return n
+}
+
+// countLines is the tracked line count for a capture JSONL
+// path (see resyncSeq). Semantics identical to the old full
+// read: newline count, +1 for a partial last line, 0 for a
+// missing/empty file.
+func countLines(path string) int {
+	seqTrackMu.Lock()
+	defer seqTrackMu.Unlock()
+	fi, err := os.Stat(path)
+	if err != nil || fi.Size() == 0 {
+		delete(seqTracks, path)
+		return 0
+	}
+	tr := seqTracks[path]
+	if tr != nil && tr.size == fi.Size() && tr.mtime == fi.ModTime().UnixNano() {
+		return tr.lines() // unchanged: one stat, zero reads
+	}
+	if tr != nil && fi.Size() > tr.size {
+		// Grew: count only the appended tail. The previous
+		// partial tail (if any) is now completed by these
+		// bytes, so its +1 folds into the newline count
+		// exactly when the tail carries the newline.
+		if tail, terr := readFileRange(path, tr.size, fi.Size()-tr.size); terr == nil {
+			tr.newlines += bytes.Count(tail, []byte("\n"))
+			tr.partial = len(tail) > 0 && tail[len(tail)-1] != '\n'
+			tr.size = fi.Size()
+			tr.mtime = fi.ModTime().UnixNano()
+			return tr.lines()
+		}
+	}
+	// First sight, shrunk, or same-size replaced: one full
+	// STREAMING count (64KiB chunks, never whole-file in RAM),
+	// then the tracker makes every later call O(tail).
+	nl, partial, ok := streamCountLines(path)
+	if !ok {
+		delete(seqTracks, path)
+		return 0
+	}
+	seqTracks[path] = &seqFileTrack{
+		size: fi.Size(), mtime: fi.ModTime().UnixNano(),
+		newlines: nl, partial: partial,
+	}
+	return seqTracks[path].lines()
+}
+
+func readFileRange(path string, off, n int64) ([]byte, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	buf := make([]byte, n)
+	_, err = f.ReadAt(buf, off)
+	return buf, err
+}
+
+func streamCountLines(path string) (newlines int, partial bool, ok bool) {
+	f, err := os.Open(path)
+	if err != nil {
+		return 0, false, false
+	}
+	defer f.Close()
+	buf := make([]byte, 64*1024)
+	var last byte
+	var total int64
+	for {
+		n, rerr := f.Read(buf)
+		if n > 0 {
+			newlines += bytes.Count(buf[:n], []byte("\n"))
+			last = buf[n-1]
+			total += int64(n)
+		}
+		if rerr != nil {
+			break
+		}
+	}
+	return newlines, total > 0 && last != '\n', true
+}
+
+// CaptureExchangeCount is the exchanges recorded so far in
+// this capture sink (seq of the last record; 0 when capture
+// is off). Validate progress/heartbeat uses it as the
+// request counter -- named captured requests, not a guess.
+func CaptureExchangeCount() int {
+	capture.mu.Lock()
+	defer capture.mu.Unlock()
+	if capture.exFile == nil {
+		return 0
+	}
+	return capture.exSeq
 }
 
 // StopCapture flushes and closes the capture sink. Safe to call

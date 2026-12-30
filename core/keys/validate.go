@@ -3,10 +3,14 @@ package keys
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"net/url"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"strings"
 	"time"
 )
@@ -86,6 +90,16 @@ type Result struct {
 type Client struct {
 	HTTP  *http.Client
 	Bases map[string]string
+	// ToolRunner is the NEXT150 tool-call seam for pdcp/cloud.
+	// Tests inject a fake binary runner; production (nil) execs
+	// the real binary bounded by context. argv never carries a
+	// credential value; secrets travel only in env (pdcp) or the
+	// tool's own config file (cloudlist).
+	ToolRunner func(ctx context.Context, argv []string, env []string) (stdout, stderr string, exit int, err error)
+	// CloudConfigPath overrides the cloudlist provider config
+	// location (tests); empty means ~/.config/cloudlist/
+	// provider-config.yaml.
+	CloudConfigPath string
 }
 
 // DefaultClient builds a validator with a 10s timeout and no
@@ -132,17 +146,13 @@ func (c *Client) Validate(ctx context.Context, id string, e Entry) Result {
 	var r Result
 	switch ident.Validator {
 	case "tool:pdcp":
-		r = Result{Status: StatusUnknown, NeedsTool: true,
-			Detail:        "validation needs the asnmap binary — PDCP has no lightweight endpoint (DESIGN §1 A2); run the asnmap pre-flight (Batch 2/3) to validate",
-			ValidatorNote: "validation needs the asnmap binary"}
+		r = c.validatePDCPToolCall(ctx, e)
 	case "none:netlas":
 		r = Result{Status: StatusUnknown,
 			Detail:        "validator not yet verified — status unknown, never mark invalid (spike note: the official Netlas SDK has a profile() call against https://app.netlas.io, but the exact endpoint path is unverified; see REPORT.md)",
 			ValidatorNote: "validator not yet verified"}
 	case "none:cloud":
-		r = Result{Status: StatusUnknown, NeedsTool: true,
-			Detail:        "no lightweight endpoint — validation is one cloudlist call against the user's own cloud account (Batch 2/3)",
-			ValidatorNote: "validation needs a tool call"}
+		r = c.validateCloudToolCall(ctx, e)
 	case "shodan":
 		r = c.validateShodan(ctx, e)
 	case "censys_legacy":
@@ -169,6 +179,147 @@ func (c *Client) Validate(ctx context.Context, id string, e Entry) Result {
 		r = Result{Status: StatusUnknown, Detail: "no validator wired for this identity"}
 	}
 	r.Detail = redactSecrets(r.Detail, e.Secrets())
+	return r
+}
+
+// --- NEXT150 tool-call validators (pdcp/cloud) ---
+//
+// One bounded call each. Binding rules unchanged: binary
+// absent / timeout / network = unknown (never invalid),
+// auth-shaped failure = invalid, 429/quota = quota-exhausted,
+// Detail never carries a credential value or (cloud) an
+// output count. Lab/fake-tool proof is mapping proof only;
+// a live ok needs the user's own key (NEXT154 sitting).
+
+func (c *Client) runTool(ctx context.Context, argv, env []string) (string, string, int, error) {
+	if c != nil && c.ToolRunner != nil {
+		return c.ToolRunner(ctx, argv, env)
+	}
+	path, err := exec.LookPath(argv[0])
+	if err != nil {
+		return "", "", -1, err
+	}
+	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, path, argv[1:]...)
+	cmd.Env = append(os.Environ(), env...)
+	var outBuf, errBuf strings.Builder
+	cmd.Stdout = &limitedWriter{w: &outBuf, n: 64 * 1024}
+	cmd.Stderr = &limitedWriter{w: &errBuf, n: 64 * 1024}
+	err = cmd.Run()
+	exit := 0
+	if err != nil {
+		var ee *exec.ExitError
+		if errors.As(err, &ee) {
+			exit = ee.ExitCode()
+		} else {
+			exit = -1
+		}
+		if ctx.Err() != nil {
+			return outBuf.String(), errBuf.String(), exit, ctx.Err()
+		}
+	}
+	return outBuf.String(), errBuf.String(), exit, err
+}
+
+type limitedWriter struct {
+	w *strings.Builder
+	n int
+}
+
+func (l *limitedWriter) Write(p []byte) (int, error) {
+	if l.w.Len() < l.n {
+		room := l.n - l.w.Len()
+		if len(p) > room {
+			l.w.Write(p[:room])
+		} else {
+			l.w.Write(p)
+		}
+	}
+	return len(p), nil
+}
+
+// toolCallVerdict maps one tool call to a Result. okDetail is
+// the only success text; tool output itself never lands in
+// Detail (count/secret leak guard).
+func toolCallVerdict(tool, okDetail, stdout, stderr string, exit int, err error) Result {
+	combined := strings.ToLower(stdout + "\n" + stderr)
+	if err != nil && exit < 0 {
+		if errors.Is(err, exec.ErrNotFound) || strings.Contains(err.Error(), "executable file not found") {
+			return Result{Status: StatusUnknown, NeedsTool: true,
+				Detail:        "validation needs the " + tool + " binary — not installed, key not marked invalid",
+				ValidatorNote: "validation needs the " + tool + " binary"}
+		}
+		return Result{Status: StatusUnknown, NetworkError: true,
+			Detail: "could not validate (" + tool + " call failed: timeout/network) — key not marked invalid"}
+	}
+	switch {
+	case strings.Contains(combined, "429") || strings.Contains(combined, "quota") || strings.Contains(combined, "rate limit"):
+		return Result{Status: StatusQuotaExhausted, Detail: tool + " accepted the key but quota/rate limit is exhausted — key is not invalid"}
+	case exit == 0 && strings.TrimSpace(stdout) != "":
+		return Result{Status: StatusOK, Detail: okDetail}
+	case exit == 0:
+		// Clean exit, no output: auth was not refused, but no
+		// parseable proof either — unknown, never minted ok.
+		return Result{Status: StatusUnknown, Detail: tool + " exited cleanly with no output — auth-accept unproven, key not marked invalid"}
+	case strings.Contains(combined, "401") || strings.Contains(combined, "403") ||
+		strings.Contains(combined, "invalid api key") || strings.Contains(combined, "invalid key") ||
+		strings.Contains(combined, "unauthorized") || strings.Contains(combined, "authentication failed") ||
+		strings.Contains(combined, "invalid credentials"):
+		return Result{Status: StatusInvalid, Detail: tool + " rejected the credential (auth-shaped failure)"}
+	default:
+		return Result{Status: StatusUnknown, NetworkError: true,
+			Detail: "could not validate (" + tool + " call failed without an auth verdict) — key not marked invalid"}
+	}
+}
+
+func (c *Client) validatePDCPToolCall(ctx context.Context, e Entry) Result {
+	// Lightest bounded query on a reserved fixture domain;
+	// key via env only, argv carries no credential.
+	argv := []string{"asnmap", "-d", "example.com", "-silent"}
+	env := []string{"PDCP_API_KEY=" + e.Value}
+	stdout, stderr, exit, err := c.runTool(ctx, argv, env)
+	if err != nil && exit < 0 && !errors.Is(err, exec.ErrNotFound) &&
+		!strings.Contains(err.Error(), "executable file not found") {
+		// One retry, transport only (same rule as HTTP).
+		stdout, stderr, exit, err = c.runTool(ctx, argv, env)
+	}
+	return toolCallVerdict("asnmap", "asnmap accepted key", stdout, stderr, exit, err)
+}
+
+func (c *Client) validateCloudToolCall(ctx context.Context, e Entry) Result {
+	// Read-only auth-accept check against the user's OWN
+	// cloud account only (registry shart). No enumeration
+	// claim, no output count in Detail, cloud-write class
+	// stays behind the approve gate — this call is not it.
+	cfg := ""
+	if c != nil {
+		cfg = c.CloudConfigPath
+	}
+	if cfg == "" {
+		home, herr := os.UserHomeDir()
+		if herr == nil {
+			cfg = filepath.Join(home, ".config", "cloudlist", "provider-config.yaml")
+		}
+	}
+	if cfg == "" {
+		return Result{Status: StatusUnknown, NeedsTool: true,
+			Detail:        "no cloud provider configured — configure your own cloud account in cloudlist first; key not marked invalid",
+			ValidatorNote: "no cloud provider configured"}
+	}
+	if _, err := os.Stat(cfg); err != nil {
+		return Result{Status: StatusUnknown, NeedsTool: true,
+			Detail:        "no cloud provider configured — configure your own cloud account in cloudlist first; key not marked invalid",
+			ValidatorNote: "no cloud provider configured"}
+	}
+	argv := []string{"cloudlist", "-silent"}
+	stdout, stderr, exit, err := c.runTool(ctx, argv, nil)
+	r := toolCallVerdict("cloudlist", "cloudlist accepted the configured own-account provider (read-only auth check)", stdout, stderr, exit, err)
+	if r.Status == StatusUnknown && strings.Contains(r.Detail, "no output") {
+		// cloudlist -silent with zero assets is a clean
+		// auth-accept on an empty own account.
+		r = Result{Status: StatusOK, Detail: "cloudlist accepted the configured own-account provider (read-only auth check)"}
+	}
 	return r
 }
 

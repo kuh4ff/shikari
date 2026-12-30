@@ -158,17 +158,26 @@ func (m Memory) Prioritise(hyps []Hypothesis, ledger []LedgerRow) []Hypothesis {
 	// Final order: non-deferred first (boosted engines ahead
 	// of unboosted within the same payoff rank), deferred
 	// last. Within each band the fixed payoff order holds.
+	// NEXT143 sort fix: deferred-band -> PayoffRank -> boosted
+	// -> ProfileScore -> Endpoint -> ID. Boost same-payoff
+	// tie-break hi hai; pehle boosted PayoffRank se pehle tha
+	// aur boosted injection authz se upar ja sakti thi
+	// (comment ke khilaf). SortHypotheses ka payoff-pehle
+	// kram hi sach hai.
 	sort.SliceStable(out, func(i, j int) bool {
 		di, dj := out[i].Status == StatusDeferredByMemory, out[j].Status == StatusDeferredByMemory
 		if di != dj {
 			return !di
 		}
+		if out[i].PayoffRank != out[j].PayoffRank {
+			return out[i].PayoffRank < out[j].PayoffRank
+		}
 		bi, bj := boosted[out[i].Engine], boosted[out[j].Engine]
 		if bi != bj {
 			return bi
 		}
-		if out[i].PayoffRank != out[j].PayoffRank {
-			return out[i].PayoffRank < out[j].PayoffRank
+		if out[i].ProfileScore != out[j].ProfileScore {
+			return out[i].ProfileScore > out[j].ProfileScore
 		}
 		if out[i].Endpoint != out[j].Endpoint {
 			return out[i].Endpoint < out[j].Endpoint

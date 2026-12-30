@@ -366,11 +366,28 @@ func BuildScanArgv(flowID, target string, attrs map[string]string, rate int) ([]
 		}
 		argv := []string{"nuclei", "-u", raw, "-t", tmpl,
 			"-jsonl", "-silent", "-nc", "-disable-update-check"}
+		// NEXT115: -o partial-output file (legacy phase374
+		// shape) so a timeout/kill still leaves parseable
+		// JSONL, and a clean 0-finding shard has a declared
+		// output channel the runner parses as proof. The
+		// execution lane stamps output_file per job; a caller
+		// without one keeps the stdout-only shape.
+		if out := strings.TrimSpace(attrs["output_file"]); out != "" {
+			if strings.HasPrefix(out, "-") || strings.ContainsAny(out, "\r\n\x00") {
+				return nil, scanInvalid(flowID, "output_file", out)
+			}
+			argv = append(argv, "-o", out)
+		}
 		if flowID != "nuclei.f4-oast-shard" {
 			argv = append(argv, "-no-interactsh")
 		}
+		// NEXT115: -c 10 -bs 10 legacy alignment. The old
+		// -c 1 -bs 1 serialised templates behind the 5/s
+		// rate cap (NEXT113 hunt-2: whole http/ dir, 300s
+		// timeout, 0 parsed). Concurrency hides latency
+		// INSIDE the rate cap; it never raises the rate.
 		argv = append(argv, "-timeout", "10", "-rate-limit", rateStr,
-			"-c", "1", "-bs", "1", "-or", "-ot", "-retries", "0",
+			"-c", "10", "-bs", "10", "-or", "-ot", "-retries", "0",
 			"-ept", "headless,code,javascript,file")
 		const excludeTags = "intrusive,dos,fuzz,bruteforce,default-login"
 		switch flowID {

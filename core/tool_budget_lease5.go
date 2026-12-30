@@ -157,7 +157,18 @@ func lease5GowitnessStdin(argv []string, stdin string) bool {
 	// scan file -f - (stdin) --threads 1 hi proven shape
 	// hai; scan single next3 me covered hai, file path /
 	// cidr / nmap / nessus named rehte hain.
-	if len(argv) < 3 || argv[1] != "scan" || argv[2] != "file" {
+	// NEXT138: scan-level flags subcommand se pehle --
+	// "file" token kahin bhi, dusra subcommand refuse.
+	hasFile := false
+	for _, a := range argv {
+		if a == "file" {
+			hasFile = true
+		}
+		if a == "single" || a == "cidr" || a == "nmap" || a == "nessus" {
+			return false
+		}
+	}
+	if len(argv) < 3 || argv[1] != "scan" || !hasFile {
 		return false
 	}
 	f, ok := argvFlagValue(argv, "-f")

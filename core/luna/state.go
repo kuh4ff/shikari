@@ -192,6 +192,10 @@ func (m *Machine) LastTest() (time.Time, string) {
 	return m.lastTest, m.lastError
 }
 
+// OffLine is the single Luna OFF string source (NEXT150
+// pin): TUI/doctor/report sab yahi lete hain, alag copy nahi.
+const OffLine = "Luna OFF - deterministic mode"
+
 // PanelLine is the honest one-liner every AI panel shows for the state.
 // In READY it is empty (panels show labelled suggestions instead).
 func (m *Machine) PanelLine() string {
@@ -201,7 +205,7 @@ func (m *Machine) PanelLine() string {
 	case StateUnconfigured:
 		return "Luna not set up - deterministic mode"
 	case StateOff:
-		return "Luna OFF - deterministic mode"
+		return OffLine
 	case StateUnreachable:
 		if m.lastTest.IsZero() {
 			return "Luna configured, not tested yet - deterministic mode"
@@ -226,7 +230,7 @@ func (m *Machine) DoctorLine() (status, detail string) {
 	case StateUnconfigured:
 		return "WARN", "Luna not set up - deterministic mode (advisory only)"
 	case StateOff:
-		return "WARN", "Luna OFF by user - deterministic mode"
+		return "WARN", OffLine
 	default: // UNREACHABLE
 		if m.lastTest.IsZero() {
 			return "WARN", "Luna configured but never tested - run Test connection"

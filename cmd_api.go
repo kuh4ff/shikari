@@ -102,6 +102,20 @@ func cmdAPI(args []string) error {
 			apiArmsList(f), f.runDir, outDir)
 	}
 
+	// NEXT141: mass-assign cell run-dir ke cells.jsonl sink me
+	// (hunt wala hi sink, dusra ledger format nahi).
+	var onCell func(core.CellRecord)
+	if cellSink, cerr := core.OpenCellFileSink(f.runDir); cerr != nil {
+		fmt.Println("api: cell ledger sink unavailable (cells not recorded):", core.Redact(cerr.Error()))
+	} else {
+		onCell = cellSink.Emit
+		defer func() {
+			cellSink.Close()
+			if cellSink.Refused > 0 {
+				fmt.Printf("api: cell ledger refused %d invalid cell(s) (runner bug, not filed)\n", cellSink.Refused)
+			}
+		}()
+	}
 	eng := api.New(api.Options{
 		RunDir: f.runDir, OutDir: outDir, Scope: s, Client: client,
 		Approved: f.approved, DryRun: f.dryRun,
@@ -109,7 +123,7 @@ func cmdAPI(args []string) error {
 		VersionDiff: f.versionDiff, REST: f.rest,
 		ThinkTime: time.Duration(f.thinkMs) * time.Millisecond,
 		Limit:     f.limit, Emit: events.Emit,
-		SessionA: f.sessionA, SessionB: f.sessionB,
+		SessionA: f.sessionA, SessionB: f.sessionB, OnCell: onCell,
 	})
 	sum, err := eng.Run()
 	if err != nil {

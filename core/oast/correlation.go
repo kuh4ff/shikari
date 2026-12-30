@@ -75,6 +75,23 @@ type Record struct {
 	HitAt      string `json:"hit_at,omitempty"`
 	Evidence   string `json:"evidence,omitempty"`
 	FPTag      string `json:"fp_tag,omitempty"`
+	// NEXT143 Seam A: chain pehchan Record me hai, token me
+	// kabhi nahi (token opaque hi rahega). RunDir basename/
+	// relative pehchan hai, pura home path nahi. Purane record
+	// bina field ke parse hote rahte hain (omitempty, JSONL
+	// append-only). Khaali = chain context nahi tha, jhoothi
+	// pehchan se khaali pehchan behtar hai.
+	ChainID string `json:"chain_id,omitempty"`
+	StepID  string `json:"step_id,omitempty"`
+	RunDir  string `json:"run_dir,omitempty"`
+	// NEXT145: pattern pehchan Record me hai, token me
+	// kabhi nahi (token opaque hi rahega). Token mint par
+	// pattern id record me; late-hit candidate pattern
+	// naam ke saath banta hai. Chain reopen daava isse
+	// nahi banta (woh NEXT142/143 ka kaam hai, ChainID/
+	// StepID alag hai). Purane record bina field ke parse
+	// hote rahte hain (omitempty).
+	PatternID string `json:"pattern_id,omitempty"`
 }
 
 // StorePath is the correlation store under a SHIKARI home.

@@ -199,27 +199,39 @@ func BuildReconArgv(flowID, target string, attrs map[string]string, rate int) ([
 		if err != nil {
 			return nil, err
 		}
+		// NEXT129: operator-configured resolver rides every
+		// dnsx flow (-r ip[:port], --help verified); absent
+		// config keeps the system resolver, never invented.
+		resolver := []string{}
+		if v := strings.TrimSpace(attrs["dns_resolver"]); v != "" {
+			resolver = []string{"-r", v}
+		}
+		withResolver := func(argv []string) []string {
+			return append(argv, resolver...)
+		}
 		switch flowID {
 		case "dnsx.resolve-gate":
-			return []string{"dnsx", "-silent", "-json", "-a", "-aaaa", "-cname",
-				"-rl", r, "-t", "10", "-duc", "-omit-raw", "-retry", "1", "-timeout", "3s"}, nil
+			return withResolver([]string{"dnsx", "-silent", "-json", "-a", "-aaaa", "-cname",
+				"-rl", r, "-t", "10", "-duc", "-omit-raw", "-retry", "1", "-timeout", "3s"}), nil
 		case "dnsx.cname-takeover-map":
-			return []string{"dnsx", "-silent", "-json", "-cname", "-resp",
-				"-rl", r, "-t", "10", "-duc", "-omit-raw", "-retry", "1", "-timeout", "3s"}, nil
+			// -a/-aaaa beside -cname: dangling proof is
+			// CNAME with no address (NEXT129 producer).
+			return withResolver([]string{"dnsx", "-silent", "-json", "-a", "-aaaa", "-cname", "-resp",
+				"-rl", r, "-t", "10", "-duc", "-omit-raw", "-retry", "1", "-timeout", "3s"}), nil
 		case "dnsx.f3-wildcard-detection":
-			return []string{"dnsx", "-d", host, "-wd", host, "-silent", "-json", "-a",
-				"-rl", r, "-t", "10", "-duc", "-omit-raw", "-retry", "1", "-timeout", "3s"}, nil
+			return withResolver([]string{"dnsx", "-d", host, "-wd", host, "-silent", "-json", "-a",
+				"-rl", r, "-t", "10", "-duc", "-omit-raw", "-retry", "1", "-timeout", "3s"}), nil
 		case "dnsx.f4-record-sweep":
-			return []string{"dnsx", "-silent", "-json", "-mx", "-txt", "-ns", "-soa",
+			return withResolver([]string{"dnsx", "-silent", "-json", "-mx", "-txt", "-ns", "-soa",
 				"-srv", "-ptr", "-rl", r, "-t", "10", "-duc", "-omit-raw",
-				"-retry", "1", "-timeout", "3s"}, nil
+				"-retry", "1", "-timeout", "3s"}), nil
 		default: // dnsx.f5-brute
 			if !validWordlistPath(attrs["wordlist"]) {
 				return nil, fmt.Errorf("%s needs attrs wordlist (valid path); brute never defaults a wordlist", flowID)
 			}
-			return []string{"dnsx", "-d", host, "-w", strings.TrimSpace(attrs["wordlist"]),
+			return withResolver([]string{"dnsx", "-d", host, "-w", strings.TrimSpace(attrs["wordlist"]),
 				"-silent", "-json", "-a", "-aaaa", "-rl", r, "-t", "10", "-duc",
-				"-omit-raw", "-retry", "1", "-timeout", "3s"}, nil
+				"-omit-raw", "-retry", "1", "-timeout", "3s"}), nil
 		}
 	// ---- httpx ----
 	case "httpx.live-fingerprint", "httpx.auth-delta",

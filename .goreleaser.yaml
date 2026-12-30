@@ -1,25 +1,32 @@
 # GoReleaser configuration for SHIKARI - PREPARED ONLY, not yet run.
+# Release abhi manual 3-platform recipe se hota hai (v0.162.30 tak
+# sabit); goreleaser chalana alag faisla + snapshot-test lazmi hai.
 #
 # Release flow this enables (owner's clicks): push a semver tag
-# (for example v0.117.0) to the public repo -> CI runs GoReleaser ->
-# 6 OS/arch archives + checksums.txt + SBOMs land on the GitHub release ->
+# to the public repo -> CI runs GoReleaser ->
+# 3 OS/arch archives (linux_amd64, linux_arm64, windows_amd64;
+# Windows+Linux only, no macOS, no windows/arm64) + checksums.txt
+# land on the GitHub release ->
 # install scripts and package manifests verify against checksums.txt.
 #
 # Version stamping matches the in-binary scheme (Worker L): main.version /
 # main.buildCommit / main.buildDate via -X ldflags, bare semver number,
-# FileVersion minor tracks the build number (v0.117.0 -> 0.117.0.0).
+# FileVersion is stamped at the final freeze version (undecided
+# 28 Dec 2026; versioninfo.json/resource.syso still carry stale
+# 0.158.0.0 - named blocker, regenerate with goversioninfo then).
 # An unstamped build still honestly reports a development identity.
 #
 # Before first use:
-#   1. Replace OWNER below (and in README/install scripts/manifests).
-#   2. Confirm the module builds with CGO_ENABLED=0 on all 6 targets.
+#   1. Owner is kuh4ff (README author line / release URL verified).
+#   2. Confirm the module builds with CGO_ENABLED=0 on all 3 targets.
 #      SHIKARI core is pure Go; CGO tools (jaeles/jsluice/jsleak class) are
 #      catalog downloads on the user's machine, never part of this binary.
 #      If any target needs CGO, drop that target rather than shipping a
 #      dynamically-linked surprise.
 #   3. Windows version resource: resource.syso is generated from
 #      versioninfo.json with goversioninfo and committed per release
-#      (already at 0.117.0.0). Regenerate it when the version changes;
+#      (stale 0.158.0.0 at 28 Dec 2026, goversioninfo absent on the
+#      build VM - named blocker). Regenerate it when the version changes;
 #      GoReleaser's windows build picks the .syso up from the package dir.
 #      Verify FileVersion on the produced .exe before publishing.
 #   4. Snapshot-test locally first: goreleaser release --snapshot --clean
@@ -49,10 +56,12 @@ builds:
     goos:
       - windows
       - linux
-      - darwin
     goarch:
       - amd64
       - arm64
+    ignore:
+      - goos: windows
+        goarch: arm64
     flags:
       - -trimpath
     ldflags:
@@ -73,10 +82,12 @@ archives:
         formats: [zip]
     formats: [tar.gz]
     files:
-      - README.md
-      - CHANGELOG.md
-      - SECURITY.md
-      # - LICENSE   # RELEASE-PLACEHOLDER: uncomment once the owner adds one.
+      - LICENSE
+      - DISCLOSURE
+      - NOTICE.md
+      # Archive shape faisla (NEXT152, 30 Dec 2026): manual archive
+      # jaisa hi - binary + LICENSE + DISCLOSURE + NOTICE.md, kul
+      # 4 file. README/CHANGELOG/SECURITY archive me nahi jate.
       # Deliberately NOT bundled: third-party catalog tools. They are
       # downloaded from upstream at `tools install` time under their own
       # licenses (several are copyleft, e.g. sqlmap GPL-2.0-or-later).
@@ -86,11 +97,11 @@ checksum:
   name_template: checksums.txt
   algorithm: sha256
 
-sboms:
-  - id: archive
-    artifacts: archive
-    # Requires syft on the release runner. One SPDX SBOM per archive,
-    # uploaded beside it so users can audit the (small) dependency set.
+# sboms band hai (28 Dec 2026): syft release runner par sabit nahi.
+# Syft mile tab uncomment karo - aadha release mat chalao.
+# sboms:
+#   - id: archive
+#     artifacts: archive
 
 changelog:
   sort: asc
@@ -101,7 +112,7 @@ changelog:
 
 release:
   github:
-    owner: OWNER # RELEASE-PLACEHOLDER
+    owner: kuh4ff
     name: shikari
   draft: true # Always land as a draft; the owner reviews and publishes.
   prerelease: auto
@@ -115,22 +126,22 @@ release:
 # brews:
 #   - name: shikari
 #     repository:
-#       owner: OWNER
+#       owner: kuh4ff
 #       name: homebrew-tap
-#     homepage: https://github.com/OWNER/shikari
+#     homepage: https://github.com/kuh4ff/shikari
 #     description: OWASP testing for websites you own or are authorised to test
-#     license: LICENSE-PLACEHOLDER
+#     license: Apache-2.0
 #     test: |
 #       assert_match "shikari #{version}", shell_output("#{bin}/shikari version")
 #
 # scoops:
 #   - name: shikari
 #     repository:
-#       owner: OWNER
+#       owner: kuh4ff
 #       name: scoop-bucket
-#     homepage: https://github.com/OWNER/shikari
+#     homepage: https://github.com/kuh4ff/shikari
 #     description: OWASP testing for websites you own or are authorised to test
-#     license: LICENSE-PLACEHOLDER
+#     license: Apache-2.0
 #
 # Cosign keyless signing of checksums.txt (enable with the signing decision;
 # signing the checksum file covers every archive it lists):

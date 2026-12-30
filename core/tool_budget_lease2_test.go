@@ -59,7 +59,7 @@ func TestLeaseNext2Shapes(t *testing.T) {
 		// named hi hai.
 		"hakrawler crawl d2":    {"hakrawler", "-u", "-t", "1", "-d", "2", "-timeout", "30"},
 		"shuffledns brute":      {"shuffledns", "-d", "lab.example.test", "-w", "staged/words.txt", "-r", "staged/resolvers.txt", "-mode", "bruteforce", "-t", "20"},
-		"dnsrecon srv":          {"dnsrecon", "-d", "lab.example.test", "--threads", "1", "-t", "srv"},
+		"dnsrecon zonewalk NEXT147 HF": {"dnsrecon", "-d", "lab.example.test", "--threads", "1", "-t", "zonewalk"},
 		"joomscan":              {"joomscan", "-u", "https://lab.example.test"},
 		"cewl depth2":           {"cewl", "-d", "2", "-m", "5", "--lowercase", "-w", "staged/out.json", "https://lab.example.test"},
 		"sslyze slow":           {"sslyze", "--quiet", "--slow_connection", "--certinfo", "lab.example.test:443"},

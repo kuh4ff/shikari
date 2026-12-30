@@ -55,7 +55,7 @@ func TestLeaseNext3Shapes(t *testing.T) {
 		"crlfuzz list post":     {"crlfuzz", "-l", "staged/input.txt", "-o", "staged/out.json", "-c", "2", "-X", "POST"},
 		"s3scanner bucket file": {"s3scanner", "-bucket-file", "staged/input.txt", "-json", "-threads", "2"},
 		"joomscan component":    {"joomscan", "-u", "https://lab.example.test", "--enumerate-components"},
-		"dnsrecon std axfr":     {"dnsrecon", "-d", "lab.example.test", "--threads", "1", "-t", "std,axfr"},
+		"dnsrecon zonewalk NEXT147 HF": {"dnsrecon", "-d", "lab.example.test", "--threads", "1", "-t", "zonewalk"},
 		"sslyze certinfo set":   {"sslyze", "--quiet", "--slow_connection", "--certinfo", "--sslv3", "--tlsv1_2", "--heartbleed", "lab.example.test:443"},
 		"smuggler desync":       {"smuggler", "-u", "https://lab.example.test/api/items?id=1", "-x", "--no-color"},
 		"zaproxy delay config":  {"zaproxy", "-cmd", "-config", "scanner.threadPerHost=1", "-quickurl", "https://lab.example.test", "-quickout", "staged/out.json"},

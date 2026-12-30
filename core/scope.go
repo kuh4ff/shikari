@@ -77,6 +77,15 @@ type Scope struct {
 	DNSResolvers    []string
 	DoHURL          string
 	AllowPrivateIPs bool
+	// WhoisServer is the operator-configured whois server
+	// (NEXT138): scope.yaml `whois_server: host[:port]`.
+	// Empty = system whois referral chain, as before. Set
+	// (twin lab: 127.0.0.1:15443) it is the ONLY server
+	// whois queries -- an IP target with named in_scope
+	// domains then still gets its org-terms producer from
+	// the configured server instead of leaking a twin.lab
+	// query to a public registry or starving signal-absent.
+	WhoisServer string
 }
 
 // CrawlBases returns the bases to crawl: Bases when set, else the
@@ -401,6 +410,8 @@ func LoadScope(path string) (*Scope, error) {
 			s.SeedOrigin = val
 		case "doh_url":
 			s.DoHURL = val
+		case "whois_server":
+			s.WhoisServer = val
 		case "allow_private_ips":
 			s.AllowPrivateIPs = val == "true"
 		case "dns_resolvers":
@@ -461,7 +472,37 @@ func (s *Scope) Validate() error {
 	if err := DNSConfigFromScope(s).Validate(); err != nil {
 		return fmt.Errorf("scope validation: dns config: %w", err)
 	}
+	if s.WhoisServer != "" {
+		if _, _, err := ParseWhoisServer(s.WhoisServer); err != nil {
+			return fmt.Errorf("scope validation: whois_server: %w", err)
+		}
+	}
 	return nil
+}
+
+// ParseWhoisServer splits a scope whois_server value
+// (host or host:port, no scheme) into host and port (""
+// port = whois default 43). Anything else is refused --
+// the value lands in whois -h/-p argv, never a shell.
+func ParseWhoisServer(v string) (host, port string, err error) {
+	v = strings.TrimSpace(v)
+	if v == "" || strings.ContainsAny(v, " /:?#@") && !strings.Contains(v, ":") {
+		return "", "", fmt.Errorf("%q is not host[:port]", v)
+	}
+	if strings.Contains(v, "://") || strings.ContainsAny(v, " /?#@") {
+		return "", "", fmt.Errorf("%q is not host[:port]", v)
+	}
+	if h, p, serr := net.SplitHostPort(v); serr == nil {
+		n, aerr := strconv.Atoi(p)
+		if aerr != nil || n < 1 || n > 65535 || h == "" {
+			return "", "", fmt.Errorf("%q is not host[:port]", v)
+		}
+		return h, p, nil
+	}
+	if strings.Contains(v, ":") {
+		return "", "", fmt.Errorf("%q is not host[:port]", v)
+	}
+	return v, "", nil
 }
 
 // validScopeTarget accepts localhost, IPv4 and dotted hostnames.

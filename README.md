@@ -4,12 +4,12 @@
 
 # SHIKARI — Bug Bounty &amp; Web Security Testing Tool
 
-**One terminal. 121 built-in hunters. A 152-tool catalog. Evidence-first reports a triager can replay.**
+**One terminal. 122 built-in hunters. A 152-tool catalog. Evidence-first reports a triager can replay.**
 
 [![Release](https://img.shields.io/github/v/release/kuh4ff/shikari?style=for-the-badge&logo=github&label=GitHub%20Release&color=22c55e)](https://github.com/kuh4ff/shikari/releases/latest)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue?style=for-the-badge)](LICENSE)
 [![Platforms](https://img.shields.io/badge/Linux%20%7C%20Windows-supported-22c55e?style=for-the-badge)](#install)
-[![Hunters](https://img.shields.io/badge/built--in%20hunters-121-818cf8?style=for-the-badge)](#what-it-hunts)
+[![Hunters](https://img.shields.io/badge/built--in%20hunters-122-818cf8?style=for-the-badge)](#what-it-hunts)
 [![Tool catalog](https://img.shields.io/badge/tool%20catalog-152-e879f9?style=for-the-badge)](#the-152-tool-catalog)
 [![Telemetry](https://img.shields.io/badge/telemetry-none-0ea5e9?style=for-the-badge)](#safety-and-approval-model)
 
@@ -29,31 +29,33 @@ Windows (PowerShell): `irm https://github.com/kuh4ff/shikari/releases/latest/dow
 ## Why bug bounty hunters use SHIKARI
 
 Most scanners give you noise. SHIKARI is built around the hunter's real
-workflow: **recon → hunt → validate → report**, with proof at every step.
+workflow: **recon → hunt → validate → report**, with evidence recorded at every step.
 
-- 🎯 **121 built-in hunters** inside one binary — no downloads, works offline:
-  60 core hunters (H01–H60), 46 bug-class hunters (BC01–BC46) and
+- 🎯 **122 built-in hunters** inside one binary — no downloads needed for the built-in hunters (testing a live target still needs network to that target):
+  61 core hunters (H01–H61), 46 bug-class hunters (BC01–BC46) and
   15 PortSwigger-style hunters (PSW01–PSW15) covering IDOR/BOLA, XSS, SSRF,
   SQL injection, SSTI, auth bypass, JWT flaws, GraphQL, race conditions,
   open redirect, CORS, cache poisoning, request smuggling checks and more.
 - 🧰 **152-tool catalog** — the external tools hunters already trust
   (subdomain enumeration, crawling, fuzzing, nuclei-style templates and
   more), installed on your consent from their upstream projects,
-  SHA-256 verified, each under its own license.
+  SHA-256 verified where a pin exists (prebuilt routes), each under its own license.
 - 🧾 **Report is the product.** Every run produces a bundle: Markdown, HTML
   and SARIF reports, per-tool output with argv and exit codes, a journal of
   everything that ran, was skipped or was blocked — with reasons. Candidates
   are separated from confirmed findings; nothing is inflated.
 - ✅ **Validate before you claim.** Candidates are re-confirmed with benign
-  controls before they become findings, so you file reports triagers can
-  reproduce instead of false positives that burn your signal.
+  controls before they are called findings. Seeded/lab targets confirm; on
+  real targets no finding has been confirmed or paid yet (28 Dec 2026) —
+  treat candidates as leads and reproduce manually before filing.
 - 🖥️ **TUI-first, CLI-complete.** Bare `shikari` opens the interactive
-  terminal UI; every stage is also scriptable from the command line.
+  terminal UI; the main stages are also scriptable from the command line.
 - 🔒 **Safe by construction.** Scope file first, out-of-scope requests
   refused, destructive tests always off, exploitation-class actions
   approval-gated per run, rate limits honoured. **No telemetry. None.**
-- 🤖 **AI optional, off by default.** The deterministic engine runs 100%
-  without AI; an AI layer can advise, never override scope or approvals.
+- 🤖 **AI optional and currently off.** The deterministic engine runs fully
+  without AI. The optional AI advisor (Luna) is off in current builds; when
+  enabled it can only advise, never override scope or approvals.
 
 ## A CLI bug hunting tool for every stage of the hunt
 
@@ -109,8 +111,8 @@ only — there is no macOS build.
 
 
 
-First run asks before downloading any external tools and verifies every
-download by SHA-256. Payload lists are **not bundled**: on explicit consent
+First run asks before downloading any external tools and verifies
+downloads against their pinned SHA-256 where one exists. Payload lists are **not bundled**: on explicit consent
 (`shikari payloads fetch --yes`) the mapped subset of
 [PayloadsAllTheThings](https://github.com/swisskyrepo/PayloadsAllTheThings)
 (MIT) is fetched from upstream GitHub at a pinned commit and hash-verified.
@@ -187,7 +189,8 @@ with the reason and the fix — never a silent zero.
 
 SHIKARI does not bundle third-party tools. The catalog is recipes: on your
 consent, each tool is downloaded from its upstream project (prebuilt GitHub
-release, pip, apt, …), SHA-256 verified, smoke-tested, and only then counted
+release, pip, apt, …), SHA-256 verified where a pin exists, smoke-tested,
+and only then counted
 as working. Copyleft tools (for example sqlmap, GPL) stay under their own
 licenses — download-on-install, never redistributed inside SHIKARI.
 
@@ -203,6 +206,16 @@ and passed verify at least once** on Linux amd64. That is staged
 proof, not one single fresh run of all 152 — SHIKARI does not
 claim a single-run 152/152 until that run is measured.
 Per-tool detail: [docs/tools.md](docs/tools.md).
+
+**Honest hunt coverage (30 Dec 2026):** installing is not hunting. Of
+the 152 catalog tools, 68 distinct tools have actually run inside a
+hunt so far (staged ledger, not one hunt); 145/152 have a specific
+signal parser and 7 are generic-only (named in the report, not
+hidden). Of 443 declared flows, 41 are lease-uncovered in the
+all-approve Linux scenario (no provable rate cap, labelled as such),
+132 are approve-gated, and 37 are manual by design.
+On real targets, confirmed findings so far: 0; payable: 0. Seeded lab
+targets are separate and are not counted here.
 
 ## The report bundle
 
@@ -242,7 +255,7 @@ Every hunt ends with a bundle you can hand to a developer or a triager:
 
 ```text
             ┌─────────────┐   scope.yaml   ┌──────────────┐
-  target ──▶│  discover   │───────────────▶│   hunters    │ 121 built-in
+  target ──▶│  discover   │───────────────▶│   hunters    │ 122 built-in
             │ recon/crawl │   endpoints    │  + catalog   │ 152 external
             └─────────────┘                └──────┬───────┘
                                                   │ candidates + evidence
@@ -256,8 +269,8 @@ Every hunt ends with a bundle you can hand to a developer or a triager:
         approval gates · rate limiter · journal · no telemetry — throughout
 ```
 
-Single Go binary, terminal-first UI, deterministic engine, optional AI
-advisor. Sessions, checkpoints and resume are built in, so an interrupted
+Single Go binary, terminal-first UI, deterministic engine; optional AI
+advisor currently off. Sessions, checkpoints and resume are built in, so an interrupted
 hunt continues instead of restarting.
 
 ## Documentation
@@ -288,11 +301,11 @@ Run `shikari <command> --help` for full flags.
 
 **Is SHIKARI free?** Yes — Apache-2.0, free and open source.
 **Does it work on Windows?** Yes, natively; 47 linux-only catalog tools need WSL there.
-**Do I need API keys or AI?** No. Both are optional; missing pieces degrade honestly with named reasons.
+**Do I need API keys or AI?** No. Both are optional (AI advisor currently off; fresh install starts with 0/14 optional keys); missing pieces degrade honestly with named reasons.
 **Can I use it for bug bounty?** Yes — that is what it is built for, inside program scope and rules.
 **Does it send my data anywhere?** No telemetry. Only your authorised testing traffic and downloads you request.
 **Where do payloads come from?** Payload lists are not bundled. On your explicit consent they are fetched from upstream PayloadsAllTheThings (MIT), pinned and hash-verified — see Install.
-**Do all 152 tools install?** Every one of the 152 has installed
+**Do all 152 tools install?** In staged batches, every one of the 152 has installed
 and passed verify on Linux amd64 (staged batches, 25 Dec 2026);
 one single fresh run measured 132/152 before the last fixes, and
 a single-run 152/152 is not claimed until measured. Detail:

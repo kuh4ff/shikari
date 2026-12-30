@@ -66,6 +66,17 @@ var noRateOrPacingFlagTools = map[string]bool{
 	"shortscan": true, "smuggler": true, "sslyze": true,
 	"testssl": true, "titus": true, "trufflehog": true,
 	"urlcrazy": true,
+	// NEXT117 (28 Dec 2026): massdns upstream help me
+	// QPS/rate flag hai hi nahi (-s concurrency, -c
+	// resolve-count, -i retry interval); subjs local
+	// -h sirf -c/-i/-t/-ua/-version; sigsubs local
+	// --help sirf -d/-sE/-sL/-nC/-silent/-sU;
+	// paramspider help -d/-l/-s/--proxy/-p (NEXT38).
+	// Invented --rate-limit in par fake lease banata
+	// tha (probe 17:06 IST), bounded/passive asal
+	// shape waisi hi derive hoti hai.
+	"massdns": true, "subjs": true, "sigsubs": true,
+	"paramspider": true,
 }
 
 // toolHasNoRateOrPacingFlag reports whether tool is proven

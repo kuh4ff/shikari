@@ -807,6 +807,18 @@ func ExecuteChains(state StoreState, evidence map[string]map[string]HopOutcome, 
 // state.Host/Account with proof ref chain/step and 1h expiry.
 // With no Host it is the labelled planning simulation.
 func ExecuteChainsBound(state StoreState, evidence map[string]map[string]HopOutcome, capPerLane int, seedTokens []PositionToken) (results []ChainResult, laneCounts map[string]int, feedback []string) {
+	results, laneCounts, feedback, _ = ExecuteChainsBoundReceived(state, evidence, capPerLane, seedTokens)
+	return results, laneCounts, feedback
+}
+
+// ExecuteChainsBoundReceived (NEXT143 Seam B): ExecuteChainsBound
+// + per-hunter received gin-ti asal routing se — jahan hop
+// blocked se aage badhta hai (laneCounts badhne wali jagah)
+// wahi received[st.Hunter]++. Matlab saaf: "hop is hunter tak
+// pahuncha (blocked nahi raha)" — asset-routing ka pura saboot
+// nahi, contract-starved ka sanket hai. Dusra srot
+// (candidate-mapped/cell hunter) named-baki, ghada nahi.
+func ExecuteChainsBoundReceived(state StoreState, evidence map[string]map[string]HopOutcome, capPerLane int, seedTokens []PositionToken) (results []ChainResult, laneCounts map[string]int, feedback []string, received map[string]int) {
 	if capPerLane <= 0 {
 		capPerLane = 64
 	}
@@ -816,6 +828,7 @@ func ExecuteChainsBound(state StoreState, evidence map[string]map[string]HopOutc
 		familyOf[c.ID] = c.Family
 	}
 	laneCounts = map[string]int{}
+	received = map[string]int{}
 	for _, ch := range Chains() {
 		res := ChainResult{ChainID: ch.ID, HopStates: map[string]string{}}
 		positions := map[string]bool{}
@@ -872,6 +885,7 @@ func ExecuteChainsBound(state StoreState, evidence map[string]map[string]HopOutc
 				continue
 			}
 			laneCounts[lane]++
+			received[st.Hunter]++
 			outcome, ok := evidence[ch.ID][st.ID]
 			if !ok {
 				// Lane E3: hypothesised requires a real probe
@@ -916,7 +930,7 @@ func ExecuteChainsBound(state StoreState, evidence map[string]map[string]HopOutc
 		res.ImpactClaimed = allConfirmed
 		results = append(results, res)
 	}
-	return results, laneCounts, feedback
+	return results, laneCounts, feedback, received
 }
 
 // ClassifyParamClass maps a param name / asset key to its

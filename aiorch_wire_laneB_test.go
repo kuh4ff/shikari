@@ -80,13 +80,14 @@ func TestAiorchCatalogLiveTable(t *testing.T) {
 	t.Logf("catalog: %d flows, %d tools, gates %v", cat.Len(), cat.Tools(), hist)
 	// Combine2 census (post delete-catalog, live gin kar):
 	// 449 distinct variants / 152 tools = auto 276 +
-	// approve 133 (seeded 131 + 2 pilot portscan, 12
-	// classes) + manual 38 + session 2. Pre-delete
+	// approve 134 + manual 37 + session 2 (NEXT124 re-gin:
+	// ek flow manual se approve me gaya, live gin kar;
+	// census 443/45/136/37 waisa hi). Pre-delete
 	// 592/244 tha.
 	if cat.Len() != 449 || cat.Tools() != 152 {
 		t.Fatalf("catalog = %d flows/%d tools, want 449/152", cat.Len(), cat.Tools())
 	}
-	wantHist := map[string]int{"auto": 276, "approve": 133, "manual": 38, "session": 2}
+	wantHist := map[string]int{"auto": 276, "approve": 134, "manual": 37, "session": 2}
 	for k, v := range wantHist {
 		if hist[k] != v {
 			t.Errorf("gate %s = %d, want %d (hist %v)", k, hist[k], v, hist)

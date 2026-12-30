@@ -74,8 +74,10 @@ func cmdAuth(args []string) error {
 		return cmdAuthImport(args[1:])
 	case "identify":
 		return cmdAuthIdentify(args[1:])
+	case "lab-shape":
+		return cmdAuthLabShape(args[1:])
 	default:
-		return fmt.Errorf("unknown auth subcommand %q (capture, add, list, test, identify, remove, import)", args[0])
+		return fmt.Errorf("unknown auth subcommand %q (capture, add, list, test, identify, remove, import, lab-shape)", args[0])
 	}
 }
 

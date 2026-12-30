@@ -674,6 +674,7 @@ type sessionJSON struct {
 	Authorization        string            `json:"authorization,omitempty"`
 	Markers              []string          `json:"markers,omitempty"`
 	IdentityHash         string            `json:"identity_hash,omitempty"`
+	IdentitySource       string            `json:"identity_source,omitempty"`
 	IdentifiedAuthCookie string            `json:"identified_auth_cookie,omitempty"`
 	AuthConfidence       string            `json:"auth_confidence,omitempty"`
 	ProfileHost          string            `json:"profile_host,omitempty"`
@@ -682,7 +683,7 @@ type sessionJSON struct {
 func (sj sessionJSON) toSession() (Session, error) {
 	sess := Session{Role: strings.TrimSpace(sj.Role), Target: NormalizeTarget(sj.Target),
 		IdentifiedAuthCookie: sj.IdentifiedAuthCookie, AuthConfidence: sj.AuthConfidence, ProfileHost: sj.ProfileHost,
-		Markers: sj.Markers, IdentityHash: sj.IdentityHash}
+		Markers: sj.Markers, IdentityHash: sj.IdentityHash, IdentitySource: sj.IdentitySource}
 	for name, v := range sj.Headers {
 		if cn := canonicalAuthHeader(name); cn != "" && strings.TrimSpace(v) != "" {
 			if sess.Headers == nil {

@@ -54,8 +54,11 @@ type Options struct {
 	ThinkTime   time.Duration
 	Limit       int
 	Emit        func(events.Event)
-	SessionA    string
-	SessionB    string
+	// OnCell (NEXT141): mass-assign per-endpoint aggregate
+	// cell api-surface ledger me. Nil = no cell (purana).
+	OnCell   func(core.CellRecord)
+	SessionA string
+	SessionB string
 }
 
 // Finding is one verdicted API-surface check.

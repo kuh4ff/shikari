@@ -121,7 +121,7 @@ func cmdAppShell(base string) error {
 func laneAGuidance(action string) string {
 	switch action {
 	case "doctor":
-		return "doctor: run `shikari doctor` for PATH/DNS/disk health + exportable report (shell summary is not a doctor PASS)"
+		return "doctor: run `shikari doctor` in another terminal for PATH/DNS/disk/full health, stdout only, no export file (shell summary is not a doctor PASS)"
 	case "update.check":
 		return "update: run the update command outside a hunt - checksum, backup, then restart; never mid-hunt"
 	case "backup":
@@ -137,7 +137,7 @@ func laneAGuidance(action string) string {
 	case "sessions.test":
 		return "session health: live-test roles from the sessions screen; expired pauses IDOR until re-capture"
 	case "swap.matrix":
-		return "swap matrix: deterministic a/b/anon x method on own objects only, owner control beside every result"
+		return "swap matrix: guidance only - hunt engine runs deterministic a/b/anon x method on own objects only, write cells approve-gated, owner control beside every result"
 	case "log.open":
 		return "log pane: redacted events tail is on frame 33; full verbose stream is in the live hunt"
 	case "budget":
@@ -153,7 +153,7 @@ func laneAGuidance(action string) string {
 	case "exchange.inspect":
 		return "inspector: replay/copy-curl/diff/save evidence from the live finding; values stay redacted"
 	case "triage":
-		return "triage: mark ready only after two-signal validate + control; needs proof / drop FP stay explicit"
+		return "triage: guidance only - no mark-ready / needs-proof / drop-FP action in the shell; ready needs two-signal validate + control first"
 	case "timeline":
 		return "timeline: scrub finding/429/approve events in the session book"
 	case "export":

@@ -191,6 +191,11 @@ var (
 	fileExtRe = regexp.MustCompile(`(?i)\.(txt|pdf|png|jpe?g|gif|svg|csv|json|xml|ya?ml|log|bak|zip|tar|gz|docx?|xlsx?|php|jsp|aspx?)$`)
 )
 
+// ValueShape classifies an observed value without retaining
+// it (NEXT132: endpoint profile param value_shape; asli value
+// profile me kabhi nahi, sirf shape naam).
+func ValueShape(v string) string { return valueShape(v) }
+
 // valueShape classifies an observed value without retaining it.
 func valueShape(v string) string {
 	v = strings.TrimSpace(v)

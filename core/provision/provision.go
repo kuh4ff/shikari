@@ -381,9 +381,15 @@ func (s Status) Ready() bool {
 }
 
 const (
-	maxWordlistBytes  = 4 << 20
-	maxArchiveBytes   = 64 << 20 // nuclei-templates archive ~11 MB
-	maxTemplateBytes  = 4 << 20
+	maxWordlistBytes = 4 << 20
+	maxArchiveBytes  = 64 << 20 // nuclei-templates archive ~11 MB
+	// NEXT113: pinned archive ka sabse bada kept template
+	// http/technologies/wordpress/plugins/wordpress-plugin-detect.yaml
+	// 10,079,081 bytes hai (archive SHA pin se verify, 28 Dec
+	// 2026 live fetch) -- 4 MiB cap par provision fetch hamesha
+	// refuse hota tha, nuclei templates kabhi ready nahi hue.
+	// 16 MiB per-file cap + 256 MiB total cap fail-closed waisa hi.
+	maxTemplateBytes  = 16 << 20
 	maxExtractedBytes = 256 << 20
 	maxExtractedFiles = 30000
 )

@@ -19,6 +19,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"shikari/core"
@@ -200,6 +201,20 @@ func probeCapturedIdentity(loginURL string, sess sessions.Session) (string, stri
 		if hash := sessions.ExtractIdentityHash(body); hash != "" {
 			return hash, path
 		}
+	}
+	// NEXT150 /me-absent fallback: owner-response identity
+	// field + guest refused, provenance named, /me daava nahi.
+	probe := func(u string, headers map[string]string) (int, string, error) {
+		path := strings.TrimPrefix(u, origin)
+		if headers == nil {
+			st, body := get(path, false)
+			return st, body, nil
+		}
+		st, body := get(path, true)
+		return st, body, nil
+	}
+	if fb := sessions.OwnerResponseIdentity(probe, origin, sess); fb.Hash != "" {
+		return fb.Hash, "identity_source: " + fb.Source
 	}
 	return "", ""
 }

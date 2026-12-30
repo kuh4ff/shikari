@@ -93,6 +93,9 @@ type Session struct {
 	// IdentityHash is the /me fingerprint hash recorded at
 	// capture (improvement 1); "" = not probed. Hash only.
 	IdentityHash string `json:"identity_hash,omitempty"`
+	// IdentitySource is provenance: "me-route" or
+	// "owner-response:<route-class>" (NEXT150). Never a value.
+	IdentitySource string `json:"identity_source,omitempty"`
 }
 
 // Header renders the session's cookies as one Cookie header value

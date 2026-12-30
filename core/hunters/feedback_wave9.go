@@ -10,13 +10,37 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+
+	"shikari/core/oast"
 )
+
+// contractsForStarved test seam hai (contracts-fail twin).
+var contractsForStarved = HunterContracts
 
 // StarvedHunters names hunters whose consumed asset kind existed
 // in the store but who received 0 assets — a router/parser bug
 // until proven clean target. received maps hunter ID -> assets.
+// Shabd sach (NEXT143): "contract-starved: surface tha, hunter
+// tak hop nahi pahuncha — router/parser jaanch baki"; "hunter
+// chala hi nahi" daava nahi. Starved naam finding/candidate
+// kabhi nahi, severity 0.
 func StarvedHunters(state StoreState, received map[string]int) []string {
-	contracts, _ := HunterContracts()
+	starved, _ := StarvedHuntersChecked(state, received)
+	return starved
+}
+
+// StarvedHuntersChecked fail-closed roop hai: contracts error
+// ya received nil par khaali-clean soochi nahi, unknown named
+// wajah milti hai. Khaali soochi ka matlab sirf "koi starved
+// nahi mila" hai, "jaanch hi nahi hui" kabhi nahi.
+func StarvedHuntersChecked(state StoreState, received map[string]int) ([]string, string) {
+	if received == nil {
+		return nil, "starved_unknown: received nil — jaanch nahi hui, sab starved jhootha alarm nahi"
+	}
+	contracts, err := contractsForStarved()
+	if err != nil {
+		return nil, "starved_unknown: contracts unavailable"
+	}
 	kindPresent := map[string]bool{}
 	for pred, n := range state.Predicates {
 		if n <= 0 {
@@ -56,7 +80,7 @@ func StarvedHunters(state StoreState, received map[string]int) []string {
 		}
 	}
 	sort.Strings(starved)
-	return starved
+	return starved, ""
 }
 
 // ApplyValidateVerdicts folds validate verdicts back into chain
@@ -93,8 +117,17 @@ func ApplyValidateVerdicts(evidence map[string]map[string]HopOutcome, verdicts m
 			out[chainID][stepID] = HopConfirmed
 			lines = append(lines, fmt.Sprintf("chain evidence: %s hop %s CONFIRMED by validate", chainID, stepID))
 		case "refuted":
-			out[chainID][stepID] = HopRefuted
-			lines = append(lines, fmt.Sprintf("chain evidence: %s hop %s REFUTED by validate (no impact claim)", chainID, stepID))
+			// Precedence confirmed > evidenced > refuted
+			// (NEXT145 K2 band, runChainLoop production
+			// caller): dusre candidate ka evidenced hop
+			// ek refuted verdict se nahi girta, wajah
+			// line me named hai.
+			if cur := out[chainID][stepID]; cur == HopConfirmed || cur == HopEvidenced {
+				lines = append(lines, fmt.Sprintf("chain evidence: %s hop %s refuted verdict par %s maujud, precedence %s (no impact claim)", chainID, stepID, cur, cur))
+			} else {
+				out[chainID][stepID] = HopRefuted
+				lines = append(lines, fmt.Sprintf("chain evidence: %s hop %s REFUTED by validate (no impact claim)", chainID, stepID))
+			}
 		default:
 			if out[chainID][stepID] == "" {
 				out[chainID][stepID] = HopEvidenced
@@ -145,20 +178,23 @@ func SignalPacks(state StoreState) []SignalPack {
 	return packs
 }
 
-// OASTReopen maps a late OAST hit (correlation id = chainID/stepID
-// that emitted the token) to the exact chain step to re-open.
-// Unknown correlation ids reopen nothing — counted, never sprayed.
-func OASTReopen(correlationID string) (chainID, stepID string, ok bool) {
-	parts := strings.SplitN(correlationID, "/", 2)
-	if len(parts) != 2 {
+// OASTReopen (NEXT143 Seam A) late OAST hit ke Record ki
+// ChainID/StepID ko Chains() registry ke khilaf validate
+// karta hai — chain bhi, step bhi asal ho. Token opaque hai,
+// koi token string kabhi chainID/stepID nahi hogi; purana
+// string-split roop hata diya gaya. Registry me na mile to
+// ok=false, caller oast-reopen-unmatched journal karega —
+// spray 0, chup 0.
+func OASTReopen(rec oast.Record) (chainID, stepID string, ok bool) {
+	if rec.ChainID == "" || rec.StepID == "" {
 		return "", "", false
 	}
 	for _, ch := range Chains() {
-		if ch.ID != parts[0] {
+		if ch.ID != rec.ChainID {
 			continue
 		}
 		for _, st := range ch.Steps {
-			if st.ID == parts[1] {
+			if st.ID == rec.StepID {
 				return ch.ID, st.ID, true
 			}
 		}
@@ -167,6 +203,20 @@ func OASTReopen(correlationID string) (chainID, stepID string, ok bool) {
 }
 
 // CompileAIChainProposal is the deterministic compiler gate for
+// NEXT145 K2 gate-seema named-baki FINAL: production me AI
+// chain proposal ka input hi maujud nahi hai (Luna OFF,
+// keys 0, ParseChainOutput ka bhi production caller 0) --
+// invented proposal par synthetic wiring band saboot nahi
+// hoga. Jab AI proposal source aaye, yahi compiler gate
+// uske caller par lagega; tab tak band daava 0, ye seema
+// final hai, agle wave par bina-wajah dhakelna nahi hai.
+// NEXT145 K2 gate-seema named-baki FINAL: production me AI
+// chain proposal ka input hi maujud nahi hai (Luna OFF,
+// keys 0, ParseChainOutput ka bhi production caller 0) --
+// invented proposal par synthetic wiring band saboot nahi
+// hoga. Jab AI proposal source aaye, yahi compiler gate
+// uske caller par lagega; tab tak band daava 0, ye seema
+// final hai, agle wave par bina-wajah dhakelna nahi hai.
 // AI-proposed chains: every hunter must exist in the registry,
 // every granted position must be a known position shape, and no
 // step may grant its own requirement. Rejections carry receipts;
@@ -212,6 +262,21 @@ func CompileAIChainProposal(proposed Chain) (Chain, []string) {
 		return Chain{}, receipts
 	}
 	return proposed, []string{"accepted: all hunters registry-known, edges information-increasing"}
+}
+
+// PlanBudgetLine NEXT146 PlanBudget ka production consumer
+// hai (chains CLI + TUI chain pane): estimate labelled hai,
+// asal kharch ReserveLedger se hota hai, ye sirf plan
+// volume ka andaza hai.
+func PlanBudgetLine(plans []ChainPlan) string {
+	est, budget, over := PlanBudget(plans, 5, 60)
+	unblocked := 0
+	for _, p := range plans {
+		if len(p.Blocked) == 0 {
+			unblocked++
+		}
+	}
+	return fmt.Sprintf("chain plan budget estimate: %d unblocked chain, estimated %d request (hop probe estimate 20/step) vs limiter budget %d (5/s x 60s), over=%v -- estimate only, asal kharch reserve ledger se", unblocked, est, budget, over)
 }
 
 // PlanBudget estimates requests for selected (unblocked) chains

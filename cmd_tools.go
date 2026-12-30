@@ -670,7 +670,11 @@ func cmdToolsStatus(args []string) error {
 	}
 	for _, e := range tools.LoadInstallState() {
 		if e.State == "partial" || e.State == "failed" {
-			fmt.Printf("install-state %s %s: %s (resume: shikari tools install %s --yes)\n", e.State, e.Name, e.Detail, e.Name)
+			part := ""
+			if e.PartPath != "" {
+				part = " part=" + e.PartPath
+			}
+			fmt.Printf("install-state %s %s: %s%s (resume: shikari tools install %s --yes)\n", e.State, e.Name, e.Detail, part, e.Name)
 		}
 	}
 	fmt.Printf("bundled dir: %s\n", st.BundledDir)

@@ -32,6 +32,7 @@ import (
 	"strconv"
 	"strings"
 
+	"shikari/core"
 	"shikari/core/authz"
 	"shikari/core/intercept"
 )
@@ -103,23 +104,33 @@ func armMassAssign(e *Engine, recs []*intercept.RecordedRequest) error {
 func (e *Engine) massAssignEndpoint(getRec *intercept.RecordedRequest, sessA *intercept.SessionFile, recs []*intercept.RecordedRequest) error {
 	sources := []string{"spec", "response-body", "builtin"}
 	endpoint := "GET " + getRec.Path
+	// NEXT141: per-endpoint aggregate cell maujooda record se,
+	// extra request 0. Har exit par ek cell.
+	var cellRecs []massAssignRecord
+	baselineOK := false
+	defer func() { e.emitMassAssignCell(getRec, cellRecs, baselineOK) }()
+	record := func(rec massAssignRecord) error {
+		cellRecs = append(cellRecs, rec)
+		return e.appendJSONL("mass-assign.jsonl", rec)
+	}
 
 	baseline, err := e.sendAs(getRec, sessA)
 	if err != nil {
-		return e.appendJSONL("mass-assign.jsonl", massAssignRecord{
+		return record(massAssignRecord{
 			Endpoint: endpoint, Verdict: "error", FieldSources: sources,
 			Note: "baseline GET failed: " + redactErr(err),
 		})
 	}
 	if baseline.Status != 200 {
-		return e.appendJSONL("mass-assign.jsonl", massAssignRecord{
+		return record(massAssignRecord{
 			Endpoint: endpoint, Verdict: "skipped", FieldSources: sources,
 			Note: fmt.Sprintf("baseline GET status %d, not 200", baseline.Status),
 		})
 	}
+	baselineOK = baseline.Status == 200
 	baseObj, ok := parseJSONObject(baseline.Body)
 	if !ok {
-		return e.appendJSONL("mass-assign.jsonl", massAssignRecord{
+		return record(massAssignRecord{
 			Endpoint: endpoint, Verdict: "skipped", FieldSources: sources,
 			Note: "baseline GET body is not a JSON object",
 		})
@@ -140,7 +151,7 @@ func (e *Engine) massAssignEndpoint(getRec *intercept.RecordedRequest, sessA *in
 
 	fields := candidateFields(e.specOnlyFieldNames(), baseObj, baseBody, e.opts.Limit)
 	if len(fields) == 0 {
-		return e.appendJSONL("mass-assign.jsonl", massAssignRecord{
+		return record(massAssignRecord{
 			Endpoint: endpoint, Verdict: "skipped", FieldSources: sources,
 			Note: "no extra field to try: spec, response body and built-in list add nothing to the write body",
 		})
@@ -153,7 +164,7 @@ func (e *Engine) massAssignEndpoint(getRec *intercept.RecordedRequest, sessA *in
 		for _, f := range fields {
 			names = append(names, f.name)
 		}
-		return e.appendJSONL("mass-assign.jsonl", massAssignRecord{
+		return record(massAssignRecord{
 			Endpoint: endpoint, Verdict: "refused", FieldSources: sources,
 			Note: fmt.Sprintf("mass-assignment mutations need --approve, nothing sent (%d candidate fields: %s)", len(fields), strings.Join(names, ", ")),
 		})
@@ -161,7 +172,11 @@ func (e *Engine) massAssignEndpoint(getRec *intercept.RecordedRequest, sessA *in
 
 	writeEndpoint := method + " " + getRec.Path
 	for _, f := range fields {
-		if err := e.massAssignField(getRec, sessA, method, writeEndpoint, baseBody, f, sources); err != nil {
+		rec, err := e.massAssignField(getRec, sessA, method, writeEndpoint, baseBody, f, sources)
+		if rec != nil {
+			cellRecs = append(cellRecs, *rec)
+		}
+		if err != nil {
 			return err
 		}
 		e.think()
@@ -171,7 +186,7 @@ func (e *Engine) massAssignEndpoint(getRec *intercept.RecordedRequest, sessA *in
 
 // massAssignField sends one exactly-one-field mutation and verifies
 // it with a follow-up GET.
-func (e *Engine) massAssignField(getRec *intercept.RecordedRequest, sessA *intercept.SessionFile, method, writeEndpoint string, baseBody map[string]any, f fieldCandidate, sources []string) error {
+func (e *Engine) massAssignField(getRec *intercept.RecordedRequest, sessA *intercept.SessionFile, method, writeEndpoint string, baseBody map[string]any, f fieldCandidate, sources []string) (*massAssignRecord, error) {
 	value := extraFieldValue(f.name)
 	mutated := make(map[string]any, len(baseBody)+1)
 	for k, v := range baseBody {
@@ -180,18 +195,19 @@ func (e *Engine) massAssignField(getRec *intercept.RecordedRequest, sessA *inter
 	mutated[f.name] = value
 	body, err := json.Marshal(mutated)
 	if err != nil {
-		return fmt.Errorf("massassign: marshal mutation for field %s: %w", f.name, err)
+		return nil, fmt.Errorf("massassign: marshal mutation for field %s: %w", f.name, err)
 	}
 
 	headers := apiSessionHeaders(sessA, hostOf(getRec))
 	headers["Content-Type"] = "application/json"
 	mutRes, err := e.send(method, getRec.URL, body, headers, true)
 	if err != nil {
-		return e.appendJSONL("mass-assign.jsonl", massAssignRecord{
+		rec := massAssignRecord{
 			Endpoint: writeEndpoint, Field: f.name, FieldSource: f.source,
 			Verdict: "error", FieldSources: sources,
 			Note: "mutation send failed: " + redactErr(err),
-		})
+		}
+		return &rec, e.appendJSONL("mass-assign.jsonl", rec)
 	}
 	echoed := false
 	if mutObj, ok := parseJSONObject(mutRes.Body); ok {
@@ -203,12 +219,13 @@ func (e *Engine) massAssignField(getRec *intercept.RecordedRequest, sessA *inter
 	e.think()
 	follow, err := e.sendAs(getRec, sessA)
 	if err != nil {
-		return e.appendJSONL("mass-assign.jsonl", massAssignRecord{
+		rec := massAssignRecord{
 			Endpoint: writeEndpoint, Field: f.name, FieldSource: f.source,
 			Verdict: "error", MutationStatus: mutRes.Status, Echoed: echoed,
 			MutationBodyLength: mutRes.BodyLength, FieldSources: sources,
 			Note: "follow-up GET failed: " + redactErr(err),
-		})
+		}
+		return &rec, e.appendJSONL("mass-assign.jsonl", rec)
 	}
 	persisted := false
 	sameObject := true
@@ -261,13 +278,14 @@ func (e *Engine) massAssignField(getRec *intercept.RecordedRequest, sessA *inter
 		Kind: "mass-assignment", Endpoint: writeEndpoint, Field: f.name,
 		Verdict: verdict, EvidenceRef: "api/mass-assign.jsonl", Detail: detail,
 	})
-	return e.appendJSONL("mass-assign.jsonl", massAssignRecord{
+	rec := massAssignRecord{
 		Endpoint: writeEndpoint, Field: f.name, FieldSource: f.source,
 		Verdict: verdict, MutationStatus: mutRes.Status, FollowupStatus: follow.Status,
 		Echoed: echoed, Persisted: persisted,
 		MutationBodyLength: mutRes.BodyLength, FollowupBodyLength: follow.BodyLength,
 		FieldSources: sources, Note: detail,
-	})
+	}
+	return &rec, e.appendJSONL("mass-assign.jsonl", rec)
 }
 
 // candidateFields builds the ordered, deduped extra-field list:
@@ -453,4 +471,76 @@ func redactErr(err error) string {
 		msg = msg[:200] + "...(truncated)"
 	}
 	return msg
+}
+
+// emitMassAssignCell per-endpoint aggregate cell (NEXT141):
+// field-wise cell nahi. Candidate persisted+sameObject,
+// proven-clean saare enforced + baseline 200 control,
+// needs-review/error degraded, refused/skipped not-tested
+// wajah verbatim. Revert natija signal me named.
+func (e *Engine) emitMassAssignCell(getRec *intercept.RecordedRequest, recs []massAssignRecord, baselineOK bool) {
+	if e.opts.OnCell == nil || len(recs) == 0 {
+		return
+	}
+	cell := core.CellRecord{
+		Endpoint: getRec.URL, Class: "api-surface",
+		Method: "mass-assign-extra-field", Runner: "api-massassign",
+	}
+	if i := strings.Index(cell.Endpoint, "?"); i >= 0 {
+		cell.Endpoint = cell.Endpoint[:i]
+	}
+	var candFields, reviewNotes, errNotes []string
+	enforced, mutations := 0, 0
+	revert := ""
+	for _, r := range recs {
+		if r.MutationStatus != 0 {
+			mutations++
+		}
+		switch r.Verdict {
+		case "candidate":
+			candFields = append(candFields, r.Field)
+			if strings.Contains(r.Note, "revert") {
+				revert = "; revert attempted (original write body re-sent)"
+				if strings.Contains(r.Note, "revert attempt failed") {
+					revert = "; revert attempt failed"
+				}
+			}
+		case "enforced":
+			enforced++
+		case "needs-review":
+			reviewNotes = append(reviewNotes, r.Note)
+		case "error":
+			errNotes = append(errNotes, r.Note)
+		}
+	}
+	switch {
+	case len(candFields) > 0:
+		cell.Verdict = core.CellCandidate
+		cell.Probes = mutations
+		cell.ControlOK = baselineOK
+		cell.ControlStatus = 200
+		cell.Signal = fmt.Sprintf("%d field(s) persisted+sameObject in follow-up GET: %s%s; candidate confirmed nahi, validate decide karega",
+			len(candFields), strings.Join(candFields, ","), revert)
+	case len(reviewNotes) > 0 || len(errNotes) > 0:
+		cell.Verdict = core.CellDegraded
+		cell.Probes = mutations
+		notes := append(reviewNotes, errNotes...)
+		cell.Reason = "needs-review/error: " + strings.Join(notes, "; ")
+	case enforced > 0 && baselineOK:
+		cell.Verdict = core.CellProvenClean
+		cell.Probes = mutations
+		cell.ControlOK = true
+		cell.ControlStatus = 200
+		cell.Signal = fmt.Sprintf("saare %d extra field enforced (allow-list drop), baseline 200 control, mutation+followup dono chale", enforced)
+	default:
+		// refused / skipped: wajah verbatim pehle record se.
+		cell.Verdict = core.CellNotTested
+		cell.Reason = recs[0].Note
+		if cell.Reason == "" {
+			cell.Reason = "mass-assign " + recs[0].Verdict
+		}
+	}
+	if ok, _ := core.ValidCellRecord(cell); ok {
+		e.opts.OnCell(cell)
+	}
 }

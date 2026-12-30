@@ -870,8 +870,9 @@ func setupStepOAST(home string, opts setupOpts, sio *setupIO) setupSignal {
 			// tool was closed resolve first (interactions
 			// JSONL is append-only and survives regardless).
 			if st, ok := loadOASTClientState(home); ok {
-				if late, _ := oast.ScanLateHits(home, oastInteractionsLogs(home, &st)); len(late) > 0 {
-					sio.printf("  OAST late callback(s) resolved before restart: %d (see config/oast-correlations.jsonl)\n", len(late))
+				// NEXT143: shared consumer, count-only print hata.
+				if counts := pollOASTLateHits(home, oastInteractionsLogs(home, &st), nil); counts.Resolved > 0 {
+					sio.printf("  OAST late callback(s) resolved before restart: %d, candidate minted %d, chain reopened %d (journal oast-late.jsonl)\n", counts.Resolved, counts.Minted, counts.Reopened)
 				}
 			}
 			_, _ = stopOASTClient(home)

@@ -78,6 +78,25 @@ type Hypothesis struct {
 	Engine        string `json:"engine"`
 	Status        string `json:"status"`
 	CloseReason   string `json:"close_reason,omitempty"` // why it left "open" (falsified / deferred-by-memory)
+	// ProfileScore/ProfileReasons (NEXT127): offline endpoint
+	// profile ka score + named wajah. Payoff band ke andar
+	// kram isi se banta hai; band kabhi nahi badalta (authz
+	// hamesha injection se pehle). Plan-file hypothesis me 0.
+	ProfileScore   int      `json:"profile_score,omitempty"`
+	ProfileReasons []string `json:"profile_reasons,omitempty"`
+	// Families (NEXT133): paramroute bug families is claim
+	// ke liye -- budget allocator runner value isi se
+	// naapta hai. Plan-file hypothesis me khaali ho sakta hai.
+	Families []string `json:"families,omitempty"`
+	// ChainEntry (NEXT142): chain-entry hypothesis reserve
+	// demand me ginta hai (floor 77), class injection ho tab bhi.
+	ChainEntry bool `json:"chain_entry,omitempty"`
+	// PatternID (NEXT136): disclosed-bug root-cause pattern
+	// library (core/patterns) se aayi hypothesis ka pattern
+	// id. Khaali matlab inventory/chain/plan source hai.
+	// Pattern match andaza hai, daava nahi -- claim me
+	// root-cause wajah + trap + severity ceiling aata hai.
+	PatternID string `json:"pattern_id,omitempty"`
 }
 
 // HypothesisID is deterministic and stable across runs: the
@@ -254,13 +273,18 @@ func Generate(requests []*intercept.RecordedRequest, flows []flow.Flow) []Hypoth
 }
 
 // SortHypotheses orders a hypothesis list by the fixed payoff
-// order, then endpoint, then id. Explicit sort — Go map
+// order, then profile score (NEXT127: payoff band ke andar
+// gehrai pehle majboot profile par), then endpoint, then id.
+// Explicit sort — Go map
 // iteration is random and un-sorted output flakes tests,
 // especially on Windows (Blueprints R7 §7).
 func SortHypotheses(hyps []Hypothesis) {
 	sort.Slice(hyps, func(i, j int) bool {
 		if hyps[i].PayoffRank != hyps[j].PayoffRank {
 			return hyps[i].PayoffRank < hyps[j].PayoffRank
+		}
+		if hyps[i].ProfileScore != hyps[j].ProfileScore {
+			return hyps[i].ProfileScore > hyps[j].ProfileScore
 		}
 		if hyps[i].Endpoint != hyps[j].Endpoint {
 			return hyps[i].Endpoint < hyps[j].Endpoint

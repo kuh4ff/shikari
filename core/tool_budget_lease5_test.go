@@ -125,8 +125,8 @@ func TestLeaseNext5Shapes(t *testing.T) {
 		// Named baki: count/host bound proven nahi.
 		{"joomscan default 312 lab", []string{"joomscan", "-u",
 			"https://lab.example.test"}, ""},
-		{"dnsrecon srv 68+extras", []string{"dnsrecon", "-d",
-			"lab.example.test", "--threads", "1", "-t", "srv"}, ""},
+		{"dnsrecon zonewalk NEXT147 HF", []string{"dnsrecon", "-d",
+			"lab.example.test", "--threads", "1", "-t", "zonewalk"}, ""},
 		{"nextr4y asset scaling", []string{"nextr4y", "scan", "-f",
 			"json", "-o", "staged/out.json",
 			"https://lab.example.test"}, ""},

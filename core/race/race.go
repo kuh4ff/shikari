@@ -76,7 +76,20 @@ type Operation struct {
 // RaceRecord is one round of one operation, written to
 // races.jsonl.
 type RaceRecord struct {
-	Operation   string        `json:"operation"`
+	Operation string `json:"operation"`
+	// Endpoint is the raced request URL with query/fragment
+	// stripped (NEXT164: hunt cell ledger pul — bina endpoint
+	// ke state-delta natija ledger me jud hi nahi sakta tha;
+	// query kabhi nahi, usme secret ho sakta hai). Different
+	// (TOCTOU) mode me pehle spec ka endpoint hai, Mode se
+	// saaf hai ki operation multi-request tha.
+	Endpoint string `json:"endpoint,omitempty"`
+	// StateField/StateMode name the state definition the
+	// verdict came from, so a ledger reader can re-derive
+	// applied = post-pre (count) / pre-post (debit) instead
+	// of trusting the verdict string.
+	StateField  string        `json:"state_field,omitempty"`
+	StateMode   string        `json:"state_mode,omitempty"`
 	Mode        string        `json:"mode"` // "identical" | "different"
 	Round       int           `json:"round"`
 	Burst       int           `json:"burst"`
@@ -125,6 +138,24 @@ var secretRes = []*regexp.Regexp{
 	regexp.MustCompile(`(?i)cookie\s*:\s*[^;]{8,}`),
 	regexp.MustCompile(`\b[A-Za-z0-9+/]{40,}={0,2}\b`),
 	regexp.MustCompile(`(?i)(sk|ghp|gho|glpat|AKIA)[A-Za-z0-9]{16,}`),
+}
+
+// raceEndpointOf returns the first spec's URL stripped of
+// query/fragment for the ledger record (NEXT164). An
+// unparsable/empty URL yields "" — the pul then names the
+// gap instead of inventing an endpoint.
+func raceEndpointOf(specs []RequestSpec) string {
+	if len(specs) == 0 {
+		return ""
+	}
+	u, err := url.Parse(specs[0].URL)
+	if err != nil || u.Host == "" {
+		return ""
+	}
+	u.RawQuery = ""
+	u.Fragment = ""
+	u.User = nil
+	return u.String()
 }
 
 // loadAllowList reads the allow-list file (one request ID
@@ -402,6 +433,9 @@ func (e *Engine) Run(ctx context.Context) (*Summary, error) {
 		rr.Round = round
 		rec := RaceRecord{
 			Operation:   strings.Join(ids, "+"),
+			Endpoint:    raceEndpointOf(specs),
+			StateField:  e.State.Field,
+			StateMode:   e.State.Mode,
 			Mode:        mode,
 			Round:       round,
 			Burst:       len(specs),

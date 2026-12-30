@@ -423,6 +423,33 @@ func (c *Client) DoRaw(method, rawURL string, headers map[string]string, body []
 	return c.doLimit(method, rawURL, approved, "", 64*1024, headers, true, body, contentType, "", true)
 }
 
+// DoRawExtract is DoRaw plus an in-core body extractor
+// (NEXT55, bare token= creation jawab): extract runs
+// INSIDE core on the raw response body BEFORE Redact,
+// and only its two returned strings leave core. The
+// Result body, the capture exchange and every log stay
+// redacted exactly as DoRaw — Redact/secretParamRe are
+// untouched, nothing is weakened. Why: a share-creation
+// answer in bare form/INI token= shape (or a JSON url
+// carrying ?token=) was masked by secretParamRe in the
+// transport before the hunter could parse it, so an
+// accepted creation read not-decided (the URL-query
+// shape even parsed the redaction placeholder as the
+// token and read rejected-clean). share_token= slipped
+// through only because "_" makes no word boundary —
+// inconsistent, not a boundary. The extracted pair is
+// the guest URL + token the hunter already holds in
+// memory for every other creation shape (hash-only in
+// records, never printed). HUNTER-ONLY: the sole caller
+// is the share-link creation arm behind --approve
+// share-write; enforced by
+// TestDoRawExtractCallersRestricted (root package). A
+// panicking extractor yields empty strings, never a
+// crash and never the raw body.
+func (c *Client) DoRawExtract(method, rawURL string, headers map[string]string, body []byte, contentType string, approved bool, extract func(body string) (string, string)) (*Result, string, string, error) {
+	return c.doLimitExtract(method, rawURL, approved, "", 64*1024, headers, true, body, contentType, "", true, extract)
+}
+
 // doLimit is the single send path with an explicit body limit.
 // headers are extra request headers (nil = none); noRedirect selects
 // the client that returns 3xx responses instead of following them.
@@ -432,25 +459,34 @@ func (c *Client) DoRaw(method, rawURL string, headers map[string]string, body []
 // host; the override must be the URL host, the scope target, a
 // subdomain of the target, or "localhost" for a loopback target.
 func (c *Client) doLimit(method, rawURL string, approved bool, cookie string, limit int64, headers map[string]string, noRedirect bool, reqBody []byte, contentType string, hostOverride string, redact bool) (*Result, error) {
+	res, _, _, err := c.doLimitExtract(method, rawURL, approved, cookie, limit, headers, noRedirect, reqBody, contentType, hostOverride, redact, nil)
+	return res, err
+}
+
+// doLimitExtract is doLimit with an optional in-core
+// extractor (DoRawExtract): extract sees the raw body
+// before redaction, its pair is returned beside the
+// redacted Result. extract==nil is exactly doLimit.
+func (c *Client) doLimitExtract(method, rawURL string, approved bool, cookie string, limit int64, headers map[string]string, noRedirect bool, reqBody []byte, contentType string, hostOverride string, redact bool, extract func(body string) (string, string)) (*Result, string, string, error) {
 	method = strings.ToUpper(strings.TrimSpace(method))
 	u, err := url.Parse(rawURL)
 	if err != nil {
-		return nil, fmt.Errorf("parse url: %w", err)
+		return nil, "", "", fmt.Errorf("parse url: %w", err)
 	}
 	if u.Scheme != "http" && u.Scheme != "https" {
-		return nil, fmt.Errorf("scope guard: scheme %q refused (http/https only)", u.Scheme)
+		return nil, "", "", fmt.Errorf("scope guard: scheme %q refused (http/https only)", u.Scheme)
 	}
 	if c == nil || !c.Scope.HostAllowed(u.Hostname()) {
-		return nil, fmt.Errorf("scope guard: host %s is out of scope", u.Hostname())
+		return nil, "", "", fmt.Errorf("scope guard: host %s is out of scope", u.Hostname())
 	}
 	if c.Scope.PathBlocked(u.Path) {
-		return nil, fmt.Errorf("scope guard: path %s is blocked", u.Path)
+		return nil, "", "", fmt.Errorf("scope guard: path %s is blocked", u.Path)
 	}
 	if !c.Scope.MethodAllowed(method) {
-		return nil, fmt.Errorf("scope guard: method %s not allowed", method)
+		return nil, "", "", fmt.Errorf("scope guard: method %s not allowed", method)
 	}
 	if method != "GET" && method != "HEAD" && !approved {
-		return nil, fmt.Errorf("approval gate: %s requires human approval", method)
+		return nil, "", "", fmt.Errorf("approval gate: %s requires human approval", method)
 	}
 	// Wave5 P0: GLOBAL per-host token bucket + 429 circuit
 	// breaker, shared across every client/hunter in-process.
@@ -465,27 +501,27 @@ func (c *Client) doLimit(method, rawURL string, approved bool, cookie string, li
 	// for clients that explicitly opt in (CacheGET).
 	cacheable := c.CacheGET && method == "GET" && cookie == "" &&
 		len(headers) == 0 && hostOverride == "" && !noRedirect &&
-		redact && limit == 64*1024 && c.Pool == nil
+		redact && extract == nil && limit == 64*1024 && c.Pool == nil
 	if cacheable {
 		if cached, ok := getCacheLookup(rawURL); ok {
 			c.recordExchange(Exchange{Label: c.CaptureLabel, Method: method, URL: rawURL,
 				Status: cached.Status, Verdict: "cached", RespBody: cached.Body,
 				PairID: c.PairID, PairRole: c.PairRole, PrincipalID: c.PrincipalID, ObjectRef: c.ObjectRef,
 				Timing: UnavailableTiming("dedup-cache hit; no wire request")})
-			return cached, nil
+			return cached, "", "", nil
 		}
 	}
 	if c.BudgetEndpoints {
 		if err := endpointBudgetCheck(u.Hostname(), u.Path); err != nil {
-			return nil, err
+			return nil, "", "", err
 		}
 	}
 	if err := c.Budget.Reserve(1); err != nil {
-		return nil, err
+		return nil, "", "", err
 	}
 	if err := hostGateWaitCtx(c.Ctx, u.Hostname(), c.Scope.RateLimitPerSec); err != nil {
 		ctrBlocked.Add(1)
-		return nil, err
+		return nil, "", "", err
 	}
 	ctrRequests.Add(1)
 	start := time.Now()
@@ -499,7 +535,7 @@ func (c *Client) doLimit(method, rawURL string, approved bool, cookie string, li
 	}
 	req, err := http.NewRequestWithContext(reqCtx, method, rawURL, bodyReader)
 	if err != nil {
-		return nil, err
+		return nil, "", "", err
 	}
 	req.Header.Set("User-Agent", UserAgent())
 	if contentType != "" {
@@ -543,7 +579,7 @@ func (c *Client) doLimit(method, rawURL string, approved bool, cookie string, li
 		allowed := c.Scope.HostAllowed(ho) ||
 			(ho == "localhost" && (u.Hostname() == "127.0.0.1" || u.Hostname() == "::1"))
 		if !allowed {
-			return nil, fmt.Errorf("scope guard: Host override %s is not derived from target %s", hostOverride, c.Scope.Target)
+			return nil, "", "", fmt.Errorf("scope guard: Host override %s is not derived from target %s", hostOverride, c.Scope.Target)
 		}
 		req.Host = hostOverride
 	}
@@ -589,7 +625,7 @@ func (c *Client) doLimit(method, rawURL string, approved bool, cookie string, li
 			ReqBody: string(reqBody), Error: err.Error(),
 			PairID: c.PairID, PairRole: c.PairRole, PrincipalID: c.PrincipalID, ObjectRef: c.ObjectRef,
 			Timing: tt.finish(time.Now())})
-		return nil, fmt.Errorf("request: %w", err)
+		return nil, "", "", fmt.Errorf("request: %w", err)
 	}
 	defer resp.Body.Close()
 	hostGateReport(u.Hostname(), resp.StatusCode, resp.Header.Get("Retry-After"))
@@ -617,7 +653,7 @@ func (c *Client) doLimit(method, rawURL string, approved bool, cookie string, li
 	// Read one byte past the limit so we can honestly report truncation.
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
 	if err != nil {
-		return nil, err
+		return nil, "", "", err
 	}
 	truncated := int64(len(raw)) > limit
 	body := raw
@@ -626,6 +662,16 @@ func (c *Client) doLimit(method, rawURL string, approved bool, cookie string, li
 	}
 	events.Emit(events.Request(method, Redact(rawURL), resp.StatusCode, time.Since(start).Milliseconds()))
 	bodyStr := string(body)
+	// NEXT55: extractor runs on the raw body inside core,
+	// before redaction; only its pair leaves. Result and
+	// capture below carry the redacted bodyStr as always.
+	extractA, extractB := "", ""
+	if extract != nil {
+		func() {
+			defer func() { _ = recover() }()
+			extractA, extractB = extract(bodyStr)
+		}()
+	}
 	if redact {
 		bodyStr = Redact(bodyStr)
 	}
@@ -651,7 +697,7 @@ func (c *Client) doLimit(method, rawURL string, approved bool, cookie string, li
 	if cacheable {
 		getCacheStore(rawURL, result)
 	}
-	return result, nil
+	return result, extractA, extractB, nil
 }
 
 // proxyClient returns the per-proxy client for this

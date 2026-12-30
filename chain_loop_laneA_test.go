@@ -200,13 +200,26 @@ func TestChainLoopIDORCandidateQueuesAuthzNextHops(t *testing.T) {
 
 // Production wiring guard: cmdHunt and cmdValidate must both call the
 // loop. This is the caller that did not exist before lane A.
+// NEXT135: cmdHunt generation wrapper se jaata hai
+// (runChainGenerationHunt -> runChainLoop), cmdValidate
+// best-effort se -- dono caller named, pin sach par.
 func TestChainLoopProductionCallersWired(t *testing.T) {
 	data, err := os.ReadFile("main.go")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if n := strings.Count(string(data), "runChainLoopBestEffort("); n < 2 {
-		t.Fatalf("main.go runChainLoopBestEffort callers %d want >=2 (cmdHunt + cmdValidate)", n)
+	if n := strings.Count(string(data), "runChainGenerationHunt("); n < 1 {
+		t.Fatalf("main.go runChainGenerationHunt callers %d want >=1 (cmdHunt)", n)
+	}
+	if n := strings.Count(string(data), "runChainLoopBestEffort("); n < 1 {
+		t.Fatalf("main.go runChainLoopBestEffort callers %d want >=1 (cmdValidate)", n)
+	}
+	gen, err := os.ReadFile("chain_generation_next135.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(gen), "runChainLoop(chainLoopInput") {
+		t.Fatal("generation wrapper runChainLoop nahi chalata")
 	}
 }
 

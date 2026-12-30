@@ -20,6 +20,16 @@ func ApplyFragments(base []string, strat *Strategy) []string {
 	return tools.ApplyFragments(base, strat.Fragments)
 }
 
+// ApplyFragmentsFor is ApplyFragments with the tool named
+// explicitly (binary outside the args slice; NEXT125
+// target-last insertion for sslscan/testssl).
+func ApplyFragmentsFor(tool string, base []string, strat *Strategy) []string {
+	if strat == nil || len(strat.Fragments) == 0 {
+		return base
+	}
+	return tools.ApplyFragmentsFor(tool, base, strat.Fragments)
+}
+
 // ResolveWordlist resolves a wordlist filename to a path, or ""
 // when none is found. Delegates to tools.ResolveWordlist (same
 // cycle reason as ApplyFragments above).

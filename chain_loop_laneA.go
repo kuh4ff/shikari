@@ -35,6 +35,7 @@ import (
 
 	"shikari/core"
 	"shikari/core/hunters"
+	"shikari/core/planner"
 	"shikari/discovery"
 )
 
@@ -135,6 +136,17 @@ type chainNextHop struct {
 	State   string   `json:"state"` // hypothesised (unlocked) | blocked
 	Blocked []string `json:"blocked,omitempty"`
 	Stop    string   `json:"stop,omitempty"`
+	// NEXT135 generation loop: hypothesis rank order + evidence
+	// endpoint nishana. Blocked hop par bhi rank/endpoint named
+	// hai, hypothesis journal sirf hypothesised ka banta hai.
+	PayoffRank   int    `json:"payoff_rank,omitempty"`
+	HypothesisID string `json:"hypothesis_id,omitempty"`
+	Endpoint     string `json:"endpoint,omitempty"`
+	Param        string `json:"param,omitempty"`
+	// NEXT141 (d): restricted bind ka method hissa. Khaali =
+	// fail-closed blocked:no-method-bind, spray 0.
+	Method     string `json:"method,omitempty"`
+	PrevStepID string `json:"prev_step_id,omitempty"`
 }
 
 type chainHostReport struct {
@@ -149,26 +161,76 @@ type chainHostReport struct {
 	// position-granted). Queued, not run: stage-once + cap apply.
 	FeedbackQueued []string       `json:"feedback_queued,omitempty"`
 	LaneCounts     map[string]int `json:"lane_counts,omitempty"`
+	// CellHops (NEXT130 C1): cell-ledger-derived hop verdicts
+	// (evidenced/refuted/refuted-for-endpoint/blocked-gap) with
+	// cell proof refs, distinct from candidate-derived evidence.
+	CellHops []chainCellHopRecord `json:"cell_hops,omitempty"`
+	// ChainHypothesisIDs (NEXT130 C2): chain-source hypotheses
+	// planned in hypotheses.jsonl for hypothesised next hops.
+	ChainHypothesisIDs []string `json:"chain_hypothesis_ids,omitempty"`
+	// StarvedHunters (NEXT143 Seam B): contract-starved naam —
+	// surface tha, hunter tak hop nahi pahuncha, router/parser
+	// jaanch baki. Finding/candidate nahi, severity 0.
+	// starved:no-surface accounting se alag gin-ti hai.
+	StarvedHunters []string `json:"starved_hunters,omitempty"`
+	// StarvedUnknown: jaanch hi nahi hui to wajah named,
+	// khaali-clean soochi kabhi nahi.
+	StarvedUnknown string `json:"starved_unknown,omitempty"`
 }
 
 type chainLoopReport struct {
-	Generated string            `json:"generated"`
-	Phase     string            `json:"phase"` // hunt | validate
-	Target    string            `json:"target"`
-	Hosts     []chainHostReport `json:"hosts"`
+	Generated string `json:"generated"`
+	// EpochID (NEXT139): current hunt cycle ka epoch stamp;
+	// re-hunt me purana chains.json is hunt ka bol kar nahi
+	// chhapega. Epoch absent = khaali, legacy named.
+	EpochID string            `json:"epoch_id,omitempty"`
+	Phase   string            `json:"phase"` // hunt | validate
+	Target  string            `json:"target"`
+	Hosts   []chainHostReport `json:"hosts"`
 	// Distinct counts (deduped by candidate ID / chain@host/step),
 	// never raw row totals.
-	DistinctCandidates     int    `json:"distinct_candidates"`
-	MappedCandidates       int    `json:"mapped_candidates"`
-	UnmappedCandidates     int    `json:"unmapped_candidates"`
-	LabelledDemoted        int    `json:"labelled_demoted"`
-	InfoExcluded           int    `json:"info_excluded"`
-	DistinctChainsTouched  int    `json:"distinct_chains_touched"`
-	DistinctHopsEvidenced  int    `json:"distinct_hops_evidenced"`
-	DistinctHopsConfirmed  int    `json:"distinct_hops_confirmed"`
-	DistinctNextHopsQueued int    `json:"distinct_next_hops_queued"`
-	ImpactClaimed          int    `json:"impact_claimed"`
-	Note                   string `json:"note"`
+	DistinctCandidates     int `json:"distinct_candidates"`
+	MappedCandidates       int `json:"mapped_candidates"`
+	UnmappedCandidates     int `json:"unmapped_candidates"`
+	LabelledDemoted        int `json:"labelled_demoted"`
+	InfoExcluded           int `json:"info_excluded"`
+	DistinctChainsTouched  int `json:"distinct_chains_touched"`
+	DistinctHopsEvidenced  int `json:"distinct_hops_evidenced"`
+	DistinctHopsConfirmed  int `json:"distinct_hops_confirmed"`
+	DistinctNextHopsQueued int `json:"distinct_next_hops_queued"`
+	ImpactClaimed          int `json:"impact_claimed"`
+	// NEXT130 C1 cell accounting, distinct cells/hops only,
+	// candidate-derived aur cell-derived mila kar headline nahi.
+	DistinctCells         int            `json:"distinct_cells"`
+	CellCandidateMapped   int            `json:"cell_candidate_mapped"`
+	CellCandidateShapeOff int            `json:"cell_candidate_shape_off"`
+	CellClean             int            `json:"cell_proven_clean"`
+	CellGap               int            `json:"cell_gap"`
+	CellUnmapped          int            `json:"cell_unmapped"`
+	CellUnmappedByClass   map[string]int `json:"cell_unmapped_by_class,omitempty"`
+	DistinctHopsCellEvid  int            `json:"distinct_hops_cell_evidenced"`
+	DistinctHopsRefuted   int            `json:"distinct_hops_refuted"`
+	// NEXT145 K2: ApplyValidateVerdicts production fold
+	// ki report lines (confirmed/refuted/needs-review).
+	ValidateVerdictLines []string `json:"validate_verdict_lines,omitempty"`
+	// DistinctStarvedHunters (NEXT143): host|hunter dedup.
+	DistinctStarvedHunters int `json:"distinct_starved_hunters"`
+	ChainHypothesesPlanned int `json:"chain_hypotheses_planned"`
+	ChainHypothesesDeduped int `json:"chain_hypotheses_deduped"`
+	// NEXT135 generation loop hisaab (hunt phase; validate me 0).
+	Generations              int `json:"generations,omitempty"`
+	GenerationProbed         int `json:"generation_probed,omitempty"`
+	GenerationBlockedApprove int `json:"generation_blocked_approve,omitempty"`
+	GenerationBlockedOther   int `json:"generation_blocked_other,omitempty"`
+	ReserveSpent             int `json:"reserve_spent,omitempty"`
+	ReserveLeft              int `json:"reserve_left,omitempty"`
+	// NEXT143 Seam A OAST late-hit gin-ti (distinct token).
+	OASTLateResolved     int    `json:"oast_late_resolved,omitempty"`
+	OASTLateMinted       int    `json:"oast_late_candidate_minted,omitempty"`
+	OASTChainReopened    int    `json:"oast_chain_reopened,omitempty"`
+	OASTReopenUnmatched  int    `json:"oast_reopen_unmatched,omitempty"`
+	OASTLateUnattributed int    `json:"oast_late_unattributed,omitempty"`
+	Note                 string `json:"note"`
 }
 
 type chainLoopInput struct {
@@ -181,12 +243,33 @@ type chainLoopInput struct {
 	// ExcludedIDs are rejected / needs-review candidate IDs: they
 	// evidence nothing in the validate phase.
 	ExcludedIDs []string
-	Inventory   discovery.Inventory
-	Sessions    int
+	// RefutedIDs are validate-REJECTED candidate IDs (NEXT130):
+	// they refute their hop. Needs-review IDs stay in
+	// ExcludedIDs only -- undecided is not refuted.
+	RefutedIDs []string
+	// Cells is the cell ledger (NEXT130 C1). Nil = read
+	// runDir/cells.jsonl; empty non-nil = no cells this run.
+	Cells     []core.CellRecord
+	Inventory discovery.Inventory
+	Sessions  int
 	// AutoApprove is the run's recorded --auto-approve
 	// state: chain planning then knows approve-gated hops
 	// were granted instead of reporting them blocked.
 	AutoApprove bool
+	// OASTEvidence (NEXT143): late-hit se evidenced hue hop.
+	// Ek OAST signal two-signal confirm nahi hai — hop
+	// evidenced hi hoga, confirmed kabhi nahi.
+	OASTEvidence []oastHopEvidence143
+	OASTCounts   oastLateCounts
+}
+
+// oastHopEvidence143 ek registry-valid late hit ka hop hai.
+type oastHopEvidence143 struct {
+	Host     string
+	ChainID  string
+	StepID   string
+	Endpoint string
+	Param    string
 }
 
 func chainHostOf(rawURL, target string) string {
@@ -340,12 +423,17 @@ func runChainLoop(in chainLoopInput) (chainLoopReport, error) {
 		Phase:     in.Phase,
 		Target:    in.Target,
 		Note: "candidate evidences a hop, only validate-confirmed findings confirm a hop; " +
-			"next hops are queued, not probed (no new requests, approve gates untouched); " +
+			"candidate cell evidences and proven-clean cell refutes its hop (NEXT130 C1), cell kabhi confirm nahi karta; " +
+			"hypothesised next hop chain-source hypothesis banta hai (NEXT130 C2) aur generation loop use usi hunt me reserve budget se probe kar sakta hai (NEXT135, approve-gated class bina approve ran 0, journal chain-generations.jsonl); blocked hop queued named rehta hai; " +
 			"impact claimed only when every hop is confirmed on the same host",
 	}
 	excluded := map[string]bool{}
 	for _, id := range in.ExcludedIDs {
 		excluded[id] = true
+	}
+	refutedIDs := map[string]bool{}
+	for _, id := range in.RefutedIDs {
+		refutedIDs[id] = true
 	}
 	confirmedIDs := map[string]bool{}
 	for _, fd := range in.Findings {
@@ -357,14 +445,21 @@ func runChainLoop(in chainLoopInput) (chainLoopReport, error) {
 		predSeen  map[string]map[string]bool
 		pred      map[string]int
 		evidence  map[string]map[string]hunters.HopOutcome
+		verdicts  map[string]string
 		assetKeys []string
+		cellFold  chainCellFold
+		// evidencePoints: "chainID/stepID" -> where the position
+		// was evidenced (cell first, candidate fallback).
+		evidencePoints map[string]chainEvidencePoint
 	}
 	hosts := map[string]*hostWork{}
 	work := func(host string) *hostWork {
 		hw, ok := hosts[host]
 		if !ok {
 			hw = &hostWork{predSeen: map[string]map[string]bool{}, pred: map[string]int{},
-				evidence: map[string]map[string]hunters.HopOutcome{}}
+				evidence:       map[string]map[string]hunters.HopOutcome{},
+				verdicts:       map[string]string{},
+				evidencePoints: map[string]chainEvidencePoint{}}
 			hosts[host] = hw
 		}
 		return hw
@@ -434,7 +529,7 @@ func runChainLoop(in chainLoopInput) (chainLoopReport, error) {
 			rep.InfoExcluded++
 			continue
 		}
-		if excluded[cd.ID] && !confirmedIDs[cd.ID] {
+		if excluded[cd.ID] && !confirmedIDs[cd.ID] && !refutedIDs[cd.ID] {
 			continue
 		}
 		rule, ok := chainCandidateClass(cd)
@@ -447,8 +542,34 @@ func runChainLoop(in chainLoopInput) (chainLoopReport, error) {
 			rep.UnmappedCandidates++
 			continue
 		}
-		rep.MappedCandidates++
 		hw := work(host)
+		if refutedIDs[cd.ID] && !confirmedIDs[cd.ID] {
+			// Validate-rejected (NEXT130): hop refuted, chain
+			// seekhti hai ye raasta band hai. Needs-review
+			// kabhi yahan nahi aata (RefutedIDs alag hai).
+			for _, hop := range rule.Hops {
+				// NEXT145 K2: verdict ApplyValidateVerdicts
+				// se fold hoga (candidate loop ke baad).
+				// Confirmed verdict refuted se nahi girta.
+				if hw.verdicts[hop] != "confirmed" {
+					hw.verdicts[hop] = "refuted"
+				}
+			}
+			continue
+		}
+		rep.MappedCandidates++
+		// NEXT142 evidenced-shape candidate: full Grants
+		// validate/own-pair proof tak roka -- hop evidence
+		// nahi, predicate bhi nahi (jhootha ladder mana).
+		shapeOnly := false
+		for _, sig := range cd.Signals {
+			if sig == "evidenced-shape" {
+				shapeOnly = true
+			}
+		}
+		if shapeOnly {
+			continue
+		}
 		for _, pred := range rule.Predicates {
 			addPred(hw, pred, key)
 		}
@@ -456,6 +577,9 @@ func runChainLoop(in chainLoopInput) (chainLoopReport, error) {
 		outcome := hunters.HopEvidenced
 		if confirmedIDs[cd.ID] {
 			outcome = hunters.HopConfirmed
+			for _, hop := range rule.Hops {
+				hw.verdicts[hop] = "confirmed"
+			}
 		}
 		for _, hop := range rule.Hops {
 			parts := strings.SplitN(hop, "/", 2)
@@ -465,12 +589,133 @@ func runChainLoop(in chainLoopInput) (chainLoopReport, error) {
 			if hw.evidence[parts[0]] == nil {
 				hw.evidence[parts[0]] = map[string]hunters.HopOutcome{}
 			}
-			// Confirmed wins over evidenced for the same hop.
-			if hw.evidence[parts[0]][parts[1]] != hunters.HopConfirmed {
+			// Confirmed wins over evidenced/refuted for the hop.
+			cur := hw.evidence[parts[0]][parts[1]]
+			if cur != hunters.HopConfirmed &&
+				!(cur == hunters.HopEvidenced && outcome == hunters.HopRefuted) {
 				hw.evidence[parts[0]][parts[1]] = outcome
+			}
+			if _, ok := hw.evidencePoints[hop]; !ok {
+				hw.evidencePoints[hop] = chainEvidencePoint{
+					Endpoint: cd.URL, ProofRef: "candidate:" + key}
 			}
 		}
 	}
+
+	// NEXT145 K2 band: validate verdicts production fold
+	// ApplyValidateVerdicts se, har host par, lines report
+	// me. Precedence confirmed > evidenced > refuted.
+	for _, hw := range hosts {
+		if len(hw.verdicts) == 0 {
+			continue
+		}
+		var lines []string
+		hw.evidence, lines = hunters.ApplyValidateVerdicts(hw.evidence, hw.verdicts)
+		rep.ValidateVerdictLines = append(rep.ValidateVerdictLines, lines...)
+	}
+	sort.Strings(rep.ValidateVerdictLines)
+
+	// NEXT130 C1: cell ledger fold. Nil Cells = read the run
+	// dir ledger (hunt and validate dono wahi cells.jsonl
+	// padhte hain); corrupt/absent ledger = 0 cells named in
+	// counts, kabhi invented clean nahi.
+	cells := in.Cells
+	if cells == nil && in.RunDir != "" {
+		if recs, _, _, rerr := core.ReadCellLedger(in.RunDir); rerr == nil {
+			cells = recs
+		}
+	}
+	if len(cells) > 0 {
+		cellHosts := map[string]bool{}
+		for _, c := range core.FoldCells(cells) {
+			if h := chainHostOf(c.Endpoint, in.Target); h != "" {
+				cellHosts[h] = true
+			}
+		}
+		for h := range cellHosts {
+			hw := work(h)
+			fold := foldChainCells(cells, h, in.Target)
+			hw.cellFold = fold
+			rep.DistinctCells += fold.CellsDistinct
+			rep.CellCandidateMapped += fold.CandidateMapped
+			rep.CellCandidateShapeOff += fold.CandidateShapeOff
+			rep.CellClean += fold.CleanCells
+			rep.CellGap += fold.GapCells
+			rep.CellUnmapped += fold.UnmappedCells
+			for cl, n := range fold.UnmappedByClass {
+				if rep.CellUnmappedByClass == nil {
+					rep.CellUnmappedByClass = map[string]int{}
+				}
+				rep.CellUnmappedByClass[cl] += n
+			}
+			for pred, keys := range fold.Predicates {
+				for _, k := range keys {
+					addPred(hw, pred, k)
+				}
+			}
+			hw.assetKeys = append(hw.assetKeys, fold.AssetKeys...)
+			for hop, pt := range fold.EvidenceEndpoint {
+				hw.evidencePoints[hop] = pt // cell proof candidate se saaf
+			}
+			for chainID, steps := range fold.Evidence {
+				if hw.evidence[chainID] == nil {
+					hw.evidence[chainID] = map[string]hunters.HopOutcome{}
+				}
+				for stepID, outcome := range steps {
+					cur := hw.evidence[chainID][stepID]
+					// Precedence: confirmed > evidenced > refuted.
+					switch {
+					case cur == hunters.HopConfirmed:
+					case cur == hunters.HopEvidenced && outcome == hunters.HopRefuted:
+					default:
+						hw.evidence[chainID][stepID] = outcome
+					}
+				}
+			}
+		}
+	}
+
+	// NEXT143 OAST late-hit evidence fold: hop evidenced,
+	// confirmed kabhi nahi; next hop queue generation/approve
+	// gate se hi chalega, late hit khud probe nahi chalata.
+	for _, ev := range in.OASTEvidence {
+		if ev.Host == "" || ev.ChainID == "" || ev.StepID == "" {
+			continue
+		}
+		hw := work(ev.Host)
+		// Asal probe usi endpoint par chala tha — step ke
+		// endpoint/candidate surface predicate asal hain.
+		// position:/tech:/session: ghada nahi jayega.
+		for _, ch := range hunters.Chains() {
+			if ch.ID != ev.ChainID {
+				continue
+			}
+			for _, st := range ch.Steps {
+				if st.ID != ev.StepID {
+					continue
+				}
+				for _, req := range st.Requires {
+					if strings.HasPrefix(req, "endpoint:") || strings.HasPrefix(req, "candidate:") {
+						addPred(hw, req, "oast-late|"+ev.Endpoint+"|"+ev.Param)
+					}
+				}
+			}
+		}
+		if hw.evidence[ev.ChainID] == nil {
+			hw.evidence[ev.ChainID] = map[string]hunters.HopOutcome{}
+		}
+		if hw.evidence[ev.ChainID][ev.StepID] != hunters.HopConfirmed {
+			hw.evidence[ev.ChainID][ev.StepID] = hunters.HopEvidenced
+		}
+		if _, ok := hw.evidencePoints[ev.ChainID+"/"+ev.StepID]; !ok {
+			hw.evidencePoints[ev.ChainID+"/"+ev.StepID] = chainEvidencePoint{Endpoint: ev.Endpoint, Param: ev.Param, ProofRef: "oast-late:" + ev.ChainID + "/" + ev.StepID}
+		}
+	}
+	rep.OASTLateResolved = in.OASTCounts.Resolved
+	rep.OASTLateMinted = in.OASTCounts.Minted
+	rep.OASTChainReopened = in.OASTCounts.Reopened
+	rep.OASTReopenUnmatched = in.OASTCounts.Unmatched
+	rep.OASTLateUnattributed = in.OASTCounts.Unattributed
 
 	chainByID := map[string]hunters.Chain{}
 	for _, ch := range hunters.Chains() {
@@ -480,6 +725,10 @@ func runChainLoop(in chainLoopInput) (chainLoopReport, error) {
 	evidencedHops := map[string]bool{}
 	confirmedHops := map[string]bool{}
 	queuedHops := map[string]bool{}
+	refutedHops := map[string]bool{}
+	cellEvidencedHops := map[string]bool{}
+	starvedSet := map[string]bool{} // NEXT143 host|hunter dedup
+	var chainHyps []planner.Hypothesis
 
 	hostNames := make([]string, 0, len(hosts))
 	for h := range hosts {
@@ -513,9 +762,19 @@ func runChainLoop(in chainLoopInput) (chainLoopReport, error) {
 			Approve: approve, Entry: "candidate-import",
 			Host: host, Account: account, Role: role,
 		}
-		results, laneCounts, feedback := hunters.ExecuteChainsBound(state, hw.evidence, 64, nil)
+		results, laneCounts, feedback, received := hunters.ExecuteChainsBoundReceived(state, hw.evidence, 64, nil)
+		starved, starvedUnknown := hunters.StarvedHuntersChecked(state, received)
+		for _, name := range starved {
+			starvedSet[host+"|"+name] = true
+		}
 		hr := chainHostReport{Host: host, Predicates: hw.pred, Results: results,
-			Feedback: feedback, LaneCounts: laneCounts}
+			Feedback: feedback, LaneCounts: laneCounts, CellHops: hw.cellFold.Records,
+			StarvedHunters: starved, StarvedUnknown: starvedUnknown}
+		for _, rec := range hw.cellFold.Records {
+			if rec.State == "evidenced" {
+				cellEvidencedHops[host+"|"+rec.ChainID+"/"+rec.StepID] = true
+			}
+		}
 		// Next-hop queue: hops unlocked by an evidenced/confirmed
 		// predecessor (hypothesised = ready to probe next generation,
 		// blocked = named missing precondition). Hops with no
@@ -523,6 +782,8 @@ func runChainLoop(in chainLoopInput) (chainLoopReport, error) {
 		for _, res := range results {
 			ch := chainByID[res.ChainID]
 			prevEvidenced := false
+			prevRefuted := false
+			var prevStep hunters.ChainStep
 			for _, st := range ch.Steps {
 				stState := res.HopStates[st.ID]
 				hopKey := host + "|" + res.ChainID + "/" + st.ID
@@ -533,10 +794,20 @@ func runChainLoop(in chainLoopInput) (chainLoopReport, error) {
 				case "confirmed":
 					confirmedHops[hopKey] = true
 					touched[host+"|"+res.ChainID] = true
+				case "refuted":
+					refutedHops[hopKey] = true
+					touched[host+"|"+res.ChainID] = true
 				}
-				if prevEvidenced && (stState == "hypothesised" || stState == "blocked") {
+				// Refuted hop ke peeche queue band (NEXT130):
+				// band raaste par agla hop hypothesised nahi banta.
+				if prevEvidenced && !prevRefuted && (stState == "hypothesised" || stState == "blocked") {
+					pt := hw.evidencePoints[res.ChainID+"/"+prevStep.ID]
+					hyp := chainHypothesisFor(host, ch, st, prevStep, pt)
 					nh := chainNextHop{ChainID: res.ChainID, StepID: st.ID,
-						Hunter: st.Hunter, State: stState, Stop: st.Stop}
+						Hunter: st.Hunter, State: stState, Stop: st.Stop,
+						PayoffRank: hyp.PayoffRank, HypothesisID: hyp.ID,
+						Endpoint: pt.Endpoint, Param: pt.Param, PrevStepID: prevStep.ID,
+						Method: chainHopMethod(pt.Endpoint, hyp.Endpoint)}
 					if stState == "blocked" {
 						nh.Blocked = append([]string{}, res.Blocked...)
 						sort.Strings(nh.Blocked)
@@ -544,9 +815,21 @@ func runChainLoop(in chainLoopInput) (chainLoopReport, error) {
 					hr.NextHops = append(hr.NextHops, nh)
 					queuedHops[hopKey] = true
 					touched[host+"|"+res.ChainID] = true
+					// NEXT130 C2: hypothesised (ready) next hop
+					// chain-source hypothesis banta hai; blocked
+					// hop hypothesis nahi (precondition named
+					// queue me hai, claim testable nahi abhi).
+					if stState == "hypothesised" {
+						chainHyps = append(chainHyps, hyp)
+						hr.ChainHypothesisIDs = append(hr.ChainHypothesisIDs, hyp.ID)
+					}
 				}
 				if stState == "evidenced" || stState == "confirmed" {
 					prevEvidenced = true
+					prevStep = st
+				}
+				if stState == "refuted" {
+					prevRefuted = true
 				}
 			}
 			if res.ImpactClaimed {
@@ -591,7 +874,20 @@ func runChainLoop(in chainLoopInput) (chainLoopReport, error) {
 	rep.DistinctHopsEvidenced = len(evidencedHops)
 	rep.DistinctHopsConfirmed = len(confirmedHops)
 	rep.DistinctNextHopsQueued = len(queuedHops)
+	rep.DistinctHopsRefuted = len(refutedHops)
+	rep.DistinctStarvedHunters = len(starvedSet)
+	rep.DistinctHopsCellEvid = len(cellEvidencedHops)
+	// NEXT130 C2 journal: chain-source hypotheses planned,
+	// deduped across hunt/validate re-runs. Journal failure
+	// chain loop ko fail nahi karta, count 0 named rehta hai.
+	if planned, deduped, herr := appendChainHypotheses(in.RunDir, chainHyps); herr == nil {
+		rep.ChainHypothesesPlanned = planned
+		rep.ChainHypothesesDeduped = deduped
+	}
 	if in.RunDir != "" {
+		if w := resolveEpochWindow(in.RunDir); w != nil && w.Epoch != nil {
+			rep.EpochID = w.Epoch.EpochID
+		}
 		if err := writeJSON(filepath.Join(in.RunDir, "chains.json"), rep); err != nil {
 			return rep, err
 		}
@@ -603,10 +899,15 @@ func runChainLoop(in chainLoopInput) (chainLoopReport, error) {
 func chainLoopSummaryLine(rep chainLoopReport) string {
 	return fmt.Sprintf("chain loop (%s): %d distinct candidate(s), %d mapped / %d unmapped / %d labelled-demoted, "+
 		"%d distinct chain(s) touched, %d hop(s) evidenced, %d hop(s) confirmed, %d next hop(s) queued, %d info-note(s) excluded, "+
-		"impact claimed %d -> chains.json (next hops queued, not probed; candidates are not findings)",
+		"cells %d distinct (candidate-mapped %d, shape-off %d, proven-clean %d, gap %d, unmapped %d), cell-evidenced hop(s) %d, refuted hop(s) %d, chain hypothesis planned %d (deduped %d), "+
+		"impact claimed %d, contract-starved hunter(s) %d distinct (surface tha, hop nahi pahuncha — router/parser jaanch baki, finding nahi) -> chains.json (generation journal chain-generations.jsonl; candidates are not findings; cell kabhi confirm nahi karta)",
 		rep.Phase, rep.DistinctCandidates, rep.MappedCandidates, rep.UnmappedCandidates,
 		rep.LabelledDemoted, rep.DistinctChainsTouched, rep.DistinctHopsEvidenced,
-		rep.DistinctHopsConfirmed, rep.DistinctNextHopsQueued, rep.InfoExcluded, rep.ImpactClaimed)
+		rep.DistinctHopsConfirmed, rep.DistinctNextHopsQueued, rep.InfoExcluded,
+		rep.DistinctCells, rep.CellCandidateMapped, rep.CellCandidateShapeOff,
+		rep.CellClean, rep.CellGap, rep.CellUnmapped,
+		rep.DistinctHopsCellEvid, rep.DistinctHopsRefuted,
+		rep.ChainHypothesesPlanned, rep.ChainHypothesesDeduped, rep.ImpactClaimed, rep.DistinctStarvedHunters)
 }
 
 // runChainLoopBestEffort is the hunt/validate end hook: log and move on.

@@ -82,6 +82,42 @@ type RunOptions struct {
 	// fired (appendPartialCandidates is mutex-guarded for
 	// exactly this); it must never block the runner.
 	OnDeepCandidate func(Candidate)
+	// OnCell, when non-nil, receives one CellRecord per
+	// endpoint x param x class x method cell a wired deep
+	// runner closes (NEXT124 cell-level negative ledger):
+	// candidate / proven-clean (control-backed) / not-tested
+	// (reason named) / degraded (reason named). The hunt
+	// attaches a mutex-guarded sink appending to the run dir's
+	// cells.jsonl, so a watchdog-killed runner's closed cells
+	// survive like its candidates do. Nil means no sink:
+	// library callers and old tests are unaffected. The sink
+	// must never block the runner and must be safe to call
+	// after the watchdog fired.
+	OnCell func(CellRecord)
+	// OnLadder, when non-nil, receives one LadderRecord per
+	// adaptive-ladder rung a wired deep runner sends (NEXT132
+	// design 3): signal-in -> variant-ref -> wajah -> natija,
+	// hash-chained to ladder.jsonl by the hunt sink. Nil =
+	// no journal (library callers, old tests); queue order
+	// still applies. Sink must never block the runner.
+	OnLadder func(LadderRecord)
+	// OnProfileObservation, when non-nil, receives the
+	// transient signal of probes a runner already sent
+	// (baseline/probe) for endpoint-profile live enrichment
+	// (NEXT132 design 2 charan B). No extra request is ever
+	// sent for the profile. Body/Server are memory-only.
+	OnProfileObservation func(ProfileObservation)
+	// ProfileRole is the observation role of the session this
+	// run's cookie belongs to (NEXT141): owner|peer|unknown
+	// via ProfileRoleFor. Empty = anon (no cookie run, purana
+	// vyavhaar). A cookie response must never be labelled anon
+	// shape — that was the pre-NEXT141 jhooth.
+	ProfileRole string
+	// SessionCookie (NEXT141 chain hop): own-session cookie
+	// har probe par thread hota hai taaki auth-wall endpoint
+	// authenticated baseline de. Khaali = purana vyavhaar
+	// (cookie sirf cookie-points par). Secret: kabhi log nahi.
+	SessionCookie string
 	// Ctx, when non-nil, is the watchdog step context for
 	// this runner (lane C, 23 Dec 2026 sqli-deep orphan):
 	// cancelled on watchdog timeout/stall and hunt stop.
@@ -122,6 +158,20 @@ type RunOptions struct {
 	// Max); the budget stays reachable on this field so C4
 	// can draw from the same counter.
 	WAFBudget WAFBudget
+	// BudgetLease (NEXT133 design 4): budget allocator ka
+	// diya hua per-runner probe lease. 0 = lease nahi, base
+	// cap waisa hi. Lease base cap ko sirf ghata sakta hai
+	// (chain/authz reserve), kabhi badha nahi sakta --
+	// volume seema allocator se bhi nahi toot-ti.
+	BudgetLease int
+	// OASTChainID/OASTStepID/OASTRunDir (NEXT143 Seam A):
+	// chain-origin probe ka context. Sirf chain generation
+	// executor bharta hai; baki runner khaali chhodte hain —
+	// unke late hit candidate-mint raaste se jayenge, chain
+	// reopen nahi. RunDir basename pehchan hai, pura path nahi.
+	OASTChainID string
+	OASTStepID  string
+	OASTRunDir  string
 }
 
 // WAFBudget is the shared per-hunt bypass budget (Resilience
@@ -165,6 +215,43 @@ func ParseRunOptions(args []string) RunOptions {
 		}
 	}
 	return o
+}
+
+// EmitCell hands one closed cell to the run's cell sink
+// (NEXT124). Nil sink is a no-op. Invalid records are dropped
+// here rather than filed: a runner bug must never smuggle an
+// unexplained cell into the ledger (the append path refuses
+// them again, belt and braces).
+func (o RunOptions) EmitCell(rec CellRecord) {
+	if o.OnCell == nil {
+		return
+	}
+	if ok, _ := ValidCellRecord(rec); !ok {
+		return
+	}
+	o.OnCell(rec)
+}
+
+// EmitLadder hands one rung to the run's ladder sink
+// (NEXT132). Nil sink no-op; invalid rows dropped here and
+// refused again at the append path.
+func (o RunOptions) EmitLadder(rec LadderRecord) {
+	if o.OnLadder == nil {
+		return
+	}
+	if ok, _ := ValidLadderRecord(rec); !ok {
+		return
+	}
+	o.OnLadder(rec)
+}
+
+// EmitProfileObservation hands one already-sent probe's
+// signal to the profile enrichment collector (NEXT132).
+func (o RunOptions) EmitProfileObservation(obs ProfileObservation) {
+	if o.OnProfileObservation == nil || obs.Target == "" {
+		return
+	}
+	o.OnProfileObservation(obs)
 }
 
 // AutoApproveLabel is the one-word auto-approve state for run
@@ -217,10 +304,14 @@ func (o RunOptions) ProbeCap() int {
 // the runner's existing cap (SQLIDeepCap 1200, XSSDeepCap 600,
 // the 200-cap runners); aggressive runs it 5x deeper.
 func (o RunOptions) DeepCap(base int) int {
+	cap := base
 	if o.Aggressive {
-		return base * 5
+		cap = base * 5
 	}
-	return base
+	if o.BudgetLease > 0 && o.BudgetLease < cap {
+		return o.BudgetLease
+	}
+	return cap
 }
 
 // SQLMapLevel is the sqlmap --level for the confirm step

@@ -199,5 +199,13 @@ func cmdRace(args []string) error {
 		sum.Mode, strings.Join(sum.Operations, "+"),
 		sum.RaceWon, sum.RaceLost, sum.Inconclusive,
 		sum.TotalAuthorised, sum.TotalSent, f.runDir)
+	// NEXT164 pul: state-delta natija cell ledger me bhi,
+	// taaki hunt hypothesis closure ko variance ke alawa
+	// asal state saboot mile. Fail named, chhupa nahi.
+	if n, skipped, ferr := fileRaceStateDeltaCells(f.runDir); ferr != nil {
+		fmt.Println("race: state-delta cell ledger me file FAIL named:", core.Redact(ferr.Error()))
+	} else {
+		fmt.Printf("race: %d distinct state-delta cell(s) cell ledger me file (endpoint-bina skip %d); candidate != confirmed\n", n, skipped)
+	}
 	return nil
 }

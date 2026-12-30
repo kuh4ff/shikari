@@ -108,7 +108,19 @@ func leaseNext3Rate(tool string, argv []string) bool {
 		// --delay screenshot delay hai, rate kabhi nahi
 		// banaya. Screenshot-list flow (f1) named rehta
 		// hai; ye sirf f2 single-url shape hai.
-		if len(argv) < 3 || argv[1] != "scan" || argv[2] != "single" {
+		// NEXT138: scan-level flags subcommand se pehle
+		// aate hain (3.2.2 live usage proof) -- "single"
+		// token kahin bhi ho, shape wahi ek-URL hai.
+		hasSingle := false
+		for _, a := range argv {
+			if a == "single" {
+				hasSingle = true
+			}
+			if a == "file" || a == "cidr" || a == "nmap" || a == "nessus" {
+				return false
+			}
+		}
+		if len(argv) < 3 || argv[1] != "scan" || !hasSingle {
 			return false
 		}
 		if argvHasFlag(argv, "-f", "--file", "--cidr", "--port",

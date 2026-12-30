@@ -149,7 +149,11 @@ func ensureManagedOAST(home string, timeout time.Duration) oastEnsureSignal {
 	}
 	// Late-poll first: callbacks that landed while the tool was
 	// closed resolve against the persisted correlation store.
+	// NEXT143: late-poll shared consumer se — candidate mint /
+	// chain reopen / named gin-ti, count phenkna band. Yehi
+	// hunt-start late-poll bhi hai (tool-start hook).
 	late, _ := oast.ScanLateHits(home, oastInteractionsLogs(home, &st))
+	_ = consumeOASTLateHits(home, late, nil)
 
 	if st.PID > 0 && oastProcessAlive(st.PID) {
 		// Adopt a pending spawn whose URL landed after a

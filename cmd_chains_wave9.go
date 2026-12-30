@@ -43,5 +43,6 @@ func cmdChains(args []string) error {
 	for _, line := range hunters.RenderChainPlan(plans) {
 		fmt.Println(line)
 	}
+	fmt.Println(hunters.PlanBudgetLine(plans)) // NEXT146 K2 PlanBudget consumer
 	return nil
 }

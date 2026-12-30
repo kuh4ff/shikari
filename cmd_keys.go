@@ -10,11 +10,11 @@
 //
 // Security: credential VALUES are never printed, logged or
 // returned by any path here — list/test/add/rotate show the masked
-// last-4 form only (keys.Mask). Pastes are read from stdin or a
-// file the user prepared; SHIKARI never echoes a pasted value back
-// (pipe stdin to avoid terminal echo — true no-echo masking on a
-// TTY would need golang.org/x/term, which is not a dependency of
-// this module; the TUI popup in Batch 5 gets a real masked field).
+// last-4 form only (keys.Mask). On a TTY each secret line is
+// read with golang.org/x/term ReadPassword (NEXT150; x/term is
+// already a module dependency, go.mod) so the value never
+// echoes; pipe/file/--from-env routes are unchanged for
+// scripts/CI. The TUI popup masked field is NEXT151 audit.
 // A key is saved ONLY after live validation passes, except for
 // identities whose validator is unknown-by-design (PDCP needs the
 // asnmap binary, Netlas is unverified, cloud/recon need tool
@@ -36,6 +36,8 @@ import (
 	"os"
 	"strings"
 	"time"
+
+	"golang.org/x/term"
 
 	"shikari/core/keys"
 )
@@ -103,6 +105,12 @@ only after live validation passes (10s timeout, 1 retry).
 // package variable (not a constant) so tests can point it at fake
 // HTTP servers; production always uses keys.DefaultClient().
 var keysValidator = keys.DefaultClient()
+
+// NEXT150 masked-TTY seams (tests inject; production is the
+// real terminal). keysStdinIsTTY decides the route,
+// keysReadPassword is term.ReadPassword on stdin's fd.
+var keysStdinIsTTY = func() bool { return term.IsTerminal(int(os.Stdin.Fd())) }
+var keysReadPassword = func() ([]byte, error) { return term.ReadPassword(int(os.Stdin.Fd())) }
 
 // keysStorePath resolves the store path: --store when given, else
 // config/keys.yaml in the working directory (same convention as
@@ -328,25 +336,48 @@ func gatherAddValues(ident keys.Identity, args []string) (value, id, secret stri
 		}
 		return v, "", "", nil
 	}
+	if hasFlag(args, "--non-interactive") {
+		return "", "", "", fmt.Errorf("keys add: --non-interactive needs --from-env or --value-file (masked prompt never runs non-interactively); nothing saved")
+	}
 	labels := []string{ident.Name + " key"}
 	if ident.Pair {
 		labels = []string{ident.IDLabel, ident.SecretLabel}
 	}
-	br := bufio.NewReader(os.Stdin)
 	var lines []string
-	for i := 0; i < n; i++ {
-		fmt.Printf("paste the %s (line %d of %d; SHIKARI never prints it back — pipe stdin to avoid terminal echo):\n", labels[i], i+1, n)
-		line, lerr := br.ReadString('\n')
-		line = strings.TrimSpace(line)
-		if lerr != nil && lerr != io.EOF {
-			return "", "", "", lerr
+	if keysStdinIsTTY() {
+		// Masked TTY route: every line (pair ID/email too —
+		// email is PII) via ReadPassword, echo off, value
+		// never on screen. Ctrl-C/EOF: save nothing, exact
+		// re-run line.
+		for i := 0; i < n; i++ {
+			fmt.Printf("paste the %s (line %d of %d; input hidden, SHIKARI never prints it back): ", labels[i], i+1, n)
+			raw, rerr := keysReadPassword()
+			fmt.Println()
+			if rerr != nil {
+				return "", "", "", fmt.Errorf("keys add: masked input interrupted (%v) — nothing saved; re-run: `shikari keys add %s`", rerr, ident.ID)
+			}
+			line := strings.TrimSpace(string(raw))
+			if line == "" {
+				return "", "", "", fmt.Errorf("no value pasted for %s — nothing saved; re-run: `shikari keys add %s`", labels[i], ident.ID)
+			}
+			lines = append(lines, line)
 		}
-		if line == "" {
-			return "", "", "", fmt.Errorf("no value pasted for %s — paste the key on stdin (or use --from-env / --value-file)", labels[i])
-		}
-		lines = append(lines, line)
-		if lerr == io.EOF {
-			break
+	} else {
+		br := bufio.NewReader(os.Stdin)
+		for i := 0; i < n; i++ {
+			fmt.Printf("paste the %s (line %d of %d; SHIKARI never prints it back — pipe stdin to avoid terminal echo):\n", labels[i], i+1, n)
+			line, lerr := br.ReadString('\n')
+			line = strings.TrimSpace(line)
+			if lerr != nil && lerr != io.EOF {
+				return "", "", "", lerr
+			}
+			if line == "" {
+				return "", "", "", fmt.Errorf("no value pasted for %s — paste the key on stdin (or use --from-env / --value-file)", labels[i])
+			}
+			lines = append(lines, line)
+			if lerr == io.EOF {
+				break
+			}
 		}
 	}
 	if len(lines) < n {

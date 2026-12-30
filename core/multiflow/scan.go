@@ -201,7 +201,7 @@ func ScanVariants() []Variant {
 			Match:        attrSet("tech"),
 			Produces:     []string{"candidate:template-match"},
 			MaxJobs:      20, Cost: 8, Priority: 35,
-			ArgvShape:   "nuclei -u <url> -t <tech-template-dir> -tags <tech> -etags intrusive,dos,fuzz,bruteforce,default-login -rate-limit <r>",
+			ArgvShape:   "nuclei -u <url> -t <ledger-shard-list> -o <out> -tags <tech> -etags intrusive,dos,fuzz,bruteforce,default-login -rate-limit <r>",
 			TriggerNote: "tech fingerprint observed: shard routed by that tech, intrusive classes excluded on the auto gate",
 		},
 		{
@@ -209,7 +209,7 @@ func ScanVariants() []Variant {
 			TriggerKinds: []string{"host.live"},
 			Produces:     []string{"candidate:exposure", "candidate:template-match"},
 			MaxJobs:      20, Cost: 5, Priority: 30,
-			ArgvShape:   "nuclei -u <url> -t <exposure-template-dir> -severity info,low,medium -etags intrusive,dos,fuzz,bruteforce,default-login -rate-limit <r>",
+			ArgvShape:   "nuclei -u <url> -t <ledger-shard-list> -o <out> -severity info,low,medium -etags intrusive,dos,fuzz,bruteforce,default-login -rate-limit <r>",
 			TriggerNote: "every live host gets the exposure/misconfig shard, info severity split from the tech shard",
 		},
 		{
@@ -218,7 +218,7 @@ func ScanVariants() []Variant {
 			TriggerKinds: []string{"endpoint.param:any"},
 			Produces:     []string{"candidate:dast-match", "candidate:template-match"},
 			MaxJobs:      20, Cost: 8, Priority: 40,
-			ArgvShape:   "nuclei -u <param-url> -t <dast-template-dir> -dast -rate-limit <r<=2>",
+			ArgvShape:   "nuclei -u <param-url> -t <ledger-shard-list> -o <out> -dast -rate-limit <r<=2>",
 			TriggerNote: "ranked param endpoint: DAST/fuzz templates send payloads, approve:payloads and rate capped at 2",
 		},
 		{
@@ -228,7 +228,7 @@ func ScanVariants() []Variant {
 			Match:        attrEq("oast", "ready"),
 			Produces:     []string{"candidate:template-match", "candidate:oast-callback"},
 			MaxJobs:      10, Cost: 8, Priority: 32,
-			ArgvShape:   "nuclei -u <url> -t <oast-template-dir> -interactsh-server <own-oast> -rate-limit <r>",
+			ArgvShape:   "nuclei -u <url> -t <ledger-shard-list> -o <out> -interactsh-server <own-oast> -rate-limit <r>",
 			TriggerNote: "host live AND own OAST ready (seed: host.live+oast.ready): interactsh templates only against the own collaborator",
 		},
 		{
@@ -237,7 +237,7 @@ func ScanVariants() []Variant {
 			Match:        attrEq("session", "own"),
 			Produces:     []string{"candidate:template-match"},
 			MaxJobs:      10, Cost: 8, Priority: 33,
-			ArgvShape:   "nuclei -u <url> -t <template-dir> -H <own-session-header> -etags intrusive,dos,fuzz,bruteforce,default-login -rate-limit <r>",
+			ArgvShape:   "nuclei -u <url> -t <ledger-shard-list> -o <out> -H <own-session-header> -etags intrusive,dos,fuzz,bruteforce,default-login -rate-limit <r>",
 			TriggerNote: "live own session exists for this host: authenticated shard, own account only, header from attrs",
 		},
 		{

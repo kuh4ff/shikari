@@ -186,6 +186,68 @@ func PlanModuleOrder(mods []string, p *Plan) []string {
 	return append(governed, rest...)
 }
 
+// HypothesisModuleOrder is the NEXT166 default-run driver
+// bridge: the ranked hypotheses a default hunt already
+// generates (NEXT124 inventory hypotheses + NEXT143 memory
+// re-rank) now also drive the governed-module execution
+// order, not only the deep-runner budget order (NEXT146).
+// Before this, PlanModuleOrder ran only for an explicit
+// --plan file, so a default hunt ranked hypotheses and then
+// ran a01/h05/h06/h08 in fixed DefaultModules order anyway
+// (planner half-driver).
+//
+// Semantics differ from PlanModuleOrder on purpose and are
+// named: this is SLOT-PRESERVING. Governed modules permute
+// only among the slots they already occupy; ungoverned
+// modules (a05, h02, burp-otp, pack-*, ...) keep their exact
+// positions, so phase dependencies the fixed order encodes
+// are not silently broken by a rank change. A governed
+// module whose engine has no hypothesis keeps its relative
+// order after the ranked ones. No hypotheses, or no
+// governed module present, returns the list unchanged
+// byte-for-byte. Order is never approval: each module's own
+// approve gate still decides whether it runs.
+func HypothesisModuleOrder(mods []string, hyps []Hypothesis) []string {
+	out := append([]string{}, mods...)
+	if len(hyps) == 0 {
+		return out
+	}
+	engineRank := map[string]int{}
+	for _, h := range hyps {
+		if _, ok := engineRank[h.Engine]; !ok {
+			engineRank[h.Engine] = len(engineRank)
+		}
+	}
+	modEngine := map[string]string{}
+	for engine, governed := range EngineModules {
+		for _, mod := range governed {
+			modEngine[mod] = engine
+		}
+	}
+	var slots []int
+	var governed []string
+	for i, mod := range out {
+		if _, ok := modEngine[strings.TrimSpace(mod)]; ok {
+			slots = append(slots, i)
+			governed = append(governed, mod)
+		}
+	}
+	if len(governed) < 2 {
+		return out
+	}
+	rankOf := func(mod string) int {
+		if r, ok := engineRank[modEngine[strings.TrimSpace(mod)]]; ok {
+			return r
+		}
+		return len(engineRank) // unranked engine: after ranked, stable
+	}
+	sort.SliceStable(governed, func(i, j int) bool { return rankOf(governed[i]) < rankOf(governed[j]) })
+	for i, slot := range slots {
+		out[slot] = governed[i]
+	}
+	return out
+}
+
 // LedgerRow is one row of the finding ledger
 // (runs/<run-id>/ledger.jsonl): one candidate with BOTH
 // confirming signals named (DESIGN §9.4). The ledger is the
