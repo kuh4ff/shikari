@@ -191,7 +191,7 @@ func TestNext84ParserSecretDataLoss(t *testing.T) {
 	sec.Evidence.Record = "hash-only"
 	for _, title := range []string{"blackbaudPassword=MARKERVAL", "raisersedgePassword=MARKERVAL", "donorperfectPassword=MARKERVAL", "bloomerangPassword=MARKERVAL", "neononePassword=MARKERVAL", "virtuousPassword=MARKERVAL", "funraisePassword=MARKERVAL", "givebutterPassword=MARKERVAL", "classyPassword=MARKERVAL", "donorboxPassword=MARKERVAL", "kindfulPassword=MARKERVAL", "qgivPassword=MARKERVAL", "onecausePassword=MARKERVAL", "mobilecausePassword=MARKERVAL", "handbidPassword=MARKERVAL", "givelivelyPassword=MARKERVAL", "everyorgPassword=MARKERVAL", "charityenginePassword=MARKERVAL", "blackbaudPassword%3DMARKERVAL", `"blackbaudPassword":"MARKERVAL"`,
 		"ck_test_abcdefghijklmnopqrstuvwxyz0123456789abcd",
-		"dp.scim.abcdefghijklmnopqrstuvwxyz0123456789", "xoxe"+".xo"+"xb-123456789012-1234567890123-abcdefghijklmnopqrstuvwxyz",
+		"dp.scim.abcdefghijklmnopqrstuvwxyz0123456789", "xoxe" + ".xo" + "xb-123456789012-1234567890123-abcdefghijklmnopqrstuvwxyz",
 		"IGQVZabcdefghijklmnopqrstuvwxyz0123456789", "akac-abcdefghijklmnopqrstuvwxyz0123456789-abcdefghijklmnopqrstuvwxyz",
 		"configcat-sdk-3/abcdefghijklmnopqrstuvwxyz/abcdefghijklmnopqrstuvwxyz", "mercury_api_abcdefghijklmnopqrstuvwxyz0123456789"} {
 		raw := `{"url":"https://a.example.test/x","title":` + fmt.Sprintf("%q", title) + `}`

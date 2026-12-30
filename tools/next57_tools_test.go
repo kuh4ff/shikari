@@ -251,10 +251,10 @@ func TestNext57ParserSecretDataLoss(t *testing.T) {
 		"hotspotPassword%3DMARKERVAL",
 		`"hotspotPassword":"MARKERVAL"`,
 		"phc_ABCDEFGHIJKLMNOPQRSTUVWX",
-		"xoxe"+".xo"+"xp-1-ABCDEFGHIJKLMNOPQRSTUV",
+		"xoxe" + ".xo" + "xp-1-ABCDEFGHIJKLMNOPQRSTUV",
 		"1//0ABCDEFGHIJKLMNOPQRSTUVWX",
 		"AAAA1234567:APA91bABCDEFGHIJKLMNOPQRSTUV",
-		"key-"+"0123456789abcdef0123456789abcdef",
+		"key-" + "0123456789abcdef0123456789abcdef",
 	} {
 		raw := `{"url":"https://a.example.test/x","title":` +
 			fmt.Sprintf("%q", title) + `}`

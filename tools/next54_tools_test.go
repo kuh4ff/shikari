@@ -313,7 +313,7 @@ func TestNext54ParserSecretDataLoss(t *testing.T) {
 		"ATATTABCDEFGHIJKLMNOPQRSTUVWX",
 		"pscale_pw_ABCDEFGHIJKLMNOPQRSTUV",
 		"bb_live_ABCDEFGHIJKLMNOPQRSTUVWX",
-		"xoxe"+".xo"+"xp-ABCDEFGHIJKLMNOPQRSTUV",
+		"xoxe" + ".xo" + "xp-ABCDEFGHIJKLMNOPQRSTUV",
 		"EAAABCDEFGHIJKLMNOPQRSTUVWX",
 	} {
 		raw := `{"url":"https://a.example.test/x","title":` +

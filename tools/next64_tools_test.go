@@ -271,7 +271,7 @@ func TestNext64ParserSecretDataLoss(t *testing.T) {
 		"pk_0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789",
 		"tfp_abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOP",
 		"00D0123456789ABC!abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJ",
-		"MTIz"+"NDU2"+"Nzg5MDEyMzQ1Njc4OTA.Gabcde.abcdefghijklmnopqrstuvwxyzABCDEFGHI",
+		"MTIz" + "NDU2" + "Nzg5MDEyMzQ1Njc4OTA.Gabcde.abcdefghijklmnopqrstuvwxyzABCDEFGHI",
 	} {
 		raw := `{"url":"https://a.example.test/x","title":` +
 			fmt.Sprintf("%q", title) + `}`
