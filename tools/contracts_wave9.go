@@ -442,7 +442,7 @@ var rateFlags = map[string]string{
 
 	"fping":      "-i 100 -r 1 -t 1000",
 	"gowitness":  "--threads 2",
-	"massdns":    "-s 100 -c 2",
+	"massdns":    "-s 100 concurrency -c 2 resolve-count (rate/QPS flag hai hi nahi, NEXT117)",
 	"ncat":       "-w 10",
 	"socat":      "-T 10",
 	"traceroute": "-q 1 -m 15 -w 2",
@@ -1356,7 +1356,10 @@ type ParsedRecord struct {
 }
 
 var (
-	urlRe      = regexp.MustCompile(`https?://[^\s"'<>\]\)]+`)
+	// NEXT39: scheme case-insensitive hai -- uppercase
+	// HTTPS:// URL pehle har parser me chupke se gir jata
+	// tha (data-loss, no-records jhooth).
+	urlRe      = regexp.MustCompile(`(?i)https?://[^\s"'<>\]\)]+`)
 	hostRe     = regexp.MustCompile(`^(?:[a-z0-9-]+\.)+[a-z]{2,}$`)
 	hpRe       = regexp.MustCompile(`^([a-z0-9.-]+):(\d{1,5})$`)
 	ipRe       = regexp.MustCompile(`^(?:\d{1,3}\.){3}\d{1,3}$`)

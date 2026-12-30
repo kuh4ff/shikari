@@ -29,8 +29,20 @@ func twinInventory(base string) discovery.Inventory {
 }
 
 func testClient() (*core.Client, *core.Scope) {
+	// NEXT112: lab loopback fixture core ke loopback sanity
+	// cap (MaxLoopbackRatePerSec) par hai. Pehle 100/s tha;
+	// har wave presentations/variants badhata gaya aur har
+	// APIWrite/Replay/Creation test sainkadon paced request
+	// bhejta hai, isliye 466-test package 30m timeout me
+	// phans gaya (APIWrite ~9.7s, Replay ~4.9s, Creation
+	// ~2.9s -- sab gate pacing, handler delay 0). Ye sirf
+	// apni machine ke httptest/twin lab ki baat hai: bahari
+	// host ka hard cap MaxExternalRatePerSec (5/s) core me
+	// waisa hi hai, scope rate use kabhi paar nahi karta.
+	// Coverage/assertion ek bhi kam nahi -- wahi requests,
+	// wahi controls, sirf lab pacing tez.
 	scope := &core.Scope{Target: "127.0.0.1", InScope: []string{"127.0.0.1"},
-		RateLimitPerSec: 100, AllowedMethods: []string{"GET", "HEAD", "POST"}}
+		RateLimitPerSec: core.MaxLoopbackRatePerSec, AllowedMethods: []string{"GET", "HEAD", "POST"}}
 	return core.NewClient(scope), scope
 }
 
@@ -159,8 +171,8 @@ func TestNext30ShareWriteProbeApproveGate(t *testing.T) {
 	defer stop()
 	c, scope := testClient()
 	cands, rep := Run(c, twinInventory("http://"+addr), scope, twinSessions(), Options{ApproveWrite: true})
-	if rep.WriteProbesRan != 1 {
-		t.Fatalf("write probes ran %d with approve, want exactly 1 (seeded edit surface only)", rep.WriteProbesRan)
+	if rep.WriteProbesRan != 2 {
+		t.Fatalf("write probes ran %d with approve, want exactly 2 (seeded edit surface + NEXT38 clean-link POST control)", rep.WriteProbesRan)
 	}
 	found := false
 	for _, cd := range cands {

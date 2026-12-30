@@ -32,17 +32,18 @@ func TestCollectOpenRedirectDeepPoints(t *testing.T) {
 		t.Fatalf("expected 6 points, got %d: %+v", len(points), points)
 	}
 	// Redirect-named params come first, in hunt-surface order
-	// within the group: return (api), next (route), redirect
-	// (login form).
-	// The rest follow hunt-surface order (Lane C root-cause:
-	// API endpoint first, then route, then login form):
-	// title (api), q (route), username (form).
-	if points[0].param != "return" || points[1].param != "next" || points[2].param != "redirect" {
-		t.Errorf("redirect-named points not first: got %q %q %q, want return next redirect",
+	// within the group. NEXT127 profile score: login form
+	// (redirect + auth param + login verb combo, score 63)
+	// api/share (46) aur page (40) se upar hai -- login ke
+	// baad wala open-redirect sabse keemti hai, purana
+	// profile-blind order use aakhir me rakhta tha.
+	// Rest bhi wahi surface order: username, title, q.
+	if points[0].param != "redirect" || points[1].param != "return" || points[2].param != "next" {
+		t.Errorf("redirect-named points not first: got %q %q %q, want redirect return next",
 			points[0].param, points[1].param, points[2].param)
 	}
-	if points[3].param != "title" || points[4].param != "q" || points[5].param != "username" {
-		t.Errorf("non-redirect points not in surface order: got %q %q %q, want title q username",
+	if points[3].param != "username" || points[4].param != "title" || points[5].param != "q" {
+		t.Errorf("non-redirect points not in surface order: got %q %q %q, want username title q",
 			points[3].param, points[4].param, points[5].param)
 	}
 	kinds := map[string]string{}

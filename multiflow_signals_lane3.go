@@ -787,11 +787,24 @@ func multiflowParseLane3Output(job multiflow.Job, out []byte, s *core.Scope, kno
 		// dnsx shape: host + a[]/cname[] + status_code.
 		// NXDOMAIN with a CNAME present is the dangling
 		// proof; NOERROR with A records is ip.resolved.
+		// NEXT129 real-shape differential: dnsx emits a
+		// dangling CNAME as NOERROR + cname[] + no a[]/aaaa[]
+		// (the NXDOMAIN answer produces no JSON line at
+		// all, lab-proven against twin DNS), so the old
+		// NXDOMAIN-only condition could never mint from
+		// dnsx. On flows whose argv asks A+AAAA+CNAME
+		// (resolve-gate, cname-takeover-map), CNAME with
+		// no address record is the dangling shape; a
+		// CNAME with an address stays clean control.
 		status := strings.ToUpper(jsonField(obj, "status_code", "status-code", "rcode"))
 		cnames := jsonStringList(obj, "cname")
 		arecs := jsonStringList(obj, "a")
+		aaaarecs := jsonStringList(obj, "aaaa")
+		dnsxAddrFlow := job.Tool == "dnsx" &&
+			(job.FlowID == "dnsx.resolve-gate" || job.FlowID == "dnsx.cname-takeover-map")
 		if effHost != "" && inScope(effHost) && (len(cnames) > 0 || len(arecs) > 0 || status != "") {
-			if status == "NXDOMAIN" && len(cnames) > 0 {
+			if len(cnames) > 0 && (status == "NXDOMAIN" ||
+				(dnsxAddrFlow && status == "NOERROR" && len(arecs) == 0 && len(aaaarecs) == 0)) {
 				add("dns.cname-dangling", effHost,
 					multiflow.Fingerprint(effHost, "dangling", strings.Join(cnames, ",")),
 					map[string]string{
@@ -1010,6 +1023,14 @@ func multiflowSignalCensus() []SignalProducerRow {
 		// NEXT31 applicability gates.
 		"host.resolved:multi": {"lane3"},
 		"host.live:multi":     {"lane3"},
+		// NEXT114 P1 producer sach.
+		"key:cloud-provider": {"keys-gaps"},
+		"org.terms-known":    {"bridge-whois"},
+		// NEXT116 P2 producer sach.
+		"key:findomain-sources":   {"keys-gaps-env"},
+		"wordlist.target-derived": {"bridge-cewl"},
+		// NEXT119 P3/P4 producer sach.
+		"key:uncover": {"keys-gaps"},
 	}
 	flowCount := map[string]map[string]bool{}
 	for _, set := range tools.SeedFlowRegistry().Sets {

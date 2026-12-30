@@ -119,19 +119,48 @@ func redactURL(raw string) string {
 	return raw
 }
 
+// TraceObservation is one DISTINCT state transition seen in
+// the trace (NEXT163): the hunt's business-logic cell producer
+// consumes these so planner logic hypotheses get real cell
+// evidence instead of "producer named baki, saboot 0". Count
+// is trace occurrences, never probes sent (this package sends
+// nothing). Legal means the transition is in the allowed set:
+// a benign-control observation, NOT proof that skipping the
+// precondition is rejected.
+type TraceObservation struct {
+	Flow    string
+	From    string
+	To      string
+	FromURL string // redacted
+	URL     string // to-state URL, redacted
+	Legal   bool
+	Count   int
+}
+
 // CheckTrace walks the HAR trace in order and returns Low-lead
 // candidates for illegal transitions. Only 2xx/3xx advance the
 // machine; unknown entries break adjacency.
 func CheckTrace(harPath string, defs []FlowDef) []core.Candidate {
+	cands, _ := CheckTraceDetailed(harPath, defs)
+	return cands
+}
+
+// CheckTraceDetailed is CheckTrace plus the distinct
+// transition observations (legal and illegal) behind it, in
+// first-appearance order. Candidate behaviour is identical to
+// CheckTrace (dedup by flow+transition, cap 20).
+func CheckTraceDetailed(harPath string, defs []FlowDef) ([]core.Candidate, []TraceObservation) {
 	data, err := os.ReadFile(harPath)
 	if err != nil {
-		return nil
+		return nil, nil
 	}
 	var h harFile
 	if err := json.Unmarshal(data, &h); err != nil {
-		return nil
+		return nil, nil
 	}
 	var out []core.Candidate
+	var obs []TraceObservation
+	obsIdx := map[string]int{}
 	n := 0
 	seenTrans := map[string]bool{}
 	for _, def := range defs {
@@ -165,12 +194,25 @@ func CheckTrace(harPath string, defs []FlowDef) []core.Candidate {
 				continue // gap breaks adjacency
 			}
 			key := seq[i-1].state + "->" + seq[i].state
+			// NEXT163: record the distinct transition whether
+			// legal or not; repeats only bump Count.
+			okey := def.Name + "|" + key
+			if idx, ok := obsIdx[okey]; ok {
+				obs[idx].Count++
+			} else {
+				obsIdx[okey] = len(obs)
+				obs = append(obs, TraceObservation{
+					Flow: def.Name, From: seq[i-1].state, To: seq[i].state,
+					FromURL: seq[i-1].url, URL: seq[i].url,
+					Legal: allowed[key], Count: 1,
+				})
+			}
 			if allowed[key] || seenTrans[def.Name+"|"+key] {
 				continue
 			}
 			seenTrans[def.Name+"|"+key] = true
 			if n >= 20 {
-				return out
+				continue // candidate cap; observations continue
 			}
 			n++
 			out = append(out, core.Candidate{
@@ -186,5 +228,5 @@ func CheckTrace(harPath string, defs []FlowDef) []core.Candidate {
 			})
 		}
 	}
-	return out
+	return out, obs
 }

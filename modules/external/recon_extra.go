@@ -151,6 +151,7 @@ const (
 // registrant contact emails) and capped.
 type WhoisRecord struct {
 	Domain      string   `json:"domain"`
+	Org         string   `json:"org,omitempty"`
 	Registrar   string   `json:"registrar,omitempty"`
 	Created     string   `json:"created,omitempty"`
 	Expires     string   `json:"expires,omitempty"`
@@ -219,6 +220,13 @@ func parseWhois(data []byte) WhoisRecord {
 		switch key {
 		case "domain name":
 			setFirst(&rec.Domain, val)
+		case "registrant organization", "orgname", "organisation",
+			"organization", "registrant org":
+			// NEXT138: org field hi org.terms-known producer
+			// hai (parseWhoisLines wala hi key set). Org naam
+			// hai, contact PII nahi -- email/phone/address
+			// ab bhi parse nahi hote.
+			setFirst(&rec.Org, val)
 		case "registrar":
 			setFirst(&rec.Registrar, val)
 		case "name server", "nameserver", "nserver":
@@ -271,10 +279,59 @@ func whoisDomains(s *core.Scope) []string {
 		return nil
 	}
 	t := strings.ToLower(strings.TrimSpace(s.Target))
-	if t == "" || net.ParseIP(t) != nil || !strings.Contains(t, ".") {
+	if t != "" && net.ParseIP(t) == nil && strings.Contains(t, ".") {
+		return []string{registrableDomain(t)}
+	}
+	// NEXT138: IP target par bhi, jab operator ne
+	// scope-configured whois_server diya ho, named in_scope
+	// domains ka record usi server se manga ja sakta hai
+	// (twin lab). Bina configured server ke public registry
+	// ko lab naam leak nahi hoga -- purana NA waisa hi.
+	if strings.TrimSpace(s.WhoisServer) == "" {
 		return nil
 	}
-	return []string{registrableDomain(t)}
+	seen := map[string]bool{}
+	var out []string
+	for _, h := range s.InScope {
+		h = strings.ToLower(strings.TrimSpace(strings.TrimSuffix(h, ".")))
+		if h == "" || net.ParseIP(h) != nil || !strings.Contains(h, ".") {
+			continue
+		}
+		// admin.127.0.0.1: numeric TLD, registry naam nahi.
+		last := h[strings.LastIndex(h, ".")+1:]
+		numeric := last != ""
+		for _, c := range last {
+			if c < '0' || c > '9' {
+				numeric = false
+			}
+		}
+		if numeric {
+			continue
+		}
+		d := registrableDomain(h)
+		if !seen[d] {
+			seen[d] = true
+			out = append(out, d)
+		}
+	}
+	return out
+}
+
+// whoisArgv builds the whois argv honouring the
+// scope-configured server (NEXT138): -h host [-p port]
+// domain. No configured server = plain `whois domain`
+// (system referral chain, purana behaviour).
+func whoisArgv(binary string, s *core.Scope, domain string) []string {
+	argv := []string{binary}
+	if s != nil && strings.TrimSpace(s.WhoisServer) != "" {
+		if host, port, err := core.ParseWhoisServer(s.WhoisServer); err == nil {
+			argv = append(argv, "-h", host)
+			if port != "" {
+				argv = append(argv, "-p", port)
+			}
+		}
+	}
+	return append(argv, domain)
 }
 
 // registrableDomain reduces host to its registrable domain: a
@@ -315,8 +372,9 @@ var twoLabelSuffixes = map[string]bool{
 // domain ("No match for ..."), so a run with no recognised
 // fields is still a successful run — the record carries the
 // raw text and the caller says so in the note.
-func runWhoisDomain(lt linuxTool, domain string, strat *strategy.Strategy) (WhoisRecord, error) {
-	out, _, timedOut, runErr := runResolvedToolStrat(lt, whoisTimeout, -1, strat, domain)
+func runWhoisDomain(lt linuxTool, s *core.Scope, domain string, strat *strategy.Strategy) (WhoisRecord, error) {
+	argv := whoisArgv("whois", s, domain)
+	out, _, timedOut, runErr := runResolvedToolStrat(lt, whoisTimeout, -1, strat, argv[1:]...)
 	if timedOut {
 		return WhoisRecord{}, fmt.Errorf("whois timed out after %s on %s", whoisTimeout, domain)
 	}
@@ -360,7 +418,7 @@ func RunWhois(s *core.Scope, outDir string, strat *strategy.Strategy) discovery.
 	}
 	var failures []string
 	for _, d := range domains {
-		rec, err := runWhoisDomain(lt, d, strat)
+		rec, err := runWhoisDomain(lt, s, d, strat)
 		if err != nil {
 			failures = append(failures, err.Error())
 			continue

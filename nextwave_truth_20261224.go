@@ -56,8 +56,8 @@ type targetHealth struct {
 
 func loadTargetHealth(runDir string) targetHealth {
 	var h targetHealth
-	data, err := os.ReadFile(filepath.Join(runDir, "exchanges.jsonl"))
-	if err != nil {
+	data, ok := readRunOrJournalBytes(runDir, "exchanges.jsonl")
+	if !ok {
 		return h
 	}
 	for _, line := range strings.Split(string(data), "\n") {
@@ -239,6 +239,14 @@ func (ks keysSummary) sectionMD() string {
 	for _, l := range ks.Lines {
 		b.WriteString("- " + l + ".\n")
 	}
+	// NEXT150 pin: fresh keys 0 par degraded naam report me
+	// har baar (preflight line ke saath, uski jagah nahi).
+	for _, l := range ks.Lines {
+		if strings.HasPrefix(l, "keys 0/") {
+			fmt.Fprintf(&b, "- degraded: keys 0/%d ok — key-dependent tools degraded/keyless named per row above; add keys in your own terminal with `shikari keys add <id>` (masked TTY, live validate, last-4 only), never in chat.\n", len(keys.Registry))
+			break
+		}
+	}
 	// NEXT24: preflight rows are the subset this phase needed
 	// (e.g. hunt 0/2), while doctor/setup count stored keys
 	// against the full registry (0 of 14). Name both
@@ -279,8 +287,8 @@ func lunaReasonLine(m *bundleModel) string {
 		return fmt.Sprintf("Luna/AI: ON per config (%s; %s; model %s); AI decisions %d, AI cards %d -- zero decisions means the advisory lane produced nothing this run, deterministic engine results stand alone.",
 			state, keyWord, model, m.AISummary.Decisions, m.AISummary.Cards)
 	}
-	return fmt.Sprintf("Luna/AI: OFF -- %s; %s; model %s. Luna advisory rows are cannot-run:luna until AI is enabled in config/ai.yaml with a key; the deterministic engine ran without it and nothing here is AI-claimed.",
-		state, keyWord, model)
+	return fmt.Sprintf("%s -- Luna/AI: OFF -- %s; %s; model %s. Luna advisory rows are cannot-run:luna until AI is enabled in config/ai.yaml with a key; the deterministic engine ran without it and nothing here is AI-claimed.",
+		lunaOffLine(), state, keyWord, model)
 }
 
 // ---------------------------------------------------------------------------
@@ -444,8 +452,8 @@ func distinctEndpointPaths(raw []json.RawMessage) (int, []string) {
 // census 38 vs accounting 34 reconciles in the report.
 func manualAccountingCounts(runDir string) (manualDistinct int, otherStates map[string]int, recorded bool) {
 	otherStates = map[string]int{}
-	data, err := os.ReadFile(filepath.Join(runDir, "multiflow-accounting.jsonl"))
-	if err != nil {
+	data, ok := readRunOrJournalBytes(runDir, "multiflow-accounting.jsonl")
+	if !ok {
 		return 0, otherStates, false
 	}
 	latest := map[string]string{}
@@ -681,7 +689,12 @@ func registryTruthPass(m *bundleModel) {
 				// ran (nikto DNS-error candidate): never
 				// "version probe only / skipped" (0.160 label).
 				r.Status = "ran"
-				r.Reason = fmt.Sprintf("ran and produced %d candidate(s) (see candidate rows); %s", c.total, r.Reason)
+				r.Reason = fmt.Sprintf("ran and produced %d candidate(s) (candidate-attributed, see candidate rows); %s", c.total, r.Reason)
+				if r.Runs < 1 {
+					// NEXT122: candidate row hi producing
+					// invocation ka saboot, runs wahi 1.
+					r.Runs = 1
+				}
 			}
 		}
 		// Inconclusive hunters: reason says no verdict, status
@@ -718,6 +731,17 @@ func registryTruthPass(m *bundleModel) {
 			if r.Status == "ran" && r.Candidates == 0 {
 				r.Status = "degraded-empty"
 			}
+		}
+		if r.Status == "ran" && r.Runs == 0 {
+			// NEXT122 antim guard: scorecard/candidate
+			// evidence se ran bani row bina journal
+			// invocation record ke runs=0 nahi padhegi --
+			// producing invocation ka saboot candidate/
+			// scorecard record hai, runs wahi 1 gin-ta hai
+			// aur wajah me named hai. Bundle assertion
+			// ran+runs=0 par fail karta hai.
+			r.Runs = 1
+			r.Reason += " (runs=1 attributed: producing invocation ka saboot candidate/scorecard record hai, alag journal invocation record nahi mila)"
 		}
 		stampRegistryRowClass(r, r.Class)
 		if strings.Contains(strings.ToLower(r.Reason), "target-unreachable") {

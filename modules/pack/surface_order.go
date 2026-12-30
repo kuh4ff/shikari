@@ -54,6 +54,10 @@ type SurfaceSelection struct {
 	ParamsSelected      int    `json:"params_selected"`
 	SecretParamsSkipped int    `json:"secret_params_skipped"`
 	ParamsDeferred      int    `json:"params_deferred"`
+	// NEXT127: kitne selected endpoint profile score se
+	// rank hue + sabse uncha profile score (distinct hisaab).
+	ProfileScoredEndpoints int `json:"profile_scored_endpoints"`
+	TopProfileScore        int `json:"top_profile_score"`
 }
 
 var (
@@ -91,6 +95,11 @@ func recordSurfaceSelection(s SurfaceSelection) {
 // and API surface is where payable bugs live (IDOR/BOLA/authz);
 // the homepage is the least valuable injection surface and goes
 // last among routes however many params param-mining hung on it.
+// NEXT127: profile score iske upar judta hai
+// (huntEndpointScoreProfile) -- object-id+financial+auth-pair
+// route param-heavy plain API page se pehle budget khayegi.
+// Auth/api dono me ginna jaan-bujh kar hai: payable surface
+// par gehrai pehle, wajah profile reasons me named hai.
 func huntEndpointScore(ep discovery.Endpoint) int {
 	kind := ep.Kind
 	if kind == "" {
@@ -118,6 +127,18 @@ func huntEndpointScore(ep discovery.Endpoint) int {
 	}
 	score += n * 2
 	return score
+}
+
+// huntEndpointScoreProfile base score + offline profile score.
+// Profile na mile (static named-skip) to base hi -- jhootha
+// profile score kabhi nahi judta.
+func huntEndpointScoreProfile(ep discovery.Endpoint, prof *discovery.EndpointProfile) (int, int) {
+	base := huntEndpointScore(ep)
+	if prof == nil {
+		return base, 0
+	}
+	ps, _ := discovery.ProfileScore(*prof)
+	return base + ps, ps
 }
 
 // orderedHuntParams orders param names by param-class budget
@@ -176,6 +197,7 @@ func huntSurfaceEndpoints(inv discovery.Inventory, runner string) []discovery.En
 // twice.
 func huntSurfaceEndpointsMode(inv discovery.Inventory, runner string, deferTail bool) []discovery.Endpoint {
 	sel := SurfaceSelection{Runner: runner, EndpointsOffered: len(inv.Endpoints)}
+	profiles := discovery.ProfileIndex(inv)
 	type row struct {
 		ep    discovery.Endpoint
 		score int
@@ -198,7 +220,16 @@ func huntSurfaceEndpointsMode(inv discovery.Inventory, runner string, deferTail 
 			continue
 		}
 		seen[key] = true
-		rows = append(rows, row{ep, huntEndpointScore(ep), i})
+		var prof *discovery.EndpointProfile
+		if pr, ok := profiles[discovery.ProfileKeyForEndpoint(ep)]; ok {
+			prof = &pr
+			sel.ProfileScoredEndpoints++
+		}
+		total, ps := huntEndpointScoreProfile(ep, prof)
+		if ps > sel.TopProfileScore {
+			sel.TopProfileScore = ps
+		}
+		rows = append(rows, row{ep, total, i})
 	}
 	sort.SliceStable(rows, func(i, j int) bool {
 		if rows[i].score != rows[j].score {

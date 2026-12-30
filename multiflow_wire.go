@@ -337,6 +337,8 @@ func maybeMultiflow(runDir, checkpoint string, s *core.Scope, inv discovery.Inve
 	// staged-manifest artefacts. Staged problems are named,
 	// never silently dropped.
 	sigs = append(sigs, multiflowLane3Signals(facts)...)
+	sigs = append(sigs, multiflowWhatWebSignals(runDir, s)...)
+	sigs = append(sigs, multiflowWhoisSignals(runDir, s)...)
 	sigs = append(sigs, multiflowLane3ScopeSignals(s)...)
 	// Gaps lane: key presence producer (value kabhi nahi).
 	sigs = append(sigs, multiflowKeySignals(s, facts)...)
@@ -644,6 +646,25 @@ func multiflowRunGenericJob(runDir string, s *core.Scope, category string, job m
 			}
 		}
 	}
+	// NEXT115: nuclei shard flows price a ledger shard list
+	// file instead of the whole template directory (the
+	// NEXT113 hunt-2 timeout). Planner failure blocks by
+	// name; whole-dir fallback never returns.
+	nucleiShard, shardBlock := multiflowPlanNucleiShard(runDir, &job, rate)
+	if shardBlock != "" {
+		return multiflow.Result{BlockedReason: shardBlock}
+	}
+	// NEXT129: operator resolver (scope dns_resolvers / env)
+	// stamps dnsx jobs so queries go to the configured
+	// resolver (twin lab DNS), never silently to system DNS.
+	if job.Tool == "dnsx" && job.Attrs["dns_resolver"] == "" {
+		if cfg := core.DNSConfigFromScope(s); len(cfg.Servers) > 0 {
+			if job.Attrs == nil {
+				job.Attrs = map[string]string{}
+			}
+			job.Attrs["dns_resolver"] = cfg.Servers[0]
+		}
+	}
 	var argv []string
 	var err error
 	if category == "recon" {
@@ -689,7 +710,30 @@ func multiflowRunGenericJob(runDir string, s *core.Scope, category string, job m
 		return multiflow.Result{BlockedReason: "tool-missing:" + job.Tool}
 	}
 	if !st.Ran {
+		// Shard never dispatched: no ledger commit, the next
+		// run replans the same shard.
 		return multiflow.Result{BlockedReason: "not-launched:" + st.Note}
+	}
+	nucleiDegraded := ""
+	if nucleiShard != nil {
+		// NEXT115: merge the -o partial file into the parse
+		// input, commit the real outcome (clean exit only
+		// marks coverage done; timeout halves the next
+		// shard), and journal the parsed-count proof row
+		// with dispatched/runnable coverage.
+		var parsedCount int
+		out, parsedCount = multiflowNucleiMergePartial(out, nucleiShard.outFile, st.ExitCode == 0)
+		outcome := multiflowNucleiCommitOutcome(st, parsedCount)
+		coverage, cerr := nucleiShard.plan.Commit(outcome)
+		if cerr != nil {
+			coverage += " (ledger commit failed: " + cerr.Error() + ")"
+		}
+		multiflowNucleiJournalAmendment(argv, st, out, parsedCount, coverage)
+		fmt.Printf("hunt: multiflow %s nuclei shard %s parsed=%d %s\n",
+			job.FlowID, outcome, parsedCount, coverage)
+		if outcome != "clean" {
+			nucleiDegraded = fmt.Sprintf("nuclei shard %s parsed=%d %s", outcome, parsedCount, coverage)
+		}
 	}
 	parsed, perr := multiflowParseToolOutput(job, out, s)
 	if perr != nil {
@@ -716,7 +760,7 @@ func multiflowRunGenericJob(runDir string, s *core.Scope, category string, job m
 	// bucket), each only on the record shape that proves it.
 	parsed.Signals = append(parsed.Signals,
 		multiflowParseLane3Output(job, out, s, knownIPs)...)
-	return multiflow.Result{Signals: parsed.Signals}
+	return multiflow.Result{Signals: parsed.Signals, Degraded: nucleiDegraded}
 }
 
 // multiflowRedactArgv ledger ke liye header values chhupata

@@ -208,17 +208,27 @@ func RunSSTIDeepOpts(c *core.Client, inv discovery.Inventory, scope *core.Scope,
 			skips = append(skips, fmt.Sprintf("ssti-deep: %d point(s) skipped — baselines not live 200 content (error-page matches are not SSTI)", non200Skipped))
 		}
 	}
-	for _, pt := range points {
+	cells := newCellTrack(opts, "ssti-deep", "ssti", &sent) // NEXT124 cell ledger
+	refs := make([]cellRef, len(points))
+	for i, p := range points {
+		refs[i] = cellRef{p.target, p.param, p.kind}
+	}
+	for pi, pt := range points {
 		if opts.Cancelled() {
+			cells.finish()
+			cells.remaining(refs[pi:], "cancelled: hunt stop/watchdog before this point was probed")
 			skips = append(skips, deepCancelSkip("ssti-deep"))
 			return out, stats, skips
 		}
 		if sent >= deepCap {
 			stats.Capped = true
+			cells.finish()
+			cells.remaining(refs[pi:], fmt.Sprintf("budget-cap: ssti-deep cap %d reached before this point was probed", deepCap))
 			skips = append(skips, fmt.Sprintf("ssti-deep: cap reached (%d) — remaining points not probed", deepCap))
 			flushNon200()
 			return out, stats, skips
 		}
+		cells.begin(pt.target, pt.param, pt.kind)
 		base := sstiDeepSend(c, scope, pt, BaselineMarker, approved)
 		if base == nil {
 			baseFail++
@@ -233,31 +243,64 @@ func RunSSTIDeepOpts(c *core.Client, inv discovery.Inventory, scope *core.Scope,
 		// live 200 content is skipped, never a candidate.
 		if base.Status != 200 {
 			non200Skipped++
+			cells.degraded(fmt.Sprintf("baseline status %d, not live 200 content; error-page matches are not SSTI evidence", base.Status))
 			continue
 		}
-		// Group probes by engine. For each engine, send the 7*7
-		// probe; if 49 appears (and the literal template does
-		// not), send the 7*8 probe for the blind confirmation.
-		// If neither evaluates, check for a template error.
+		cells.control(base.Status)
+		// NEXT146 ssti ladder band: engine kram map-order
+		// (random) nahi, adaptive ladder queue hai -- baseline
+		// framework signal wala engine pehle, negative feedback
+		// par wahi family neeche, har rung journal row wajah
+		// ke saath. Confirm jodi (dusra math + literal control)
+		// usi engine rung ke andar bandhi hai, volume cap waisa
+		// hi (ladder class cap 8, pool 4 engine).
 		byEngine := map[string][]sstiProbe{}
+		var engineOrder []string
 		for _, pr := range probes {
+			if _, ok := byEngine[pr.engine]; !ok {
+				engineOrder = append(engineOrder, pr.engine)
+			}
 			byEngine[pr.engine] = append(byEngine[pr.engine], pr)
 		}
+		var ladderCands []LadderCandidate
+		for _, engine := range engineOrder {
+			ladderCands = append(ladderCands, LadderCandidate{
+				Text: byEngine[engine][0].template, Family: engine,
+				Framework: engine, Encoding: "plain",
+			})
+		}
+		ladder := NewLadderQueue("ssti", ladderCands, len(ladderCands))
+		lsig := baselineSignal(base)
+		lsig.FrameworkHint = sstiFrameworkHint(base.Body)
 		confirmed := false
-		for engine, eps := range byEngine {
+		enginesTried, enginesAnswered := 0, 0
+		for {
 			if confirmed || sent >= deepCap {
 				break
 			}
-			// First probe (7*7).
+			candL, reasonL, okL := ladder.Next(lsig)
+			if !okL {
+				if stopped, why := ladder.Stopped(); stopped {
+					cells.degraded("ladder-stop: " + why)
+				}
+				break
+			}
+			engine := candL.Family
+			eps := byEngine[engine]
 			p0 := eps[0]
+			enginesTried++
 			sent++
 			stats.Probes++
 			t0 := time.Now()
 			res0 := sstiDeepSend(c, scope, pt, p0.template, approved)
 			emitProbe(t0, "ssti-deep", pt.param, "magic:ssti", "magic", probeURL(injectPoint{target: pt.target, param: pt.param, kind: "query"}, p0.template), res0)
 			if res0 == nil {
+				outSig := deriveLadderSignal(base, res0, p0.template)
+				emitLadderRung(opts, "ssti-deep", "ssti", pt.target, pt.param, pt.kind, enginesTried, lsig, candL, reasonL, "transport", outSig)
+				ladder.Feedback(candL, "transport")
 				continue
 			}
+			enginesAnswered++
 			// Template error? (engine name in the response,
 			// not in the baseline.)
 			lower := strings.ToLower(res0.Body)
@@ -265,6 +308,7 @@ func RunSSTIDeepOpts(c *core.Client, inv discovery.Inventory, scope *core.Scope,
 			for _, sig := range sstiErrorSignatures {
 				if strings.Contains(lower, sig) && !strings.Contains(baseLower, sig) {
 					confirmed = true
+					cells.candidate("engine-error", "template error signature "+sig+" in probe response, absent in baseline (engine "+engine+")")
 					stats.ErrorHits++
 					n++
 					candURL := pt.target
@@ -280,6 +324,9 @@ func RunSSTIDeepOpts(c *core.Client, inv discovery.Inventory, scope *core.Scope,
 				}
 			}
 			if confirmed {
+				outSig := deriveLadderSignal(base, res0, p0.template)
+				emitLadderRung(opts, "ssti-deep", "ssti", pt.target, pt.param, pt.kind, enginesTried, lsig, candL, reasonL, "candidate", outSig)
+				ladder.Feedback(candL, "candidate")
 				break
 			}
 			// Math evaluation? The expected product appears and
@@ -291,10 +338,18 @@ func RunSSTIDeepOpts(c *core.Client, inv discovery.Inventory, scope *core.Scope,
 			// The error branch above is deliberately ungated
 			// here: genuine template-error disclosure
 			// legitimately arrives on 500s.
-			if res0.Status != 200 {
-				continue
-			}
-			if !sstiMathHit(res0.Body, base.Body, p0) {
+			if res0.Status != 200 || !sstiMathHit(res0.Body, base.Body, p0) {
+				outSig := deriveLadderSignal(base, res0, p0.template)
+				if hint := sstiFrameworkHint(res0.Body); hint != "" {
+					outSig.FrameworkHint = hint
+				}
+				outcome := ladderOutcome(res0, false)
+				emitLadderRung(opts, "ssti-deep", "ssti", pt.target, pt.param, pt.kind, enginesTried, lsig, candL, reasonL, outcome, outSig)
+				ladder.Feedback(candL, outcome)
+				lsig = mergeLadderSignal(lsig, outSig)
+				if outSig.FrameworkHint != "" {
+					lsig.FrameworkHint = outSig.FrameworkHint
+				}
 				continue
 			}
 			// Blind confirmation: the second probe must give its
@@ -335,6 +390,7 @@ func RunSSTIDeepOpts(c *core.Client, inv discovery.Inventory, scope *core.Scope,
 				continue
 			}
 			confirmed = true
+			cells.candidate("engine-math", "template evaluated blind-confirmed with literal control pass (engine "+engine+")")
 			stats.MathHits++
 			stats.BlindHits++
 			n++
@@ -347,19 +403,46 @@ func RunSSTIDeepOpts(c *core.Client, inv discovery.Inventory, scope *core.Scope,
 				candURL, "Medium", "Medium", "OWASP:2025 A03", "CWE-94",
 				fmt.Sprintf("%s | %s (%s) | %s engine: %q -> %s and %q -> %s (blind-confirmed). Confirm the template engine and the impact before reporting.",
 					deepProofRef("ssti", p0.template, pt.param, pt.kind, "engine="+engine+" mode=math"), pt.param, pt.kind, engine, p0.template, p0.expected, p1.template, p1.expected)))
+			outSig := deriveLadderSignal(base, res0, p0.template)
+			emitLadderRung(opts, "ssti-deep", "ssti", pt.target, pt.param, pt.kind, enginesTried, lsig, candL, reasonL, "candidate", outSig)
+			ladder.Feedback(candL, "candidate")
+		}
+		if confirmed || (enginesTried == len(byEngine) && enginesAnswered > 0) {
+			cells.methodDone("engine-error+math")
 		}
 		if sent >= deepCap {
 			stats.Capped = true
+			cells.finish()
+			cells.remaining(refs[pi+1:], fmt.Sprintf("budget-cap: ssti-deep cap %d reached before this point was probed", deepCap))
 			skips = append(skips, fmt.Sprintf("ssti-deep: cap reached (%d)", deepCap))
 			flushNon200()
 			return out, stats, skips
 		}
 	}
+	cells.finish()
 	flushNon200()
 	if baseFail > 0 {
 		skips = append(skips, baselineFailSkip("ssti-deep", baseFail, len(points)))
 	}
 	return out, stats, skips
+}
+
+// sstiFrameworkHint baseline/probe body me engine naam se
+// ladder framework signal deta hai (NEXT146). Naam hi
+// signal hai, candidate nahi.
+func sstiFrameworkHint(body string) string {
+	lower := strings.ToLower(body)
+	switch {
+	case strings.Contains(lower, "jinja") || strings.Contains(lower, "twig"):
+		return "jinja2/twig"
+	case strings.Contains(lower, "freemarker") || strings.Contains(lower, "velocity"):
+		return "el/freemarker"
+	case strings.Contains(lower, "thymeleaf"):
+		return "thymeleaf"
+	case strings.Contains(lower, "erb") || strings.Contains(lower, "ejs"):
+		return "erb/ejs"
+	}
+	return ""
 }
 
 // ReconfirmSSTIDeep replays an inj_ssti deep-runner candidate from

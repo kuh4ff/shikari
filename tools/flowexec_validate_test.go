@@ -33,8 +33,8 @@ func TestFlowSeedManualBuilderConsistency(t *testing.T) {
 		}
 	}
 	t.Logf("gate split auto=%d approve=%d manual=%d total=%d", auto, approve, manual, total)
-	if auto != 274 || approve != 131 || manual != 38 || total != 443 {
-		t.Fatalf("gate split %d/%d/%d total %d, want 274/131/38/443 (delete-catalog: 92 tools, 143 flows)", auto, approve, manual, total)
+	if auto != 274 || approve != 132 || manual != 37 || total != 443 {
+		t.Fatalf("gate split %d/%d/%d total %d, want 274/132/37/443 (NEXT116 massdns conversion)", auto, approve, manual, total)
 	}
 	// The 18 integration-fixed flows are manual task cards now.
 	for _, id := range []string{

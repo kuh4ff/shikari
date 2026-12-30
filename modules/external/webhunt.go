@@ -1142,6 +1142,101 @@ func looksJoomla(inv discovery.Inventory, s *core.Scope, runDir string) (bool, s
 	return false, "not fingerprinted as Joomla (no Joomla plugin in discovery/whatweb.json, no Joomla paths in the inventory) — joomscan never runs blind"
 }
 
+// bindJoomlaBase picks the base the Joomla evidence points at
+// (whatweb Joomla base / inventory Joomla-path host), mirroring
+// bindWPBase. NEXT126: joomscan scanned roots[0] blind -- on a
+// multi-root inventory (clean main + WP + Joomla + TLS roots)
+// that is the clean root, a false-clean verdict. Falls back to
+// the first in-scope base only when no evidence host matches.
+func bindJoomlaBase(inv discovery.Inventory, s *core.Scope, runDir string, bases []string) string {
+	evidenceHosts := map[string]bool{}
+	if data, err := os.ReadFile(filepath.Join(runDir, "discovery", "whatweb.json")); err == nil {
+		var sum WhatWebSummary
+		if json.Unmarshal(data, &sum) == nil {
+			for _, r := range sum.Results {
+				for _, tech := range r.Tech {
+					if strings.Contains(strings.ToLower(tech), "joomla") {
+						if u, err := url.Parse(r.Base); err == nil {
+							evidenceHosts[strings.ToLower(u.Host)] = true
+						}
+					}
+				}
+			}
+		}
+	}
+	for _, ep := range inv.Endpoints {
+		u, err := url.Parse(ep.URL)
+		if err != nil {
+			continue
+		}
+		for _, sig := range joomlaPathSignals {
+			if strings.HasPrefix(u.Path, sig) || u.Path == strings.TrimSuffix(sig, "/") {
+				evidenceHosts[strings.ToLower(u.Host)] = true
+			}
+		}
+		if strings.Contains(u.RawQuery, "option=com_") {
+			evidenceHosts[strings.ToLower(u.Host)] = true
+		}
+	}
+	for _, b := range bases {
+		if u, err := url.Parse(b); err == nil && evidenceHosts[strings.ToLower(u.Host)] {
+			if s == nil || s.HostAllowed(u.Hostname()) {
+				return b
+			}
+		}
+	}
+	if len(bases) > 0 {
+		return bases[0]
+	}
+	return ""
+}
+
+// wpEvidenceRoots filters roots to those the WordPress evidence
+// points at (whatweb WordPress base / inventory wp-path host).
+// NEXT126: wpprobe scanned EVERY root (clean main, Joomla, TLS
+// https roots included) -- wasted probes and a report mixing
+// non-WordPress targets. No evidence match falls back to all
+// roots (the looksWordPress gate already passed on some
+// evidence; never scan zero roots silently).
+func wpEvidenceRoots(inv discovery.Inventory, s *core.Scope, runDir string, roots []string) []string {
+	evidenceHosts := map[string]bool{}
+	if data, err := os.ReadFile(filepath.Join(runDir, "discovery", "whatweb.json")); err == nil {
+		var sum WhatWebSummary
+		if json.Unmarshal(data, &sum) == nil {
+			for _, r := range sum.Results {
+				if r.WordPress {
+					if u, err := url.Parse(r.Base); err == nil {
+						evidenceHosts[strings.ToLower(u.Host)] = true
+					}
+				}
+			}
+		}
+	}
+	for _, ep := range inv.Endpoints {
+		u, err := url.Parse(ep.URL)
+		if err != nil {
+			continue
+		}
+		for _, sig := range wpPathSignals {
+			if strings.HasPrefix(u.Path, sig) || u.Path == strings.TrimSuffix(sig, "/") {
+				evidenceHosts[strings.ToLower(u.Host)] = true
+			}
+		}
+	}
+	var out []string
+	for _, b := range roots {
+		if u, err := url.Parse(b); err == nil && evidenceHosts[strings.ToLower(u.Host)] {
+			if s == nil || s.HostAllowed(u.Hostname()) {
+				out = append(out, b)
+			}
+		}
+	}
+	if len(out) == 0 {
+		return roots
+	}
+	return out
+}
+
 // parseJoomscanLine parses one joomscan stdout line. Real shape
 // (Kali documented output, batch03): "[+] <section>" is a header
 // ("Detecting Joomla Version", "Checking Directory Listing"),
@@ -1149,7 +1244,10 @@ func looksJoomla(inv discovery.Inventory, s *core.Scope, runDir string) (bool, s
 // headers as candidates and dropped every finding. Negative
 // result lines are honest negatives, not candidates.
 func parseJoomscanLine(line string) (string, bool) {
-	line = strings.TrimSpace(line)
+	// NEXT126: real joomscan colourises the marker itself
+	// ("\x1b[33m[++] Joomla 4.4.3") -- strip ANSI first or
+	// every finding is dropped (findings=0 false-clean).
+	line = strings.TrimSpace(airixssANSIRe.ReplaceAllString(line, ""))
 	if !strings.HasPrefix(line, "[++]") {
 		return "", false
 	}
@@ -1201,7 +1299,8 @@ func RunJoomscan(c *core.Client, inv discovery.Inventory, scope *core.Scope, app
 		stats.Reason = "joomscan: " + skip
 		return nil, stats, []string{stats.Reason}
 	}
-	base := roots[0]
+	// NEXT126: scan the fingerprinted Joomla base, not roots[0].
+	base := bindJoomlaBase(inv, scope, outDir, roots)
 	stats.Bases = []string{base}
 	stats.Targets = 1
 	out, _, timedOut, err := runResolvedToolStrat(lt, joomscanTimeout, -1, strat, "-u", base)
@@ -1389,7 +1488,8 @@ func RunWPProbe(c *core.Client, inv discovery.Inventory, scope *core.Scope, appr
 		stats.Reason = "wpprobe: " + reason
 		return nil, stats, []string{stats.Reason}
 	}
-	roots := scopeRoots(inv, scope)
+	// NEXT126: only WordPress-evidence roots, not every root.
+	roots := wpEvidenceRoots(inv, scope, outDir, scopeRoots(inv, scope))
 	if len(roots) == 0 {
 		stats.Skipped = true
 		stats.Reason = "wpprobe: no in-scope roots in the inventory"

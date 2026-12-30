@@ -20,7 +20,7 @@ func TestLeaseNext5ArgvRedesigns(t *testing.T) {
 		"zaproxy.f3-authenticated-automation-framework": zap,
 		"zaproxy.f4-active-scan-policy-tuned":           zap,
 		"zaproxy.f5-ajax-spider-spa-flow":               zap,
-		"gowitness.f1-screenshot-live-in-scope":         "gowitness scan file -f - --screenshot-path staged/out.json --threads 1",
+		"gowitness.f1-screenshot-live-in-scope":         "gowitness scan --screenshot-path staged/out.json --threads 1 file -f -",
 	}
 	for id, want := range cases {
 		if got := lease2Argv(t, id); got != want {

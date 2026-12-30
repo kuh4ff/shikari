@@ -219,7 +219,7 @@
   },
   {
    "name": "nextr4y",
-   "category": "subdomains",
+   "category": "web",
    "binary": "nextr4y",
    "class": "web-pipeline",
    "inputs": "live in-scope bases",
@@ -1738,7 +1738,7 @@
   {
    "name": "testssl",
    "category": "crypto",
-   "binary": "testssl",
+   "binary": "testssl.sh",
    "class": "web-pipeline",
    "inputs": "live-hosts.txt",
    "outputs": "testssl.json (context)",

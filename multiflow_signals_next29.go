@@ -229,6 +229,25 @@ func lane29ParseVerdictOutput(job multiflow.Job, out []byte, s *core.Scope) []mu
 	if u, err := url.Parse(jobHost); err == nil && u.Hostname() != "" {
 		jobHost = strings.ToLower(u.Hostname())
 	}
+	// NEXT123: wafw00f 2.4.2 -f json emits a pretty-printed
+	// top-level array; line-wise parsing never sees an object.
+	// A whole-document JSON array of objects is normalized to
+	// one compact object per line so the verdict logic below
+	// (incl. detected:false FP control) applies unchanged.
+	if trim := strings.TrimSpace(string(out)); strings.HasPrefix(trim, "[") {
+		var arr []map[string]any
+		if json.Unmarshal([]byte(trim), &arr) == nil && len(arr) > 0 {
+			var lines []string
+			for _, obj := range arr {
+				if b, err := json.Marshal(obj); err == nil {
+					lines = append(lines, string(b))
+				}
+			}
+			if len(lines) > 0 {
+				out = []byte(strings.Join(lines, "\n"))
+			}
+		}
+	}
 
 	for _, line := range strings.Split(string(out), "\n") {
 		line = strings.TrimSpace(line)
@@ -311,7 +330,18 @@ func lane29ParseVerdictOutput(job multiflow.Job, out []byte, s *core.Scope) []mu
 					add("surface.proxy", host, "cdncheck:waf:"+strings.ToLower(name))
 				}
 			case "wafw00f":
-				if name, ok := lane29VerdictPositive(obj["waf_name"]); ok {
+				// NEXT123 real shape: {detected, firewall,
+				// manufacturer, url}; detected:false beside a
+				// firewall name mints nothing.
+				if det, present := obj["detected"]; present {
+					if isDet, isBool := det.(bool); isBool && !isDet {
+						continue
+					}
+				}
+				if name, ok := lane29VerdictPositive(obj["firewall"]); ok {
+					add("surface.waf", host, "wafw00f:"+strings.ToLower(name))
+					add("surface.proxy", host, "wafw00f:"+strings.ToLower(name))
+				} else if name, ok := lane29VerdictPositive(obj["waf_name"]); ok {
 					add("surface.waf", host, "wafw00f:"+strings.ToLower(name))
 					add("surface.proxy", host, "wafw00f:"+strings.ToLower(name))
 				}

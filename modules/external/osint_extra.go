@@ -229,19 +229,71 @@ func extractIPv4(data string) []string {
 // exist (DNS CNAME under s3.amazonaws.com). Candidates only —
 // whether one is publicly readable is s3scanner's job.
 type S3EnumSummary struct {
-	Tool      string   `json:"tool"`
-	Found     bool     `json:"found"`
-	Ran       bool     `json:"ran"`
-	Note      string   `json:"note,omitempty"`
-	Target    string   `json:"target"`
-	Base      string   `json:"base"`
-	Buckets   []string `json:"buckets"`
-	Total     int      `json:"total"`
-	Generated string   `json:"generated"`
+	Tool       string   `json:"tool"`
+	Found      bool     `json:"found"`
+	Ran        bool     `json:"ran"`
+	Note       string   `json:"note,omitempty"`
+	Target     string   `json:"target"`
+	Base       string   `json:"base"`
+	Nameserver string   `json:"nameserver,omitempty"`
+	Buckets    []string `json:"buckets"`
+	Total      int      `json:"total"`
+	Generated  string   `json:"generated"`
+}
+
+// s3enumNameserverFor picks the nameserver s3enum queries
+// (NEXT138): the scope-configured resolver first (twin lab:
+// 127.0.0.1:15353, bucket queries loopback se bahar nahi),
+// else the historical public resolver. Hardcoded public
+// resolver lab naam leak karta tha aur seeded bucket kabhi
+// dikhta hi nahi tha.
+func s3enumNameserverFor(s *core.Scope) string {
+	if s != nil {
+		if cfg := core.DNSConfigFromScope(s); len(cfg.Servers) > 0 {
+			return cfg.Servers[0]
+		}
+	}
+	return s3enumNameserver
+}
+
+// s3BaseForScope derives the bucket base (NEXT138): target
+// domain label, else -- IP target par -- pehle named
+// in_scope domain ka label (twin.lab -> twin). Bina named
+// domain ke "" hi, purana IP skip sach rehta hai.
+func s3BaseForScope(s *core.Scope) string {
+	if s == nil {
+		return ""
+	}
+	if base := s3BaseName(s.Target); base != "" {
+		return base
+	}
+	for _, h := range s.InScope {
+		// admin.127.0.0.1 jaisi IP-embedded naam se base
+		// "0" banta tha (lab B proof) -- numeric TLD wala
+		// host bucket base nahi hai.
+		labels := strings.Split(strings.ToLower(strings.TrimSpace(h)), ".")
+		if len(labels) == 0 {
+			continue
+		}
+		last := labels[len(labels)-1]
+		numeric := last != ""
+		for _, c := range last {
+			if c < '0' || c > '9' {
+				numeric = false
+			}
+		}
+		if numeric {
+			continue
+		}
+		if base := s3BaseName(h); base != "" {
+			return base
+		}
+	}
+	return ""
 }
 
 // s3enumArgv builds the s3enum argv: -wordlist <file>
-// -suffixlist <file> -nameserver 1.1.1.1 -workers 20 <base>.
+// -suffixlist <file> -nameserver <ns> -workers 5 <base>.
 // -suffixlist is REQUIRED by the installed build (proven 3 Dec
 // 2026: without it the tool prints its usage and exits 1 in
 // ~25 ms, never scanning; with an empty suffixlist file it
@@ -251,7 +303,14 @@ type S3EnumSummary struct {
 // -nameserver is load-bearing on Windows: the tool reads
 // /etc/resolv.conf by default, which does not exist there.
 func s3enumArgv(path, wordlist, suffixlist, base string) []string {
-	return []string{path, "-wordlist", wordlist, "-suffixlist", suffixlist, "-nameserver", s3enumNameserver, "-workers", s3enumWorkers, base}
+	return s3enumArgvNS(path, wordlist, suffixlist, base, s3enumNameserver)
+}
+
+func s3enumArgvNS(path, wordlist, suffixlist, base, nameserver string) []string {
+	if nameserver == "" {
+		nameserver = s3enumNameserver
+	}
+	return []string{path, "-wordlist", wordlist, "-suffixlist", suffixlist, "-nameserver", nameserver, "-workers", s3enumWorkers, base}
 }
 
 // parseS3Enum parses s3enum stdout: one existing bucket name
@@ -291,7 +350,7 @@ func RunS3Enum(s *core.Scope, outDir string, strat *strategy.Strategy) ([]string
 	if s == nil || strings.TrimSpace(s.Target) == "" {
 		return fail("s3enum: no scope target")
 	}
-	base := s3BaseName(s.Target)
+	base := s3BaseForScope(s)
 	if base == "" {
 		return fail("s3enum: IP target - no bucket base name to derive")
 	}
@@ -320,7 +379,7 @@ func RunS3Enum(s *core.Scope, outDir string, strat *strategy.Strategy) ([]string
 	sufName := suf.Name()
 	defer os.Remove(sufName)
 	_ = suf.Close()
-	argv := s3enumArgv(path, tmpName, sufName, base)
+	argv := s3enumArgvNS(path, tmpName, sufName, base, s3enumNameserverFor(s))
 	out, _, timedOut, runErr := runReconEnvWithStrategy("", s3enumTimeout, -1, nil, strat, argv...)
 	if timedOut {
 		return fail(fmt.Sprintf("s3enum timed out after %s on %s", s3enumTimeout, base))
@@ -340,6 +399,7 @@ func RunS3Enum(s *core.Scope, outDir string, strat *strategy.Strategy) ([]string
 	}
 	sum.Found, sum.Ran = true, true
 	sum.Target, sum.Base = s.Target, base
+	sum.Nameserver = s3enumNameserverFor(s)
 	sum.Buckets, sum.Total = buckets, len(buckets)
 	if len(buckets) == 0 {
 		sum.Note = fmt.Sprintf("s3enum: 0 existing bucket(s) for base %q (%d wordlist terms) - us-east-1 buckets are indistinguishable from non-existent ones (upstream limitation)", base, len(s3enumWords))

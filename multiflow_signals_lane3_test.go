@@ -176,7 +176,7 @@ func TestLane3ParseToolOutput(t *testing.T) {
 		`{"host":"old.example.com","cname":["old.s3.amazonaws.com"],"status_code":"NXDOMAIN"}`,
 		`{"host":"app.example.com","a":["93.184.216.34","10.1.2.3"],"status_code":"NOERROR"}`,
 		`{"host":"evil.example.net","cname":["x.s3.amazonaws.com"],"status_code":"NXDOMAIN"}`,
-		`{"host":"plain.example.com","cname":["plain.hosting.net"],"status_code":"NOERROR"}`,
+		`{"host":"plain.example.com","a":["10.1.2.4"],"cname":["plain.hosting.net"],"status_code":"NOERROR"}`,
 	}, "\n"))
 	byKind := lane3Kinds(multiflowParseLane3Output(job, out, scope, known))
 	if len(byKind["dns.cname-dangling"]) != 1 ||
@@ -249,14 +249,14 @@ func TestLane3SignalCensus(t *testing.T) {
 	rows := multiflowSignalCensus()
 	// 52 post delete-catalog + surface.tls + port.smtp
 	// (NEXT25 orch applicability gates).
-	if len(rows) != 68 {
+	if len(rows) != 74 {
 		// NEXT27: +surface.proxy. NEXT29: +tech.known/
 		// surface.waf/tech:gitlab/lang:python/lang:go.
 		// NEXT30: +scope.wildcard/scope.multi-root/
 		// dns.subzone/host.redirect/
 		// host.candidate:permutation/asn.known.
 		// NEXT31: +host.resolved:multi/host.live:multi.
-		t.Fatalf("distinct seeded signal kinds = %d, want 68", len(rows))
+		t.Fatalf("distinct seeded signal kinds = %d, want 74 (NEXT167 file.staged:json-artifact nayi kind)", len(rows))
 	}
 	byProducer := map[string]int{}
 	flowsByProducer := map[string]int{}
@@ -278,7 +278,17 @@ func TestLane3SignalCensus(t *testing.T) {
 		reachable := false
 		for _, p := range r.Producers {
 			if p == "seed-payload" || p == "toolparse" ||
-				p == "lane3" || p == "lane3-conditional" {
+				p == "lane3" || p == "lane3-conditional" ||
+				// NEXT114 asal producer: keys-gaps key
+				// presence, bridge-whois org terms.
+				// NEXT116: keys-gaps-env (findomain
+				// FINDOMAIN_* env-presence mint,
+				// multiflow_keys_gaps.go) -- NEXT124
+				// re-gin me reachable list me joda; bridge-cewl
+				// (cewl output se wordlist.target-derived
+				// mint, multiflow_bridge_wire.go) bhi.
+				p == "keys-gaps" || p == "bridge-whois" ||
+				p == "keys-gaps-env" || p == "bridge-cewl" {
 				reachable = true
 			}
 		}

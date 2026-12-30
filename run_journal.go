@@ -119,6 +119,11 @@ type journalData struct {
 	// tool output, journal files). Covered by manifest hashes.
 	ArtifactFiles map[string][]byte
 	ArtifactNotes []string
+	// Epoch is the current-cycle journal window (NEXT122);
+	// nil = purana run bina boundary record, cumulative fold
+	// named legacy. Previous-hunt lines registry me nahi
+	// gin-te, counts me named alag aate hain.
+	Epoch *epochWindow
 }
 
 const journalArtifactCap = 64 << 20 // 64 MiB per artifact file
@@ -135,9 +140,15 @@ var candidateIDRe = regexp.MustCompile(`^(EV-|CAND-|F-\d|C-\d|R-\d)`)
 // matching tool_done is a killed/interrupted run, never silent.
 func loadRunJournal(runDir string) *journalData {
 	j := &journalData{ArtifactFiles: map[string][]byte{}}
+	// NEXT122: per-hunt epoch window. Previous-cycle toolruns
+	// fold nahi hote -- hunt-1 me ran tool hunt-2 ke registry
+	// me bina chale ran nahi dikhega.
+	j.Epoch = resolveEpochWindow(runDir)
+	toolrunSkip := j.Epoch.epochSkipLines(runDir, "toolruns.jsonl")
 	toolrunKeys := map[string]int{} // tool|argv -> unconsumed count
 	// 1. Capture records (canonical).
-	if data, err := os.ReadFile(filepath.Join(runDir, "toolruns.jsonl")); err == nil {
+	if data, ok := readRunOrJournalBytes(runDir, "toolruns.jsonl"); ok {
+		data = epochSliceLines(data, toolrunSkip)
 		for _, line := range strings.Split(string(data), "\n") {
 			line = strings.TrimSpace(line)
 			if line == "" {
@@ -197,7 +208,7 @@ func loadRunJournal(runDir string) *journalData {
 	}
 	starts := map[string]int{}
 	var startOrder []string
-	if data, err := os.ReadFile(filepath.Join(runDir, "events.jsonl")); err == nil {
+	if data, ok := readRunOrJournalBytes(runDir, "events.jsonl"); ok {
 		for _, line := range strings.Split(string(data), "\n") {
 			line = strings.TrimSpace(line)
 			if line == "" {
@@ -358,7 +369,7 @@ func loadRunJournal(runDir string) *journalData {
 		}
 	}
 	// 3. Checkpoints (hunter/step outcomes).
-	if data, err := os.ReadFile(filepath.Join(runDir, "checkpoints.jsonl")); err == nil {
+	if data, ok := readRunOrJournalBytes(runDir, "checkpoints.jsonl"); ok {
 		var cks []ckptLine
 		for _, line := range strings.Split(string(data), "\n") {
 			line = strings.TrimSpace(line)
@@ -425,7 +436,13 @@ func loadRunJournal(runDir string) *journalData {
 		}
 	}
 	if recs, _, _, err := core.ReadCoverageLedger(runDir); err == nil {
-		j.CoverageRecs = len(recs)
+		// NEXT122: coverage hisaab bhi current cycle ka;
+		// previous-cycle records named counts me alag.
+		skip := j.Epoch.epochSkipLines(runDir, "coverage.jsonl")
+		if skip > len(recs) {
+			skip = len(recs)
+		}
+		j.CoverageRecs = len(recs) - skip
 	}
 	// Duplicate record IDs (Lane A: 63 toolruns, 60 distinct
 	// IDs -- two capture writers seeded seq from the same
@@ -523,8 +540,14 @@ func redactJSONValue(v any, redact func(string) string) any {
 				strings.Contains(lk, "secret") || strings.Contains(lk, "password") ||
 				strings.Contains(lk, "api_key") || strings.Contains(lk, "apikey") ||
 				strings.Contains(lk, "session") {
-				t[k] = "[REDACTED]"
-				continue
+				// NEXT139: sirf string value redact karo.
+				// needs_session_pair:true jaisi bool field ko
+				// "[REDACTED]" string banane se shipped
+				// profiles.jsonl corrupt ho jaati thi (7 row).
+				if _, isStr := t[k].(string); isStr {
+					t[k] = "[REDACTED]"
+					continue
+				}
 			}
 			t[k] = redactJSONValue(t[k], redact)
 		}
@@ -602,9 +625,28 @@ func (j *journalData) collectArtifacts(runDir string) {
 		j.ArtifactFiles[bundlePath] = []byte(text)
 	}
 	for _, name := range []string{"toolruns.jsonl", "events.jsonl", "checkpoints.jsonl", "coverage.jsonl", "exchanges.jsonl", "altflow.json"} {
-		add("journal/"+name, filepath.Join(runDir, name))
+		// NEXT122: cumulative ledgers bundle me current-cycle
+		// sliced jayein, taaki bundle toolruns/coverage sirf
+		// is hunt ke hon. Previous lines run dir me rehti
+		// hain, epoch note me named counts ke saath.
+		if skip := j.Epoch.epochSkipLines(runDir, name); skip > 0 {
+			if data, err := os.ReadFile(filepath.Join(runDir, name)); err == nil {
+				sliced := epochSliceLines(data, skip)
+				text := redactArtifactText("journal/"+name, sliced)
+				j.ArtifactFiles["journal/"+name] = []byte(text)
+				j.ArtifactNotes = append(j.ArtifactNotes, fmt.Sprintf(
+					"journal/%s epoch-sliced: %d previous-hunt line(s) bundle se bahar (run dir me maujud, is hunt ke hisaab me nahi)", name, skip))
+				continue
+			}
+		}
+		if _, err := os.Stat(filepath.Join(runDir, name)); err == nil {
+			add("journal/"+name, filepath.Join(runDir, name))
+		} else {
+			// Bundle regen: journal/ copy hi source hai.
+			add("journal/"+name, filepath.Join(runDir, "journal", name))
+		}
 	}
-	for _, sub := range []string{"raw", filepath.Join("discovery", "raw"), filepath.Join("artifacts", "toolruns")} {
+	for _, sub := range []string{"raw", filepath.Join("discovery", "raw"), filepath.Join("artifacts", "toolruns"), filepath.Join("journal", "artifacts")} {
 		entries, err := os.ReadDir(filepath.Join(runDir, sub))
 		if err != nil {
 			continue
@@ -846,6 +888,13 @@ func (j *journalData) counts() map[string]int {
 	for st, n := range byStatus {
 		out["journal_status_"+strings.ReplaceAll(st, "-", "_")] = n
 	}
+	if j.Epoch != nil {
+		// Previous-hunt hisaab named alag, current me ghula nahi.
+		out["journal_previous_toolruns"] = j.Epoch.Previous["toolruns.jsonl"]
+		out["journal_previous_coverage"] = j.Epoch.Previous["coverage.jsonl"]
+		out["journal_previous_multiflow"] = j.Epoch.Previous["multiflow-accounting.jsonl"]
+		out["journal_previous_routing"] = j.Epoch.Previous["flow-decisions.jsonl"]
+	}
 	return out
 }
 
@@ -965,6 +1014,14 @@ func loadSchedulingVerdicts(runDir string) map[string]*schedulingVerdict {
 		if err != nil || len(data) == 0 {
 			continue
 		}
+		// NEXT122: scheduling verdict current cycle ka hi --
+		// previous hunt ka verdict is hunt ki row wajah nahi
+		// banega. Bundle journal/ copy pehle se sliced hai,
+		// wahan offset dobara nahi lagta (epochSkipLines
+		// FromBundle par 0 deta hai).
+		if rel == "multiflow-accounting.jsonl" {
+			data = epochSliceLines(data, resolveEpochWindow(runDir).epochSkipLines(runDir, rel))
+		}
 		type rec struct {
 			Checkpoint string `json:"checkpoint"`
 			FlowID     string `json:"flow_id"`
@@ -1036,6 +1093,11 @@ type resolutionSnapshot struct {
 	Source          string            // artifact the snapshot was read from
 	Generated       string            // hunt-time timestamp from the record
 	GOOS            string            // hunt machine OS
+	// CatalogTotal is the snapshot's catalog denominator
+	// (NEXT122 full snapshot = 152; subset plan = subset size,
+	// 0 on pre-NEXT122 records). Assertion isi se tay karta
+	// hai ki report-time inference row 0 honi chahiye ya nahi.
+	CatalogTotal int
 }
 
 // verdict returns (present, platformReason, known) for a tool.
@@ -1312,7 +1374,7 @@ func alsoMissingNote(status, reason, name string, snap *resolutionSnapshot) stri
 			return ""
 		}
 	}
-	return "; also: binary hunt-time snapshot me missing tha (install-consent.json) -- gate/proof ke baad install bhi lagega (shikari tools install " + name + "), sirf approve se nahi chalega"
+	return "; also: binary hunt-time snapshot me missing tha (resolution snapshot) -- gate/proof ke baad install bhi lagega (shikari tools install " + name + "), sirf approve se nahi chalega"
 }
 
 // buildRegistryAccounting accounts for every registry row:
@@ -1503,13 +1565,38 @@ func buildRegistryAccounting(m *bundleModel, j *journalData) []registryRow {
 			candByModule[key] = v
 		}
 	}
+	// NEXT122: candidate-attributed ran. Candidate row khud
+	// saboot hai ki module ki kam se kam ek producing
+	// invocation chali -- runs wahi 1 gin-ta hai (candidate
+	// count nahi, journal invocation count ka daava nahi),
+	// wajah me attribution named hai. Pehle BC02/BC17 har
+	// hunt ran+runs=0 padhte the. Journal record pehle se
+	// runs gin chuka ho to +1 nahi hota (max, sum nahi).
+	putCandidateRan := func(module, reason string) {
+		key := strings.ToLower(strings.TrimSpace(module))
+		if key == "" {
+			return
+		}
+		e, ok := evidence[key]
+		if !ok {
+			e = &ev{}
+			evidence[key] = e
+		}
+		if e.runs < 1 {
+			e.runs = 1
+		}
+		if rank["ran"] > rank[e.status] {
+			e.status = "ran"
+			e.reason = reason
+		}
+	}
 	for _, c := range m.Candidates {
 		addCand(c.Module, 1, 0, 0)
-		put(c.Module, "ran", "produced candidate(s) in this run", 0)
+		putCandidateRan(c.Module, "produced candidate(s) in this run (candidate-attributed: candidate row hi producing invocation ka saboot hai, runs=1 wahi gin-ta hai; alag journal invocation record is module ka nahi mila)")
 	}
 	for _, f := range m.Findings {
 		addCand(f.Module, 1, 1, 0)
-		put(f.Module, "ran", "produced confirmed finding(s) in this run", 0)
+		putCandidateRan(f.Module, "produced confirmed finding(s) in this run (candidate-attributed: finding row hi producing invocation ka saboot hai, runs=1 wahi gin-ta hai; alag journal invocation record is module ka nahi mila)")
 	}
 	for _, r := range m.Rejected {
 		addCand(r.Module, 0, 0, 1)

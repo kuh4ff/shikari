@@ -53,11 +53,11 @@ func TestNext31ApplicabilityGatesSeeded(t *testing.T) {
 		"cdncheck.f2-provider-identification-naabu-nmap": "host.resolved,ip.resolved",
 		// Correctness gates inside the generic set: count
 		// nahi badhaya, input shape sahi kiya.
-		"getJS.f1-js-extraction-from-page":       "endpoint.selected",
-		"getJS.f2-complete-mode-incl-inline":     "endpoint.selected",
+		"getJS.f1-js-extraction-from-page":       "host.live,surface.spa",
+		"getJS.f2-complete-mode-incl-inline":     "host.live,surface.spa",
 		"gau.f2-per-host-deep":                   "scope.root,host.live",
 		"waybackurls.f2-exact-host":              "scope.root,host.live",
-		"massdns.f1-bulk-dns-resolution-backend": "host.candidate",
+		"massdns.f1-bulk-dns-resolution-backend": "host.candidate:permutation",
 		"dnsx.f4-record-sweep":                   "scope.root",
 	}
 	if len(want) != 19 {
@@ -93,8 +93,8 @@ func TestNext31ApplicabilityGatesSeeded(t *testing.T) {
 			t.Errorf("census missing %s", kind)
 		}
 	}
-	if len(seen) != 68 {
-		t.Errorf("census kinds=%d, want 68 distinct", len(seen))
+	if len(seen) != 74 {
+		t.Errorf("census kinds=%d, want 74 (NEXT167 file.staged:json-artifact nayi kind) distinct", len(seen))
 	}
 }
 
@@ -104,30 +104,13 @@ func TestNext31ApplicabilityGatesSeeded(t *testing.T) {
 // params, nmap.f5 OS guess needs a dedicated IP) --
 // current map is next32GenericOnlyNA.
 var next31GenericOnlyNA = map[string]string{
-	"assetfinder":  "passive producer, scope.root sahi; related-roots f2 scope-decision queue hand-off hai, gate absence-shape ban nahi sakta",
-	"cewl":         "corpus transform, url.corpus sahi; f2 auth own-session gate pehle se",
-	"cloudlist":    "own-account auth + provider key gate pehle se hai",
-	"corsy":        "any live endpoint can carry CORS headers, surface.api gate misses non-API",
-	"feroxbuster":  "approve:payloads + calibration hi sach hai; f3 resume own-run state hai, staged fact nahi",
-	"findomain":    "passive producer, scope.root sahi; f2 monitoring-diff ko prior-run baseline chahiye jo hunt facts me hai hi nahi",
-	"getJS":        "JS producer, js.bundle gate chicken-egg (page-URL correctness gate alag)",
-	"jq":           "internal glue over session files",
-	"massdns":      "manual backend for shuffledns/puredns (candidate-list correctness gate alag)",
-	"ncat":         "approve:replay banner / manual listener, port.open sahi; oast.ready gate ulta hoga",
-	"pdtm":         "manual setup lane",
-	"s3enum":       "bucket enumeration producer, bucket gate chicken-egg",
-	"sigsubs":      "passive producer, scope.root sahi",
-	"subEX":        "passive producer, scope.root sahi",
-	"theharvester": "passive producer / manual superseded",
-	"traceroute":   "manual diagnostic, host.resolved sahi",
-	"uncover":      "passive producer + key gate",
-	"unew":         "local dedup glue",
-	"urlcrazy":     "brand typosquat producer, scope.root sahi",
-	"urlfinder":    "passive producer, scope.root sahi",
-	"uro":          "manual superseded routing record",
-	"waybackurls":  "archive producer, scope.root sahi (f2 exact-host correctness gate alag)",
-	"wget":         "manual diagnostic / superseded mirror",
-	"whois":        "passive producer, scope.root sahi; sibling lead scope queue hand-off hai",
+	"pdtm":       "manual setup lane",
+	"traceroute": "manual diagnostic, host.resolved sahi",
+	"unew":       "local dedup glue",
+	"urlcrazy":   "brand typosquat producer, scope.root sahi",
+	"uro":        "manual superseded routing record",
+	"wget":       "manual diagnostic / superseded mirror",
+	"whois":      "passive producer, scope.root sahi; sibling lead scope queue hand-off hai",
 }
 
 func TestNext31CensusGenericOnlyNA(t *testing.T) {
@@ -159,8 +142,8 @@ func TestNext31CensusGenericOnlyNA(t *testing.T) {
 	// NEXT32 superseded this pin: gau/gf/nmap moved
 	// (125->128 specific, 27->24 generic-only); current
 	// map is next32GenericOnlyNA in orch_next32_test.go.
-	if len(specific) != 128 {
-		t.Fatalf("specific=%d, want 128 distinct (NEXT32)", len(specific))
+	if len(specific) != 145 {
+		t.Fatalf("specific=%d, want 145 distinct (NEXT119 P3/P4 teen) (NEXT32)", len(specific))
 	}
 	var genericOnly []string
 	for tool := range toolsSeen {
@@ -169,8 +152,8 @@ func TestNext31CensusGenericOnlyNA(t *testing.T) {
 		}
 	}
 	sort.Strings(genericOnly)
-	if len(genericOnly) != 24 {
-		t.Fatalf("generic-only=%d %v, want 24 (NEXT32)", len(genericOnly), genericOnly)
+	if len(genericOnly) != 7 {
+		t.Fatalf("generic-only=%d %v, want 7 (NEXT167 jq specific flip)", len(genericOnly), genericOnly)
 	}
 	for _, tool := range genericOnly {
 		if next31GenericOnlyNA[tool] == "" {
@@ -205,7 +188,7 @@ func TestNext31SelectFlowsBothSides(t *testing.T) {
 	base := tools.FlowSignals{"host.live": 0.9, "host.resolved": 0.9,
 		"host.candidate": 0.9, "scope.root": 0.9,
 		"endpoint.selected": 0.9, "url.corpus": 0.9, "port.open": 0.9,
-		"session.own": 0.9}
+		"session.own": 0.9, "surface.spa": 0.9}
 	approve := map[string]bool{"payloads": true, "bruteforce": true}
 	d := decide(base, approve)
 	for id, absent := range map[string]string{
@@ -240,9 +223,11 @@ func TestNext31SelectFlowsBothSides(t *testing.T) {
 		}
 	}
 	// Manual sacred: candidate signal ke saath bhi manual.
+	// NEXT116: massdns approve:dns conversion hai; bina
+	// permutation signal selected nahi, manual card nahi.
 	if d["massdns.f1-bulk-dns-resolution-backend"].Selected ||
-		!strings.HasPrefix(d["massdns.f1-bulk-dns-resolution-backend"].Reason, "skipped:manual:") {
-		t.Errorf("massdns = %+v, want manual task card", d["massdns.f1-bulk-dns-resolution-backend"])
+		d["massdns.f1-bulk-dns-resolution-backend"].Reason != "skipped:signal-absent:host.candidate:permutation" {
+		t.Errorf("massdns = %+v, want signal-absent permutation", d["massdns.f1-bulk-dns-resolution-backend"])
 	}
 	full := tools.FlowSignals{}
 	for k, v := range base {

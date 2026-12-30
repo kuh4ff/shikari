@@ -142,44 +142,90 @@ func RunXPathDeepOpts(c *core.Client, inv discovery.Inventory, scope *core.Scope
 	sent := 0
 	baseFail := 0
 	n := 0
-	for _, pt := range points {
+	cells := newCellTrack(opts, "xpath-deep", "xpath", &sent) // NEXT124 cell ledger
+	refs := make([]cellRef, len(points))
+	for i, p := range points {
+		refs[i] = cellRef{p.target, p.param, p.kind}
+	}
+	for pi, pt := range points {
 		if opts.Cancelled() {
+			cells.finish()
+			cells.remaining(refs[pi:], "cancelled: hunt stop/watchdog before this point was probed")
 			skips = append(skips, deepCancelSkip("xpath-deep"))
 			return out, stats, skips
 		}
 		if sent >= deepCap {
 			stats.Capped = true
+			cells.finish()
+			cells.remaining(refs[pi:], fmt.Sprintf("budget-cap: xpath-deep cap %d reached before this point was probed", deepCap))
 			skips = append(skips, fmt.Sprintf("xpath-deep: cap reached (%d) — remaining points not probed", deepCap))
 			return out, stats, skips
 		}
+		cells.begin(pt.target, pt.param, pt.kind)
 		base := xpathDeepSend(c, scope, pt, BaselineMarker, approved)
 		if base == nil {
 			baseFail++
 			continue
 		}
+		cells.control(base.Status)
+		emitProfileObservation(opts, pt.target, pt.param, pt.kind, "baseline", base, baselineSignal(base)) // NEXT132 charan B
 		confirmed := false
 		candURL := pt.target
 		if pt.kind == "query" {
 			candURL = probeURL(injectPoint{target: pt.target, param: pt.param, kind: "query"}, "[PAYLOAD]")
 		}
-		// (1) Error-based.
+		// (1) Error-based, adaptive ladder order (NEXT132):
+		// stratified sample pool wahi 12, kram signal se.
+		errTried := 0
+		magicByText := map[string]payloads.Payload{}
+		var magicTexts []string
 		for _, mp := range magicPs {
+			p := magicPayload(mp)
+			val := normalizePayload(p.Text)
+			magicByText[val] = p
+			magicTexts = append(magicTexts, val)
+		}
+		ladderStopped := false
+		ladder := NewLadderQueue("xpath", ladderCandidatesFor("xpath", magicTexts), len(magicTexts))
+		lsig := baselineSignal(base)
+		for {
 			if confirmed || sent >= deepCap {
 				break
 			}
-			p := magicPayload(mp)
-			val := normalizePayload(p.Text)
+			candL, reasonL, okL := ladder.Next(lsig)
+			if !okL {
+				if stopped, why := ladder.Stopped(); stopped {
+					ladderStopped = true
+					cells.degraded("ladder-stop: " + why)
+				}
+				break
+			}
+			val := candL.Text
+			p := magicByText[val]
 			sent++
+			errTried++
 			stats.Probes++
 			t0 := time.Now()
 			res := xpathDeepSend(c, scope, pt, val, approved)
 			proof := xpathDeepProof(proofRef(p, pt.param), pt)
 			emitProbe(t0, "xpath-deep", pt.param, "magic:xpath", "magic", probeURL(injectPoint{target: pt.target, param: pt.param, kind: "query"}, val), res)
+			hit := false
+			sig := ""
+			if res != nil {
+				hit, sig = a05inj.DetectXPathError(base.Body, res.Body)
+			}
+			outSig := deriveLadderSignal(base, res, val)
+			outcome := ladderOutcome(res, hit)
+			emitLadderRung(opts, "xpath-deep", "xpath", pt.target, pt.param, pt.kind, errTried, lsig, candL, reasonL, outcome, outSig)
+			emitProfileObservation(opts, pt.target, pt.param, pt.kind, "probe", res, outSig)
+			ladder.Feedback(candL, outcome)
+			lsig = mergeLadderSignal(lsig, outSig)
 			if res == nil {
 				continue
 			}
-			if hit, sig := a05inj.DetectXPathError(base.Body, res.Body); hit {
+			if hit {
 				confirmed = true
+				cells.candidate("error", "XPath error signature in probe response, absent in baseline")
 				stats.ErrorHits++
 				n++
 				out = append(out, cand(mkID("XPATH", n), "inj_xpath",
@@ -189,12 +235,15 @@ func RunXPathDeepOpts(c *core.Client, inv discovery.Inventory, scope *core.Scope
 						proof, pt.param, pt.kind, sig)))
 			}
 		}
+		if confirmed || errTried == len(magicPs) {
+			cells.methodDone("error")
+		}
 		// (2) Boolean: `' or '1'='1` (matches all) vs
 		// `' or '1'='2` / `' or '1'='3` (match none). All three
 		// are 13 chars, so a reflecting endpoint cannot "differ"
 		// by length alone. Signal: the TRUE response differs from
 		// both FALSE responses, while the two FALSE responses agree.
-		if !confirmed && sent+2 < deepCap {
+		if !confirmed && !ladderStopped && sent+2 < deepCap {
 			sent++
 			stats.Probes++
 			t0 := time.Now()
@@ -219,10 +268,12 @@ func RunXPathDeepOpts(c *core.Client, inv discovery.Inventory, scope *core.Scope
 			if resFalse2 == nil {
 				continue
 			}
+			cells.methodDone("boolean")
 			trueDiff := !sqliBodySimilar(resTrue, resFalse1)
 			falseSame := sqliBodySimilar(resFalse1, resFalse2)
 			if trueDiff && falseSame {
 				confirmed = true
+				cells.candidate("boolean", "boolean pair differs/agrees as evaluated XPath")
 				stats.BoolHits++
 				n++
 				sum := sha256.Sum256([]byte(`' or '1'='1`))
@@ -236,10 +287,13 @@ func RunXPathDeepOpts(c *core.Client, inv discovery.Inventory, scope *core.Scope
 		}
 		if sent >= deepCap {
 			stats.Capped = true
+			cells.finish()
+			cells.remaining(refs[pi+1:], fmt.Sprintf("budget-cap: xpath-deep cap %d reached before this point was probed", deepCap))
 			skips = append(skips, fmt.Sprintf("xpath-deep: cap reached (%d)", deepCap))
 			return out, stats, skips
 		}
 	}
+	cells.finish()
 	if baseFail > 0 {
 		skips = append(skips, baselineFailSkip("xpath-deep", baseFail, len(points)))
 	}

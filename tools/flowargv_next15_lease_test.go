@@ -32,9 +32,9 @@ func TestNext15TitleArgvTruth(t *testing.T) {
 			"shortscan --output json --norecurse --isvuln --concurrency 2 --timeout 5 https://lab.example.test", false},
 		{"testssl.f2-starttls-flow",
 			"Deep default argv (no -t/--starttls, protocol+port input absent)", "auto",
-			"testssl --jsonfile staged/out.json --quiet --warnings batch https://lab.example.test", false},
+			"testssl.sh --jsonfile staged/out.json --quiet --warnings batch https://lab.example.test", false},
 		{"testssl.f3-header-flow", "Header flow", "auto",
-			"testssl --jsonfile staged/out.json --quiet --warnings batch -h https://lab.example.test", true},
+			"testssl.sh --jsonfile staged/out.json --quiet --warnings batch -h https://lab.example.test", true},
 	}
 	for _, tc := range cases {
 		tool, f := flowByID(t, reg, tc.id)

@@ -52,12 +52,18 @@ func TestFlowArgvPhaseFallbackLaneE(t *testing.T) {
 	// bina operator OAST missing-input named (target OAST
 	// stamp band) — built 395->392, core 65->62, verified
 	// 391->388, missing-input 8->11.
+	// NEXT39 (27 Dec): openssl.f3 offline-jhooth band --
+	// CSR offline label par live s_client argv build hota
+	// tha, ab named no-builder gap hai. Built 392->391,
+	// pipeline 330->329, verified 388->387, no-builder
+	// 0->1. Lease-uncovered 45 waisa hi (offline-built
+	// lease me tha hi nahi).
 	if cov.Total != 443 || cov.Built != 392 || cov.BuiltCore != 62 ||
-		cov.BuiltPipeline != 330 || cov.BuiltVerified != 388 ||
-		cov.BuiltUnverified != 4 {
+		cov.BuiltPipeline != 330 || cov.BuiltVerified != 387 ||
+		cov.BuiltUnverified != 5 {
 		t.Fatalf("argv coverage drift: %+v gaps=%v", cov, cov.Gaps)
 	}
-	if cov.Gaps["manual"] != 38 || cov.Gaps["no-builder"] != 0 ||
+	if cov.Gaps["manual"] != 37 || cov.Gaps["no-builder"] != 1 ||
 		cov.Gaps["missing-input"] != 11 || cov.Gaps["approve-required"] != 1 ||
 		cov.Gaps["secret-input"] != 1 {
 		t.Fatalf("argv gaps drift: %v (no-builder flows %v)",

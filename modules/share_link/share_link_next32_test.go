@@ -155,6 +155,10 @@ func TestNext32ShareEditSurfaceBeyondEdit(t *testing.T) {
 	handler := func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodPost {
 			posts = append(posts, r.URL.Path)
+			if r.URL.Path != "/share/labedittoken/settings" {
+				w.WriteHeader(403) // clean-link POST control refused (NEXT38)
+				return
+			}
 			w.WriteHeader(200)
 			_, _ = w.Write([]byte(`{"updated":true}`))
 			return
@@ -187,14 +191,14 @@ func TestNext32ShareEditSurfaceBeyondEdit(t *testing.T) {
 		t.Errorf("POSTs sent without approve: %v", posts)
 	}
 
-	// With explicit approve: exactly one write probe, to the
-	// found surface only.
+	// With explicit approve: one write probe to the found
+	// surface + NEXT38 clean-link POST control.
 	srv := httptest.NewServer(http.HandlerFunc(handler))
 	defer srv.Close()
 	c, scope := testClient()
 	_, rep = Run(c, labInventory(srv.URL, "/share/labedittoken", "/share/labcleantoken"),
 		scope, twinSessions(), Options{ApproveWrite: true})
-	if rep.WriteProbesRan != 1 || len(posts) != 1 || posts[0] != "/share/labedittoken/settings" {
-		t.Errorf("approved write: ran=%d posts=%v, want 1 POST to settings surface", rep.WriteProbesRan, posts)
+	if rep.WriteProbesRan != 2 || len(posts) != 2 || posts[0] != "/share/labedittoken/settings" || posts[1] != "/share/labcleantoken/settings" {
+		t.Errorf("approved write: ran=%d posts=%v, want creep POST + clean POST control", rep.WriteProbesRan, posts)
 	}
 }

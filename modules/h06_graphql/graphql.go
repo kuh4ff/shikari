@@ -137,7 +137,44 @@ func typenameOK(body string) bool {
 // Introspect probes GraphQL endpoints (deduped, capped) for enabled
 // introspection. Requires approval.
 func Introspect(c *core.Client, inv discovery.Inventory, approved bool) []core.Candidate {
+	return IntrospectWithCells(c, inv, approved, nil)
+}
+
+// IntrospectWithCells NEXT141: per deduped graphql endpoint ek
+// api-surface cell maujooda natije se, extra request 0.
+// Proven-clean sirf liveness __typename 200 + introspection
+// answered par schema nahi; liveness fail degraded (auth-
+// required/not-graphql ghulaya nahi); bina approve har
+// endpoint not-tested wajah needs --approve graphql, ran 0.
+func IntrospectWithCells(c *core.Client, inv discovery.Inventory, approved bool, onCell func(core.CellRecord)) []core.Candidate {
+	emit := func(ep discovery.Endpoint, verdict string, probes int, controlOK bool, signal, reason string) {
+		if onCell == nil {
+			return
+		}
+		endpoint := ep.URL
+		if i := strings.Index(endpoint, "?"); i >= 0 {
+			endpoint = endpoint[:i]
+		}
+		rec := core.CellRecord{Endpoint: endpoint, Class: "api-surface",
+			Method: "graphql-introspection", Runner: "h06-graphql",
+			Verdict: verdict, Probes: probes, ControlOK: controlOK,
+			Signal: signal, Reason: reason}
+		if controlOK {
+			rec.ControlStatus = 200
+		}
+		if ok, _ := core.ValidCellRecord(rec); ok {
+			onCell(rec)
+		}
+	}
 	if !approved || c == nil {
+		seen := map[string]bool{}
+		for _, ep := range inv.Endpoints {
+			if ep.Protocol != "graphql" || seen[ep.URL] {
+				continue
+			}
+			seen[ep.URL] = true
+			emit(ep, core.CellNotTested, 0, false, "", "needs --approve graphql")
+		}
 		return nil
 	}
 	var out []core.Candidate
@@ -150,7 +187,8 @@ func Introspect(c *core.Client, inv discovery.Inventory, approved bool) []core.C
 		}
 		seen[ep.URL] = true
 		if probed >= 8 {
-			break
+			emit(ep, core.CellNotTested, 0, false, "", "budget-cap: graphql endpoint cap 8 reached this run")
+			continue
 		}
 		probed++
 		// 1. Liveness: POST {__typename} (benign).
@@ -171,6 +209,8 @@ func Introspect(c *core.Client, inv discovery.Inventory, approved bool) []core.C
 		}
 		_ = liveBody
 		if transport == "" {
+			emit(ep, core.CellDegraded, 1, false, "",
+				"liveness __typename failed (auth-required/not-graphql alag nahi ho sakta); introspection clean daava nahi")
 			continue // not GraphQL / auth-required: no candidate, no claim
 		}
 		// 2. Introspection in the answering transport.
@@ -191,18 +231,24 @@ func Introspect(c *core.Client, inv discovery.Inventory, approved bool) []core.C
 			}
 		}
 		if status != 200 || body == "" {
+			emit(ep, core.CellDegraded, 1, true, "",
+				fmt.Sprintf("introspection query answered HTTP %d / empty body; schema haal tay nahi", status))
 			continue
 		}
 		// batch11: truncating at 2MB broke JSON parse and lost
 		// the candidate silently; names-only extraction caps
 		// output. Hard cap 16MB against pathological bodies.
 		if len(body) > 16<<20 {
+			emit(ep, core.CellDegraded, 1, true, "",
+				"introspection body >16MiB cap; schema parse nahi hua")
 			continue
 		}
 		queryType, mutations, types, idFields, ok := parseIntrospectionFull(body)
 		if !ok {
 			// Remaining-B: suggestions leak is its own Info note.
 			if sugg := suggestionLeak(body); len(sugg) > 0 {
+				emit(ep, core.CellCandidate, 1, true,
+					"introspection disabled but field suggestions leak (suggestion-leak); candidate confirmed nahi, validate decide karega", "")
 				n++
 				out = append(out, core.Candidate{
 					ID: fmt.Sprintf("EV-H06-%03d", n), Module: "h06_graphql",
@@ -211,6 +257,10 @@ func Introspect(c *core.Client, inv discovery.Inventory, approved bool) []core.C
 					OWASP: "OWASP:2025 A05", CWE: "CWE-200",
 					Proof: "Introspection query returned errors with suggestions: " + strings.Join(sugg, " | ") + ". Schema hints only; no field was queried.",
 				})
+			}
+			if len(suggestionLeak(body)) == 0 {
+				emit(ep, core.CellProvenClean, 1, true,
+					"liveness __typename 200 control answered; introspection query answered par schema nahi mila (disabled sach me dekha)", "")
 			}
 			continue
 		}
@@ -232,6 +282,8 @@ func Introspect(c *core.Client, inv discovery.Inventory, approved bool) []core.C
 				}
 			}
 		}
+		emit(ep, core.CellCandidate, 1, true,
+			"introspection enabled: schema JSON parsed (queryType/types/mutations gin-ti proof me); candidate confirmed nahi, validate decide karega", "")
 		n++
 		sev, conf := "Info", "High"
 		var sensitive []string

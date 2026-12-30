@@ -61,77 +61,61 @@ import (
 // one of these must move it out with producer + FP
 // control + distinct argv variant named.
 var next33GenericOnlyNA = map[string]string{
-	"assetfinder":  "passive producer, argv --subs-only {target}; f2 related-roots ka no-flag template repo me hai hi nahi (family builder default uthata hai), scope.multi-root gate ulta; f3 keys gate pehle se",
-	"cewl":         "live-base spider argv cewl -d 2 <base>, host.live sahi; f2 auth own-session pehle se session.own maangta hai, Signals me jodna duplicate-fact gaming; f3 manual sacred",
-	"cloudlist":    "argv me target/session hai hi nahi, credential provider key hai jo keys gate pehle se maangta hai (NEXT33 auth correctness fix); diff-vs-recon host.resolved generic hai, bucket gate chicken-egg",
-	"corsy":        "runner inventory non-static roots[0] par -u chalata hai, ledger host.live bhi non-static endpoints se mint hota hai -- parity exact; surface.api/session gate non-API/unauth CORS miss karta",
-	"feroxbuster":  "approve:payloads + calibration sach hai; argv me extension flag hai hi nahi (tech.known gate fake), f3 resume title vs --no-state argv mismatch named, state-file staged-manifest fact nahi hai",
-	"findomain":    "passive producer argv -t {target}; f2 monitoring-diff ko prior-run baseline chahiye jo multiflow facts me hai hi nahi (HostAsset me first-seen field nahi), multi-source host.live:multi nahi hai; f3 keys gate pehle se",
-	"getJS":        "JS producer, js.bundle gate chicken-egg; argv --url {base_url} --complete f1/f2 dono ka ek hi template hai, surface.spa/yield.thin gate duplicate run ko naam dena hota",
-	"jq":           "argv jq -c <allowlist-query> {file} session JSON par hai; session file staged-manifest fact nahi hai, file.staged gate flow ko kabhi select hi na hone deta, scope.root trigger-glue sahi hai",
-	"massdns":      "manual backend, input scope-filtered host list; manual flow gate census gaming, host.candidate sahi hai",
-	"ncat":         "approve:replay banner argv ncat --recv-only {target} {port}, port open-list se aata hai control me; port.login-service gate non-login banner miss karta, f2 manual listener par oast.ready ulta hoga",
-	"pdtm":         "manual setup lane; manual flow gate gaming hoga",
-	"s3enum":       "keyword bucket enumeration producer argv wordlist+suffixlist+{target}, scope.root sahi (cloud-enum f1 precedent); cloud-proof gate chicken-egg, fallback nahi",
-	"sigsubs":      "passive producer argv -d {target} -silent -nC ek hi template; f2 exclude-slow operator time-box hai, estate fact nahi, alag argv variant bhi nahi",
-	"subEX":        "passive producer argv -d {target} -i 3; f2 engine-block failure-state hai -- run.degraded producer port-producer-only hai by design, aur engine-targeted argv variant repo me nahi, gate duplicate run hota",
-	"theharvester": "passive producer, pipeline argv -b crtsh keyless; scope.root sahi, f2 manual superseded dnsx ko",
-	"traceroute":   "manual diagnostic argv traceroute -m 15 {target}, host.resolved sahi; manual flow gate gaming, surface.proxy/asn title-guess hoga",
-	"uncover":      "passive producer argv -q ssl.cert.subject.cn:{target} + keys gate pehle se; surface.tls gate ulta hoga (cert hai par live TLS observed nahi, wahi passive case hai), multi-engine host.live:multi nahi, asn-query flow catalog me nahi",
-	"unew":         "local dedup glue, stdin line corpus url.corpus sahi (NEXT32); param-bearing gate param-less dedup value kho deta, corpus se specific fact banta nahi",
-	"urlcrazy":     "brand typosquat producer scope.root sahi; f2 homograph list variant (-r no-resolve) bhi domain input hai, IDN/punycode signal producer hai hi nahi",
-	"urlfinder":    "passive producer argv -d {target} keyless sources; f2 archive-down failure-state hai, source-targeted argv variant nahi, yield.thin dono disha me galat precondition hai",
-	"uro":          "manual superseded routing record (unfurl); param-dedup asal kaam hai par manual flow gate census gaming hai",
-	"waybackurls":  "archive producer stdin target, scope.root sahi; f2 exact-host host.live deliberate hai (naye live host ka pass, gau.f2 precedent), f3 dated/f4 versions ke argv variant repo me nahi hain",
-	"wget":         "manual diagnostic/superseded mirror; manual flow gate gaming hoga",
-	"whois":        "passive producer, gaps argv f1/f2 -I/f3 --no-recursion teeno domain input; sibling lead scope queue hand-off hai, multi-root gate ulta hoga",
+	"pdtm":       "manual setup lane; manual flow gate gaming hoga",
+	"traceroute": "manual diagnostic argv traceroute -m 15 {target}, host.resolved sahi; manual flow gate gaming, surface.proxy/asn title-guess hoga",
+	"unew":       "local dedup glue, stdin line corpus url.corpus sahi (NEXT32); param-bearing gate param-less dedup value kho deta, corpus se specific fact banta nahi",
+	"urlcrazy":   "brand typosquat producer scope.root sahi; f2 homograph list variant (-r no-resolve) bhi domain input hai, IDN/punycode signal producer hai hi nahi",
+	"uro":        "manual superseded routing record (unfurl); param-dedup asal kaam hai par manual flow gate census gaming hai",
+	"wget":       "manual diagnostic/superseded mirror; manual flow gate gaming hoga",
+	"whois":      "passive producer, gaps argv f1/f2 -I/f3 --no-recursion teeno domain input; sibling lead scope queue hand-off hai, multi-root gate ulta hoga",
 }
 
 // next33GenericSignals pins the exact seeded signals of
-// every flow of the 24 generic-only tools (46 distinct
+// every flow of the purane 24 generic-only tools (46 distinct;
+// NEXT114 me P1 paanch specific hue, signal naya sach)
 // flows): fallback generic coverage khoyi nahi, aur koi
 // flow chupke se specific nahi hua.
 var next33GenericSignals = map[string]string{
 	"assetfinder.f1-always-on-union-root":                  "scope.root",
-	"assetfinder.f2-related-roots-mode-only":               "scope.root",
+	"assetfinder.f2-related-roots-mode-only":               "scope.root,scope.multi-root",
 	"assetfinder.f3-keyed-sources-when-env":                "scope.root",
-	"cewl.f1-target-derived-wordlist-from":                 "host.live",
+	"cewl.f1-target-derived-wordlist-from":                 "host.live,yield.thin",
 	"cewl.f2-depth-bounded-spider-wordlist":                "host.live",
 	"cewl.f3-email-person-extraction-osint":                "host.live",
-	"cloudlist.f1-own-account-asset-inventory":             "scope.root",
-	"corsy.f1-cors-audit":                                  "host.live",
-	"feroxbuster.f1-recursive-content-discovery":           "host.live",
-	"feroxbuster.f2-depth-bounded-filter-calibrated":       "host.live",
-	"feroxbuster.f3-resume-state-file-long":                "host.live",
+	"cloudlist.f1-own-account-asset-inventory":             "scope.root,key:cloud-provider",
+	"corsy.f1-cors-audit":                                  "host.live,surface.api",
+	"feroxbuster.f1-recursive-content-discovery":           "host.live,tech.known",
+	"feroxbuster.f2-depth-bounded-filter-calibrated":       "host.live,yield.thin",
+	"feroxbuster.f3-resume-state-file-long":                "host.live,tech.known",
 	"findomain.f1-passive-multi-source-enum":               "scope.root",
 	"findomain.f2-monitoring-diff-mode-on":                 "scope.root",
-	"findomain.f3-token-gated-sources-when":                "scope.root",
-	"getJS.f1-js-extraction-from-page":                     "endpoint.selected",
-	"getJS.f2-complete-mode-incl-inline":                   "endpoint.selected",
-	"jq.f1-pipeline-glue-for-json":                         "scope.root",
-	"jq.f2-hunter-query-over-session":                      "scope.root",
-	"massdns.f1-bulk-dns-resolution-backend":               "host.candidate",
-	"ncat.f1-banner-grab-single-in":                        "port.open",
+	"findomain.f3-token-gated-sources-when":                "scope.root,key:findomain-sources",
+	"getJS.f1-js-extraction-from-page":                     "host.live,surface.spa",
+	"getJS.f2-complete-mode-incl-inline":                   "host.live,surface.spa",
+	"jq.f1-pipeline-glue-for-json":                         "scope.root,file.staged:json-artifact",
+	"jq.f2-hunter-query-over-session":                      "scope.root,file.staged:json-artifact",
+	"massdns.f1-bulk-dns-resolution-backend":               "host.candidate:permutation",
+	"ncat.f1-banner-grab-single-in":                        "port.open,port.login-service",
 	"ncat.f2-listener-for-own-callback":                    "host.resolved",
 	"pdtm.f1-projectdiscovery-tool-install-update":         "scope.root",
-	"s3enum.f1-bucket-name-enumeration-from":               "scope.root",
+	"s3enum.f1-bucket-name-enumeration-from":               "scope.root,org.terms-known",
 	"sigsubs.f1-passive-breadth-union-17":                  "scope.root",
-	"sigsubs.f2-exclude-slow-sources-when":                 "scope.root",
+	"sigsubs.f2-exclude-slow-sources-when":                 "scope.root,yield.thin",
 	"subEX.f1-search-engine-scrape-paged":                  "scope.root",
-	"subEX.f2-engine-targeted-when-one":                    "scope.root",
-	"theharvester.f1-passive-sources-emails-hosts":         "scope.root",
+	"subEX.f2-engine-targeted-when-one":                    "scope.root,yield.thin",
+	"theharvester.f1-passive-sources-emails-hosts":         "scope.root,yield.thin",
 	"theharvester.f2-dns-brute-module-off":                 "scope.root",
 	"traceroute.f1-path-diagnostic-to-in":                  "host.resolved",
-	"uncover.f1-multi-engine-host-discovery":               "scope.root",
+	"uncover.f1-multi-engine-host-discovery":               "scope.root,key:uncover",
 	"unew.f1-canonical-dedup":                              "url.corpus",
 	"urlcrazy.f1-typosquat-domain-generation-registration": "scope.root",
 	"urlcrazy.f2-homograph-variant-list":                   "scope.root",
 	"urlfinder.f1-passive-url-discovery-multi":             "scope.root",
-	"urlfinder.f2-source-targeted-when-one":                "scope.root",
+	"urlfinder.f2-source-targeted-when-one":                "scope.root,endpoint.param:any",
 	"uro.f1-superseded-routing-record":                     "scope.root",
 	"waybackurls.f1-apex-sweep":                            "scope.root",
 	"waybackurls.f2-exact-host":                            "scope.root,host.live",
-	"waybackurls.f3-dated":                                 "scope.root",
+	"waybackurls.f3-dated":                                 "scope.root,yield.thin",
 	"waybackurls.f4-versions":                              "scope.root,url.corpus",
 	"wget.f1-single-file-fetch-diagnostic":                 "endpoint.selected",
 	"wget.f2-mirror-in-scope-site":                         "scope.root",
@@ -158,8 +142,8 @@ func TestNext33GenericSignalsExact(t *testing.T) {
 			t.Errorf("signal kind %s (%d flows) producer-less", row.Kind, row.Flows)
 		}
 	}
-	if len(seen) != 68 {
-		t.Errorf("census kinds=%d, want 68 distinct (NEXT33 nayi kind 0)", len(seen))
+	if len(seen) != 74 {
+		t.Errorf("census kinds=%d, want 74 distinct (NEXT167 file.staged:json-artifact nayi kind)", len(seen))
 	}
 }
 
@@ -189,8 +173,8 @@ func TestNext33CensusGenericOnlyNA(t *testing.T) {
 	if rows != 406 || len(toolsSeen) != 152 {
 		t.Fatalf("seed census rows=%d tools=%d, want 406/152", rows, len(toolsSeen))
 	}
-	if len(specific) != 128 {
-		t.Fatalf("specific=%d, want 128 distinct (NEXT33 move 0)", len(specific))
+	if len(specific) != 145 {
+		t.Fatalf("specific=%d, want 145 distinct (NEXT119 P3/P4 teen) (NEXT33 move 0)", len(specific))
 	}
 	var genericOnly []string
 	for tool := range toolsSeen {
@@ -199,17 +183,14 @@ func TestNext33CensusGenericOnlyNA(t *testing.T) {
 		}
 	}
 	sort.Strings(genericOnly)
-	want := []string{"assetfinder", "cewl", "cloudlist", "corsy",
-		"feroxbuster", "findomain", "getJS", "jq", "massdns",
-		"ncat", "pdtm", "s3enum", "sigsubs", "subEX",
-		"theharvester", "traceroute", "uncover", "unew",
-		"urlcrazy", "urlfinder", "uro", "waybackurls", "wget",
-		"whois"}
+	want := []string{"pdtm", "traceroute", "unew",
+		"urlcrazy", "uro",
+		"wget", "whois"}
 	if strings.Join(genericOnly, ",") != strings.Join(want, ",") {
 		t.Fatalf("generic-only=%v, want exact %v", genericOnly, want)
 	}
-	if len(next33GenericOnlyNA) != 24 {
-		t.Fatalf("NA map %d, want 24 distinct", len(next33GenericOnlyNA))
+	if len(next33GenericOnlyNA) != 7 {
+		t.Fatalf("NA map %d, want 7 distinct (NEXT167 jq specific)", len(next33GenericOnlyNA))
 	}
 	for _, tool := range genericOnly {
 		if next33GenericOnlyNA[tool] == "" {
@@ -297,7 +278,7 @@ func TestNext33GateSacredGeneric(t *testing.T) {
 	base := tools.FlowSignals{"host.live": 0.9, "host.resolved": 0.9,
 		"host.candidate": 0.9, "scope.root": 0.9,
 		"endpoint.selected": 0.9, "url.corpus": 0.9, "port.open": 0.9,
-		"session.own": 0.9}
+		"session.own": 0.9, "surface.spa": 0.9, "surface.api": 0.9}
 	decide := func(approvals map[string]bool) map[string]tools.FlowDecision {
 		out := map[string]tools.FlowDecision{}
 		for _, d := range tools.SelectFlows(reg, base,
@@ -309,8 +290,9 @@ func TestNext33GateSacredGeneric(t *testing.T) {
 	// Manual sacred: saare generic signal ke saath bhi
 	// manual task card, kabhi selected nahi.
 	d := decide(map[string]bool{"payloads": true, "replay": true})
-	for _, id := range []string{"massdns.f1-bulk-dns-resolution-backend",
-		"pdtm.f1-projectdiscovery-tool-install-update",
+	// NEXT116: massdns manual nahi, approve:dns conversion
+	// hai (bina approve+permutation signal selected nahi).
+	for _, id := range []string{"pdtm.f1-projectdiscovery-tool-install-update",
 		"uro.f1-superseded-routing-record",
 		"traceroute.f1-path-diagnostic-to-in",
 		"cewl.f3-email-person-extraction-osint"} {
@@ -333,10 +315,18 @@ func TestNext33GateSacredGeneric(t *testing.T) {
 	d = decide(map[string]bool{"payloads": true, "replay": true})
 	for _, id := range []string{"assetfinder.f1-always-on-union-root",
 		"waybackurls.f1-apex-sweep", "unew.f1-canonical-dedup",
-		"getJS.f1-js-extraction-from-page", "corsy.f1-cors-audit",
-		"jq.f1-pipeline-glue-for-json"} {
+		"getJS.f1-js-extraction-from-page", "corsy.f1-cors-audit"} {
 		if !d[id].Selected {
 			t.Errorf("generic fallback %s not selected: %+v", id, d[id])
 		}
+	}
+	// NEXT167: jq generic fallback nahi raha -- bina
+	// staged JSON artifact starved named, jhootha
+	// selected kabhi nahi.
+	if d["jq.f1-pipeline-glue-for-json"].Selected ||
+		d["jq.f1-pipeline-glue-for-json"].Reason !=
+			"skipped:signal-absent:file.staged:json-artifact" {
+		t.Errorf("jq bina staged artifact = %+v, want starved named",
+			d["jq.f1-pipeline-glue-for-json"])
 	}
 }

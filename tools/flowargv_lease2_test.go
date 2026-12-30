@@ -26,16 +26,16 @@ func lease2Argv(t *testing.T, id string) string {
 
 func TestLeaseNext2ArgvRedesigns(t *testing.T) {
 	cases := map[string]string{
-		"getJS.f1-js-extraction-from-page":                     "getJS --url https://lab.example.test --complete --output staged/out.json",
+		"getJS.f1-js-extraction-from-page":                     "getJS --url https://lab.example.test --output staged/out.json",
 		"getJS.f2-complete-mode-incl-inline":                   "getJS --url https://lab.example.test --complete --output staged/out.json",
 		"cdncheck.f1-cdn-waf-cloud-verdict":                    "cdncheck -i lab.example.test -silent -jsonl -duc -retry 1",
 		"cdncheck.f2-provider-identification-naabu-nmap":       "cdncheck -i lab.example.test -silent -jsonl -duc -retry 1",
 		"urlcrazy.f2-homograph-variant-list":                   "urlcrazy -n -r -f json lab.example.test",
 		"urlcrazy.f1-typosquat-domain-generation-registration": "urlcrazy -n -f json lab.example.test",
-		"testssl.f3-header-flow":                               "testssl --jsonfile staged/out.json --quiet --warnings batch -h https://lab.example.test",
-		"testssl.f1-deep-flow":                                 "testssl --jsonfile staged/out.json --quiet --warnings batch https://lab.example.test",
-		"subjack.f2-fingerprint-targeted":                      "subjack -d lab.example.test -ssl -t 1 -timeout 10 -o staged/out.json",
-		"subjack.f1-dangling-cname-check-on":                   "subjack -ssl -t 1 -timeout 10 -o staged/out.json",
+		"testssl.f3-header-flow":                               "testssl.sh --jsonfile staged/out.json --quiet --warnings batch -h https://lab.example.test",
+		"testssl.f1-deep-flow":                                 "testssl.sh --jsonfile staged/out.json --quiet --warnings batch https://lab.example.test",
+		"subjack.f2-fingerprint-targeted":                      "subjack -d lab.example.test -ssl -t 1 -timeout 10 -o staged/out.json -v",
+		"subjack.f1-dangling-cname-check-on":                   "subjack -ssl -t 1 -timeout 10 -o staged/out.json -v",
 		// Named-still title splits: argv title se sahi,
 		// lease phir bhi named (concurrency rate nahi).
 		"shuffledns.f1-resolve-mode":               "shuffledns -d lab.example.test -r staged/resolvers.txt -mode resolve -silent -json -duc -t 1 -retries 1 -wt 1 -sw",

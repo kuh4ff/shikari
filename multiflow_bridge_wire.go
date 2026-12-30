@@ -33,9 +33,11 @@ package main
 import (
 	"fmt"
 	"net/url"
+	"os"
 	"runtime"
 	"strconv"
 	"strings"
+	"time"
 
 	"shikari/core"
 	"shikari/core/multiflow"
@@ -151,6 +153,22 @@ func multiflowBridgeExecRequest(runDir string, s *core.Scope, job multiflow.Job,
 	if req.Input.ResolversFile == "" {
 		req.Input.ResolversFile = job.Attrs["resolvers_file"]
 	}
+	// NEXT129: configured resolver for dig/dnsrecon/dnsx/
+	// subjack argv wiring + subzy/SubOver named block.
+	if req.Input.DNSResolver == "" {
+		if cfg := core.DNSConfigFromScope(s); len(cfg.Servers) > 0 {
+			req.Input.DNSResolver = cfg.Servers[0]
+		}
+	}
+	// NEXT138: scope-configured whois server stamp.
+	if req.Input.WhoisServer == "" && s != nil {
+		req.Input.WhoisServer = s.WhoisServer
+	}
+	if req.Input.ResolversFile == "" && tool == "subjack" {
+		if p := laneMResolversFile(runDir, s, !dryRun); p != "" {
+			req.Input.ResolversFile = p
+		}
+	}
 	if strings.TrimSpace(req.Stdin) == "" {
 		// Chain lane (25 Dec 2026): 51 distinct bridge flows
 		// declare a stdin list (hosts/urls/target/ips) and no
@@ -188,6 +206,20 @@ func multiflowBridgeExecRequest(runDir string, s *core.Scope, job multiflow.Job,
 			if tool == "dnsrecon" && plan.StdinKind == "wordlist" {
 				req.Stdin = core.DnsreconBoundedWordlist
 			}
+			// NEXT118: alterx permutation seed ek host
+			// line se nahi banta -- localhost single-label
+			// seed par 0 output (hunt journal 17:44 IST),
+			// jabki gotator input file ko 3 scope host
+			// mile aur 108 permutation nikle. Alterx ko
+			// wahi in-scope host list stdin par do
+			// (multiflowScopeHosts, cap 20 lease bound
+			// ke andar); offline permutation hai, koi
+			// host fetch nahi hota.
+			if tool == "alterx" && plan.StdinKind == "hosts" {
+				if payload := next118AlterxStdin(multiflowScopeHosts(s, job)); payload != "" {
+					req.Stdin = payload
+				}
+			}
 		}
 	}
 	return req, flow, tool, true
@@ -197,6 +229,19 @@ func multiflowBridgeExecRequest(runDir string, s *core.Scope, job multiflow.Job,
 // from its trigger fact alone. "" means this kind cannot be
 // proven from a signal (bundle content, wordlist) and the
 // executor's named missing-input gap is the honest result.
+// next118AlterxStdin caps the in-scope host list at the
+// lease derivation bound (20 seed line). Empty in, empty
+// out -- seed kabhi fabricate nahi hota.
+func next118AlterxStdin(hosts []string) string {
+	if len(hosts) == 0 {
+		return ""
+	}
+	if len(hosts) > 20 {
+		hosts = hosts[:20]
+	}
+	return strings.Join(hosts, "\n") + "\n"
+}
+
 func multiflowStdinPayload(kind string, job multiflow.Job) string {
 	a := job.Attrs
 	hostOf := func(raw string) string {
@@ -286,9 +331,32 @@ var multiflowBridgeCache = map[string]multiflow.Result{}
 var multiflowBridgeCacheDir string
 
 func multiflowBridgeCacheKey(runDir, tool string, req discovery.FlowExecRequest) string {
-	in := req.Input
-	in.OutputFile, in.OutputBase = "", ""
-	return runDir + "\x00" + tool + "\x00" + fmt.Sprintf("%+v", in) + "\x00" + req.Stdin
+	// NEXT131: key on the built argv, not just tool+input.
+	// Variant flows of one tool share input but build
+	// different argv (syft cyclonedx/spdx/syft-json, trivy
+	// vuln/sbom/config/secret); tool+input key returned
+	// f1's result for every variant -- f2-f4 never ran
+	// and inherited f1's parse verdict. Identical argv
+	// (wfuzz variants) still dedups. Output paths are
+	// per-job artifacts, normalised out of the argv.
+	planReq := req
+	planReq.DryRun = true
+	plan := discovery.PlanFlowExec(planReq)
+	if len(plan.Argv) == 0 {
+		return runDir + "\x00" + tool + "\x00" + req.FlowID
+	}
+	parts := make([]string, len(plan.Argv))
+	for i, a := range plan.Argv {
+		if req.Input.OutputFile != "" {
+			a = strings.ReplaceAll(a, req.Input.OutputFile, "{out}")
+		}
+		if req.Input.OutputBase != "" {
+			a = strings.ReplaceAll(a, req.Input.OutputBase, "{base}")
+		}
+		parts[i] = a
+	}
+	return runDir + "\x00" + tool + "\x00" +
+		strings.Join(parts, "\x00") + "\x00" + req.Stdin
 }
 
 func multiflowRunBridgeJob(runDir string, s *core.Scope, job multiflow.Job, rate int, args []string) multiflow.Result {
@@ -312,6 +380,50 @@ func multiflowRunBridgeJob(runDir string, s *core.Scope, job multiflow.Job, rate
 }
 
 func multiflowRunBridgeJobExec(runDir string, s *core.Scope, job multiflow.Job, req discovery.FlowExecRequest, flow tools.ToolFlow, tool string) multiflow.Result {
+	// NEXT131 shikari-internal convert flows (burpsuite
+	// f3, interactsh-server f3): importer in-process hai,
+	// koi external binary nahi -- executor use
+	// tool-missing gin raha tha. Plan argv se pehchano,
+	// staged file padho, ParseLaneH2Internal chalao,
+	// journal row internal naam ke saath. External ran
+	// daava isse nahi banta (server binary chala hi nahi).
+	planReq := req
+	planReq.DryRun = true
+	if plan := discovery.PlanFlowExec(planReq); len(plan.Argv) > 2 &&
+		plan.Argv[0] == "shikari-internal" {
+		start := time.Now()
+		data, err := os.ReadFile(plan.Argv[2])
+		if err != nil {
+			return multiflow.Result{BlockedReason: "missing-input:staged file unreadable: " + plan.Argv[2]}
+		}
+		res, perr := tools.ParseLaneH2Internal(job.FlowID, data,
+			multiflowScopeHosts(s, job))
+		status := "done"
+		if perr != nil || res.Status != "parsed" {
+			status = "degraded-empty"
+		}
+		core.RecordToolRun(core.ToolRun{
+			Tool: tool, Module: "tools_" + tool, Status: status,
+			Argv: plan.Argv, ExitCode: 0,
+			DurationMS: time.Since(start).Milliseconds(),
+			FlowID:     job.FlowID,
+			Reason:     "shikari-internal importer (in-process, external binary nahi chala)",
+		})
+		multiflowArgv[job.ID()] = plan.Argv
+		if perr != nil {
+			return multiflow.Result{Err: fmt.Errorf("bridge internal %s: %w", job.FlowID, perr)}
+		}
+		if res.Status != "parsed" {
+			return multiflow.Result{Err: fmt.Errorf("bridge parse %s: %s", job.FlowID, res.Status)}
+		}
+		var recs []tools.ParsedRecord
+		for _, r := range res.Records {
+			recs = append(recs, tools.ParsedRecord{
+				Kind: r.Kind, Value: r.Value})
+		}
+		sigs := multiflowBridgeRecordSignals(job, flow, recs, s)
+		return multiflow.Result{Signals: multiflowDedupSignals(sigs)}
+	}
 	outcome := discovery.ExecuteFlowExec(req)
 	if len(outcome.Argv) > 0 {
 		multiflowArgv[job.ID()] = outcome.Argv // already redacted
@@ -426,7 +538,25 @@ func multiflowBridgeRecordSignals(job multiflow.Job, flow tools.ToolFlow, recs [
 		}
 		// A record naming an out-of-scope host mints
 		// nothing; a hostless (offline) record is fine.
+		// NEXT116 ek named apvaad: assetfinder related-
+		// roots flow ka out-of-scope host scope-decision
+		// queue signal banta hai (naam ke saath), host.
+		// candidate kabhi nahi -- test target nahi hai.
 		if host != "" && (s == nil || !s.HostAllowed(host)) {
+			if r.Fields["class"] == "assetfinder-host" &&
+				strings.Contains(flow.ID, "related") {
+				ra := map[string]string{
+					"value": capAttr(r.Value), "host": host,
+					"class": "related-root", "source_tool": job.Tool,
+				}
+				sigs = append(sigs, multiflow.Signal{
+					Kind:   "scope.related-root-candidate",
+					Target: job.Target,
+					Fingerprint: multiflow.Fingerprint(
+						job.Target, "scope.related-root-candidate", host),
+					Attrs: ra,
+				})
+			}
 			continue
 		}
 		target := host
@@ -447,8 +577,53 @@ func multiflowBridgeRecordSignals(job multiflow.Job, flow tools.ToolFlow, recs [
 		if host != "" && attrs["host"] == "" {
 			attrs["host"] = host
 		}
+		// NEXT114: tools parser Kind capitalized hai
+		// (Endpoint/Candidate/Host), bridge switch lowercase
+		// tha -- seeded record signal kabhi mint hi nahi
+		// hota tha, sirf generic toolparse bacha raha tha.
+		kind := r.Kind
+		switch r.Kind {
+		case "Endpoint", "Candidate", "Host", "Context", "Tech", "Param":
+			kind = strings.ToLower(r.Kind)
+		}
+		// Service/Secret capitalized hi rehte hain: port.open
+		// generic toolparse aggregated mint karta hai, bridge
+		// per-record mint duplicate trigger banata tha
+		// (NEXT114 pilot chain probe).
 		switch {
-		case r.Kind == "host":
+		case r.Fields["class"] == "s3-bucket-candidate" ||
+			r.Fields["class"] == "cloud-bucket-candidate":
+			// Bucket naam/host in-scope host nahi hai;
+			// provenance job target hai, signal target
+			// bucket hai (s3scanner/cloud-enum trigger).
+			attrs["bucket"] = r.Value
+			add("cloud.bucket-candidate", r.Value, r.Value, attrs)
+		case r.Fields["class"] == "org-terms":
+			attrs["org"] = r.Value
+			add("org.terms-known", job.Target, r.Value, attrs)
+		case r.Fields["class"] == "dangling-cname":
+			// NEXT116 massdns NXDOMAIN+CNAME: takeover
+			// candidate trigger, confirmed kabhi nahi.
+			add("dns.cname-dangling", host, r.Value, attrs)
+			if host != "" {
+				add("host.candidate", host, r.Value, attrs)
+			}
+		case r.Fields["class"] == "target-wordlist":
+			// NEXT116 cewl summary record: ek mint,
+			// gobuster wordlist consumer trigger.
+			add("wordlist.target-derived", job.Target, r.Value, attrs)
+		case r.Fields["class"] == "service-banner":
+			// NEXT119 ncat banner: product+version dono hon
+			// tabhi tech.version-known (lane3 service-row
+			// wala hi sach), warna banner evidence hi hai.
+			if r.Fields["product"] != "" && r.Fields["version"] != "" {
+				add("tech.version-known", job.Target, r.Value, attrs)
+			}
+		case r.Fields["class"] == "scrape-blocked":
+			// NEXT116 subEX block: degraded naam, empty
+			// ko clean samajhne ki galti nahi hogi.
+			add("scrape.blocked", job.Target, r.Value, attrs)
+		case kind == "host":
 			if host != "" {
 				add("host.candidate", host, r.Value, attrs)
 				// dnsx-shaped host record: a/cname fields are
@@ -473,8 +648,24 @@ func multiflowBridgeRecordSignals(job multiflow.Job, flow tools.ToolFlow, recs [
 					}
 					add("host.resolved", host, r.Value, ra)
 				}
+				// NEXT119 uncover-shaped host record: port
+				// field engine-reported open service hai,
+				// port.open mint (service record wala hi
+				// attrs roop). Port na ho to mint 0.
+				if p := r.Fields["port"]; p != "" {
+					if n, err := strconv.Atoi(p); err == nil &&
+						n >= 1 && n <= 65535 {
+						add("port.open", host, p,
+							map[string]string{"scope": "host",
+								"ports": p, "proto": "tcp", "host": host})
+						if svc := strings.ToLower(
+							strings.TrimSpace(r.Fields["service"])); svc != "" {
+							add("service.identified", host, svc+":"+p, attrs)
+						}
+					}
+				}
 			}
-		case r.Kind == "url" || r.Kind == "endpoint":
+		case kind == "url" || kind == "endpoint":
 			add("url.corpus", target, r.Value, attrs)
 			if strings.Contains(r.Value, "://") {
 				// The endpoint-shaped signals arjun/ffuf/
@@ -529,7 +720,7 @@ func multiflowBridgeRecordSignals(job multiflow.Job, flow tools.ToolFlow, recs [
 						map[string]string{"host": host, "live": "true"})
 				}
 			}
-		case r.Kind == "service":
+		case kind == "service":
 			port := r.Fields["port"]
 			if port == "" {
 				if i := strings.LastIndex(r.Value, ":"); i > 0 {
@@ -553,22 +744,22 @@ func multiflowBridgeRecordSignals(job multiflow.Job, flow tools.ToolFlow, recs [
 			if svc := strings.ToLower(strings.TrimSpace(r.Fields["service"])); svc != "" {
 				add("service.identified", target, svc+":"+port, attrs)
 			}
-		case r.Kind == "secret" || r.Kind == "candidate:secret-exposure":
+		case kind == "secret" || kind == "candidate:secret-exposure":
 			// Value is hash/identity-only by parser
 			// contract; never copy secret material.
 			add("candidate:secret", target, r.Value, map[string]string{"class": "secret"})
-		case strings.HasPrefix(r.Kind, "candidate:"):
+		case strings.HasPrefix(kind, "candidate:"):
 			// URL-valued candidates target the URL (seed
 			// shape); host-valued keep the host.
 			ct := target
 			if strings.Contains(r.Value, "://") {
 				ct = r.Value
 			}
-			add(r.Kind, ct, r.Value, attrs)
-			if strings.HasPrefix(flow.Consumer, "candidate:") && flow.Consumer != r.Kind {
+			add(kind, ct, r.Value, attrs)
+			if strings.HasPrefix(flow.Consumer, "candidate:") && flow.Consumer != kind {
 				add(flow.Consumer, ct, r.Value, attrs)
 			}
-		case r.Kind == "candidate":
+		case kind == "candidate":
 			if strings.HasPrefix(flow.Consumer, "candidate:") {
 				ct := target
 				if strings.Contains(r.Value, "://") {
@@ -576,11 +767,11 @@ func multiflowBridgeRecordSignals(job multiflow.Job, flow tools.ToolFlow, recs [
 				}
 				add(flow.Consumer, ct, r.Value, attrs)
 			}
-		case r.Kind == "tech":
+		case kind == "tech":
 			for _, kind := range lane3TechKinds(r.Value) {
 				add(kind, target, r.Value, attrs)
 			}
-		case r.Kind == "param":
+		case kind == "param":
 			// Param records are "url?param" or a bare param
 			// name: the signal targets the endpoint URL and
 			// carries param/params attrs argv builders read.

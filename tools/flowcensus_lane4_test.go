@@ -16,15 +16,15 @@ func TestSeededCensusDistinctCounts(t *testing.T) {
 	if c.Tools != 152 || c.Flows != 443 || c.FlowRows != 443 || len(c.DuplicateIDs) != 0 {
 		t.Fatalf("tools=%d flows=%d rows=%d dupes=%v", c.Tools, c.Flows, c.FlowRows, c.DuplicateIDs)
 	}
-	if c.Auto != 274 || c.Manual != 38 || c.Approve != 131 {
+	if c.Auto != 274 || c.Manual != 37 || c.Approve != 132 {
 		t.Fatalf("auto=%d manual=%d approve=%d", c.Auto, c.Manual, c.Approve)
 	}
 	if len(c.ApproveClasses) != 12 {
 		t.Fatalf("approve classes = %v", c.ApproveClasses)
 	}
 	wantApprove := map[string]int{
-		"payloads":      72, // deepwave: xsser x3 + zaproxy active x2 payloads->exploit "bruteforce": 8, "network-enum": 1,
-		"offline-crack": 5, "dns": 4, "exploit": 25, "portscan": 6,
+		"payloads":      72,          // deepwave: xsser x3 + zaproxy active x2 payloads->exploit "bruteforce": 8, "network-enum": 1,
+		"offline-crack": 5, "dns": 5, // NEXT116 massdns conversion "exploit": 25, "portscan": 6,
 		"replay": 6, "mail-send": 1, "cloud-write": 1,
 		"secret-validation": 1, "verify-secret": 1,
 	}
@@ -50,7 +50,14 @@ func TestSeededCensusDistinctCounts(t *testing.T) {
 	// ALLRUN successor Lane2 (25 Dec): gotator 2 + mapcidr 3
 	// seeded offline=true (local file math, no network), so
 	// OfflineBudget 78 -> 83. Measured truth, gate unchanged.
-	if c.KeyFlows != 17 || len(c.Keys) != 10 || c.SupersededBy != 4 || c.OfflineBudget != 83 {
+	// NEXT35: cewl.f1 offline-jhooth fix (live spider, phase
+	// discover + offline:false), OfflineBudget 83 -> 82.
+	// NEXT37: subjs f1/f2 (live-host JS fetch, web-pipeline)
+	// + paramspider f1/f2 (archive provider query) bhi
+	// offline-jhooth the, offline:false, OfflineBudget
+	// 82 -> 78. Executor offline-built/lease pin discovery
+	// lane ka hai, merge par supersede hoga (named).
+	if c.KeyFlows != 17 || len(c.Keys) != 10 || c.SupersededBy != 4 || c.OfflineBudget != 78 {
 		t.Fatalf("keyFlows=%d keys=%d superseded=%d offline=%d",
 			c.KeyFlows, len(c.Keys), c.SupersededBy, c.OfflineBudget)
 	}
@@ -61,7 +68,7 @@ func TestSeededCensusDistinctCounts(t *testing.T) {
 	for _, n := range unhonoured {
 		total += n
 	}
-	if len(unhonoured) != 8 || total != 20 {
+	if len(unhonoured) != 8 || total != 21 {
 		t.Fatalf("unhonoured = %v (%d flows)", unhonoured, total)
 	}
 }
@@ -87,7 +94,7 @@ func TestSeededTerminalAccountsNoMiss(t *testing.T) {
 	if sum != 443 {
 		t.Fatalf("byState sum = %d (%v)", sum, byState)
 	}
-	if byState[multiflow.StateManual] != 34 { // 38 manual - 4 superseded-static
+	if byState[multiflow.StateManual] != 33 { // 37 manual - 4 superseded-static (NEXT116 massdns)
 		t.Fatalf("manual = %d (%v)", byState[multiflow.StateManual], byState)
 	}
 	if byState[multiflow.StateSuperseded] != 4 {

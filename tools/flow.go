@@ -92,11 +92,50 @@ type Flow struct {
 	Tools   []FlowEntry    `json:"tools"`
 }
 
-// LoadFlow parses the embedded flow.json.
+// LoadFlow parses the embedded flow.json and validates its
+// own accounting: NEXT39 pehle total/by_class/duplicate/
+// class-typo kuch check nahi hota tha -- census classOf
+// duplicate par last-wins tha aur stale total chupke se
+// denominator ban sakta tha. Embedded file sach hai
+// (test-pin, catalog binary/category parity sahit).
 func LoadFlow() (*Flow, error) {
 	var f Flow
 	if err := json.Unmarshal(embeddedFlow, &f); err != nil {
 		return nil, fmt.Errorf("tools: flow.json unparsable: %w", err)
+	}
+	if len(f.Tools) == 0 {
+		return nil, fmt.Errorf("tools: flow.json declares no tools")
+	}
+	if f.Total != len(f.Tools) {
+		return nil, fmt.Errorf("tools: flow.json total %d != %d tool rows", f.Total, len(f.Tools))
+	}
+	seen := map[string]bool{}
+	byClass := map[string]int{}
+	for _, e := range f.Tools {
+		if strings.TrimSpace(e.Name) == "" {
+			return nil, fmt.Errorf("tools: flow.json entry with empty name")
+		}
+		if seen[e.Name] {
+			return nil, fmt.Errorf("tools: flow.json duplicate tool %q", e.Name)
+		}
+		seen[e.Name] = true
+		if !ValidFlowClasses[e.Class] {
+			return nil, fmt.Errorf("tools: flow.json %s class %q invalid", e.Name, e.Class)
+		}
+		byClass[e.Class]++
+	}
+	for class, n := range f.ByClass {
+		if !ValidFlowClasses[class] {
+			return nil, fmt.Errorf("tools: flow.json by_class key %q invalid", class)
+		}
+		if byClass[class] != n {
+			return nil, fmt.Errorf("tools: flow.json by_class[%s]=%d, actual %d", class, n, byClass[class])
+		}
+	}
+	for class, n := range byClass {
+		if f.ByClass[class] != n {
+			return nil, fmt.Errorf("tools: flow.json by_class missing %s=%d", class, n)
+		}
 	}
 	return &f, nil
 }

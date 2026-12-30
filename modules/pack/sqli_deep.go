@@ -225,21 +225,35 @@ func sqliDeepSend(c *core.Client, scope *core.Scope, pt sqliDeepPoint, value str
 	t0 := time.Now()
 	var res *core.Result
 	var err error
+	// NEXT141: SessionCookie thread — pt.cookies non-cookie
+	// point par own-session cookie hai (chain hop auth-wall).
+	cookieHdr := map[string]string{}
+	if pt.cookies != "" && pt.kind != "cookie" {
+		cookieHdr["Cookie"] = pt.cookies
+	}
 	switch pt.kind {
 	case "post-form":
 		body := url.Values{}
 		body.Set(pt.param, value)
-		res, err = c.PostForm(pt.action, body, approved)
+		res, err = c.PostFormWithHeaders(pt.action, body, cookieHdr, approved)
 	case "post-json":
 		b, _ := json.Marshal(map[string]string{pt.param: value})
-		res, err = c.PostJSON(pt.action, b, approved)
+		res, err = c.PostJSONWithHeaders(pt.action, b, cookieHdr, approved)
 	case "header":
-		_, res, err = fetchProbeHeaders(c, scope, pt.target, map[string]string{pt.header: value})
+		hdr := map[string]string{pt.header: value}
+		for k, v := range cookieHdr {
+			hdr[k] = v
+		}
+		_, res, err = fetchProbeHeaders(c, scope, pt.target, hdr)
 	case "cookie":
 		cookie := withCookieValue(pt.cookies, strings.TrimPrefix(pt.param, "cookie:"), value)
 		res, err = c.DoWithCookie("GET", pt.target, approved, cookie)
 	default:
-		_, res, err = fetchProbe(c, scope, probeURL(injectPoint{target: pt.target, param: pt.param, kind: "query"}, value))
+		if pt.cookies != "" {
+			_, res, err = fetchProbeHeaders(c, scope, probeURL(injectPoint{target: pt.target, param: pt.param, kind: "query"}, value), cookieHdr)
+		} else {
+			_, res, err = fetchProbe(c, scope, probeURL(injectPoint{target: pt.target, param: pt.param, kind: "query"}, value))
+		}
 	}
 	if err != nil || res == nil {
 		return nil, time.Since(t0)
@@ -292,6 +306,13 @@ func wafBrowserUAHeaders(pt sqliDeepPoint) map[string]string {
 // have no header variant (the cookie send API takes no
 // headers) — the selector never returns one for them.
 func sqliDeepSendHeaders(c *core.Client, scope *core.Scope, pt sqliDeepPoint, value string, headers map[string]string, approved bool) (*core.Result, time.Duration) {
+	if pt.cookies != "" && pt.kind != "cookie" {
+		merged := map[string]string{"Cookie": pt.cookies}
+		for k, v := range headers {
+			merged[k] = v
+		}
+		headers = merged
+	}
 	t0 := time.Now()
 	var res *core.Result
 	var err error
@@ -721,6 +742,13 @@ func RunSQLIDeepOpts(c *core.Client, inv discovery.Inventory, scope *core.Scope,
 	}()
 
 	points, cskips := CollectSQLIDeepPoints(inv, sessionCookie)
+	if opts.SessionCookie != "" {
+		for i := range points {
+			if points[i].kind != "cookie" {
+				points[i].cookies = opts.SessionCookie
+			}
+		}
+	}
 	skips = append(skips, cskips...)
 	stats.Points = len(points)
 	for _, p := range points {
@@ -802,6 +830,15 @@ func RunSQLIDeepOpts(c *core.Client, inv discovery.Inventory, scope *core.Scope,
 	// candidates-partial.jsonl). The hunt's sink appends each
 	// candidate to candidates-partial.jsonl, and the hunt merges
 	// that file back on timeout. A nil sink changes nothing.
+	// NEXT140(a) cell emission: ek cell per owned point,
+	// nosql exemplar shape. Completeness guard point ke
+	// aakhir me: applicable method adhoora = degraded
+	// incomplete, partial coverage proven-clean kabhi nahi.
+	cells := newCellTrack(opts, "sqli-deep", "sqli", &sent)
+	refs := make([]cellRef, len(points))
+	for i, p := range points {
+		refs[i] = cellRef{p.target, p.param, p.kind}
+	}
 	emit := func(cd core.Candidate) {
 		if opts.Cancelled() {
 			// Late side-effect guard: the watchdog already
@@ -815,10 +852,20 @@ func RunSQLIDeepOpts(c *core.Client, inv discovery.Inventory, scope *core.Scope,
 			opts.OnDeepCandidate(cd)
 		}
 	}
-	for _, pt := range points {
+	for pi, pt := range points {
 		if opts.Cancelled() {
+			cells.finish()
+			cells.remaining(refs[pi:], "cancelled: hunt stop/watchdog before this point was probed")
 			break
 		}
+		if sent >= deepCap {
+			stats.Capped = true
+			cells.finish()
+			cells.remaining(refs[pi:], fmt.Sprintf("budget-cap: sqli-deep cap %d reached before this point was probed", deepCap))
+			skips = append(skips, fmt.Sprintf("sqli-deep: cap reached (%d) — remaining points not probed", deepCap))
+			return out, stats, skips
+		}
+		cells.begin(pt.target, pt.param, pt.kind)
 		// Baseline (benign value) for the error + boolean
 		// contrast, and its timing for the time test.
 		base, baseDur := sqliDeepSend(c, scope, pt, sqliBaselineValue(pt), approved)
@@ -826,6 +873,7 @@ func RunSQLIDeepOpts(c *core.Client, inv discovery.Inventory, scope *core.Scope,
 			baseFail++
 			continue
 		}
+		cells.control(base.Status)
 		confirmed := false
 		dbms := "generic"
 		candURL := pt.target
@@ -873,11 +921,76 @@ func RunSQLIDeepOpts(c *core.Client, inv discovery.Inventory, scope *core.Scope,
 			})
 			return res, v, dur
 		}
-		// (1) Error-based (+ DBMS fingerprint + MySQL extraction).
-		for _, val := range errorPayloads {
-			if confirmed || !send() {
+		// NEXT133 adaptive ladder state is point ka hai:
+		// error pool + boolean pair pool ek hi signal naksha
+		// padhte hain (quote stripped -> numeric pair upar).
+		// Challenge/rate-limit/ip-reputation par poora point
+		// rukta hai -- boolean/union/time/login bhi nahi.
+		lsig := baselineSignal(base)
+		ladderStopped := false
+		ladderWhy := ""
+		rung := 0
+		// NEXT140(a) completeness tracking: applicable set
+		// kind/context/gate se; inapplicable expected set me
+		// aata hi nahi (union header/cookie nahi, LIKE sirf
+		// query, login-bypass sirf login-hinted post-form,
+		// time sirf jab sqliSleepPair ok de).
+		loginApplicable := pt.kind == "post-form" &&
+			(strings.Contains(strings.ToLower(pt.page), "login") || strings.Contains(strings.ToLower(pt.action), "login"))
+		applicable := []string{"error", "boolean"}
+		if pt.kind == "query" {
+			applicable = append(applicable, "boolean-like")
+		}
+		if pt.kind != "header" && pt.kind != "cookie" {
+			applicable = append(applicable, "union")
+		}
+		if _, _, ok := sqliSleepPair("generic"); ok {
+			applicable = append(applicable, "time")
+		}
+		if loginApplicable {
+			applicable = append(applicable, "login-bypass")
+		}
+		done := map[string]bool{}
+		incompleteWhy := map[string]string{}
+		markDone := func(m string) { done[m] = true; cells.methodDone(m) }
+		markCandidate := func(m, sig string) { done[m] = true; cells.candidate(m, sig) }
+		markIncomplete := func(m, why string) {
+			if incompleteWhy[m] == "" {
+				incompleteWhy[m] = why
+			}
+		}
+		capWhy := func() string {
+			if opts.Cancelled() {
+				return "cancelled mid-method"
+			}
+			return "budget-cap mid-method"
+		}
+		emitProfileObservation(opts, pt.target, pt.param, pt.kind, "baseline", base, lsig)
+		// (1) Error-based (+ DBMS fingerprint + MySQL extraction),
+		// adaptive ladder order: pool wahi 3, volume wahi.
+		errLadder := NewLadderQueue("sqli", ladderCandidatesFor("sqli", errorPayloads), len(errorPayloads))
+		errAnswered := 0
+		for {
+			if confirmed || ladderStopped {
 				break
 			}
+			candL, reasonL, okL := errLadder.Next(lsig)
+			if !okL {
+				if stopped, why := errLadder.Stopped(); stopped {
+					ladderStopped = true
+					ladderWhy = why
+					cells.degraded("ladder-stop: " + why)
+					markIncomplete("error", "ladder-stop: "+why)
+					skips = append(skips, "sqli-deep: ladder-stop "+pt.target+" ("+pt.param+"): "+why)
+				}
+				break
+			}
+			if !send() {
+				markIncomplete("error", capWhy())
+				break
+			}
+			val := candL.Text
+			rung++
 			t0 := time.Now()
 			res, variant, _ := probe(val)
 			proof := deepProofRef("sqli", val, pt.param, pt.kind, "scenario=error")
@@ -885,10 +998,29 @@ func RunSQLIDeepOpts(c *core.Client, inv discovery.Inventory, scope *core.Scope,
 				proof += " " + tok
 			}
 			emitProbe(t0, "sqli-deep", pt.param, "magic:sqli", "magic", probeURL(injectPoint{target: pt.target, param: pt.param, kind: "query"}, val), res)
+			hit, sig := false, ""
+			if res != nil {
+				hit, sig = a05inj.DetectSQLiError(base.Body, res.Body)
+			}
+			outSig := deriveLadderSignal(base, res, val)
+			if hit {
+				outSig.DBMSHint = sqliFingerprint(sig)
+				outSig.Oracle = "verbose-db"
+			}
+			outcome := ladderOutcome(res, hit)
+			emitLadderRung(opts, "sqli-deep", "sqli", pt.target, pt.param, pt.kind, rung, lsig, candL, reasonL, outcome, outSig)
+			emitProfileObservation(opts, pt.target, pt.param, pt.kind, "probe", res, outSig)
+			errLadder.Feedback(candL, outcome)
+			lsig = mergeLadderSignal(lsig, outSig)
+			if strings.HasPrefix(outcome, "blocked-") {
+				ladderStopped = true
+				ladderWhy = outcome
+			}
 			if res == nil {
 				continue
 			}
-			if hit, sig := a05inj.DetectSQLiError(base.Body, res.Body); hit {
+			errAnswered++
+			if hit {
 				dbms = sqliFingerprint(sig)
 				stats.DBMS = dbms
 				// MySQL extraction: ask for a FIXED MARKER in
@@ -910,6 +1042,12 @@ func RunSQLIDeepOpts(c *core.Client, inv discovery.Inventory, scope *core.Scope,
 						skips = append(skips, "sqli-deep: extract probe for "+pt.target+" ("+pt.param+"): "+GateDeniedReason)
 					}
 					if extractGate == gate.DecisionDenyStop {
+						// NEXT140(a): current cell candidate hi
+						// band hoga (tracker precedence), bache
+						// point not-tested approve-gate wajah.
+						markCandidate("error", "DB error signature in probe response, absent in baseline (DBMS "+dbms+")")
+						cells.finish()
+						cells.remaining(refs[pi+1:], "approve-gate: gate stopped the runner before this point was probed")
 						skips = append(skips, "sqli-deep: "+GateStoppedReason)
 						return out, stats, skips
 					}
@@ -928,6 +1066,7 @@ func RunSQLIDeepOpts(c *core.Client, inv discovery.Inventory, scope *core.Scope,
 					}
 				}
 				confirmed = true
+				markCandidate("error", "DB error signature in probe response, absent in baseline (DBMS "+dbms+")")
 				stats.ErrorHits++
 				n++
 				emit(cand(mkID("SQLI", n), "inj_sqli",
@@ -937,14 +1076,43 @@ func RunSQLIDeepOpts(c *core.Client, inv discovery.Inventory, scope *core.Scope,
 						proof, pt.param, pt.kind, sig, dbms, extractNote)))
 			}
 		}
+		if !confirmed {
+			if errAnswered == len(errorPayloads) {
+				markDone("error")
+			} else {
+				markIncomplete("error", fmt.Sprintf("error pool incomplete: %d/%d payload answered", errAnswered, len(errorPayloads)))
+			}
+		}
 		// (2) Boolean-based: TRUE matches the baseline, FALSE
 		// does not. Both must hold — a TRUE that differs means
 		// the param is not a plain injection point, and a FALSE
 		// that matches means the condition is not evaluated.
-		for _, pair := range boolPairs {
-			if confirmed || !send() {
+		// NEXT133: boolean pair pool bhi ladder par -- error
+		// rung ka signal (stripped quote) kram tay karta hai,
+		// family clean nikli to demote. Volume wahi 4 pair.
+		boolLadder := NewLadderQueue("sqli", sqliBoolLadderCandidates(boolPairs), len(boolPairs))
+		boolPairsDone := 0
+		for {
+			if confirmed || ladderStopped {
 				break
 			}
+			candL, reasonL, okL := boolLadder.Next(lsig)
+			if !okL {
+				if stopped, why := boolLadder.Stopped(); stopped {
+					ladderStopped = true
+					ladderWhy = why
+					cells.degraded("ladder-stop: " + why)
+					markIncomplete("boolean", "ladder-stop: "+why)
+					skips = append(skips, "sqli-deep: ladder-stop "+pt.target+" ("+pt.param+"): "+why)
+				}
+				break
+			}
+			if !send() {
+				markIncomplete("boolean", capWhy())
+				break
+			}
+			pair := boolPairs[candL.Index]
+			rung++
 			tTrue := time.Now()
 			resTrue, variantT, _ := probe(pair[0])
 			proofT := deepProofRef("sqli", pair[0], pt.param, pt.kind, "scenario=boolean")
@@ -952,18 +1120,43 @@ func RunSQLIDeepOpts(c *core.Client, inv discovery.Inventory, scope *core.Scope,
 				proofT += " " + tok
 			}
 			emitProbe(tTrue, "sqli-deep", pt.param, "magic:sqli", "magic", probeURL(injectPoint{target: pt.target, param: pt.param, kind: "query"}, pair[0]), resTrue)
+			// NEXT133 rung record har raaste par: pair ek rung
+			// hai, natija dono side ke baad tay hota hai.
+			recordBoolRung := func(res *core.Result, hit bool) {
+				outSig := deriveLadderSignal(base, res, pair[0])
+				outcome := ladderOutcome(res, hit)
+				emitLadderRung(opts, "sqli-deep", "sqli", pt.target, pt.param, pt.kind, rung, lsig, candL, reasonL, outcome, outSig)
+				boolLadder.Feedback(candL, outcome)
+				lsig = mergeLadderSignal(lsig, outSig)
+				if strings.HasPrefix(outcome, "blocked-") {
+					ladderStopped = true
+					ladderWhy = outcome
+				}
+			}
 			if resTrue == nil {
+				// Pair-probe invariant: ek arm nil = method
+				// adhoora, na candidate na clean.
+				markIncomplete("boolean", "transport failure on TRUE arm; pair incomplete")
+				recordBoolRung(nil, false)
 				continue
 			}
 			if !send() {
+				markIncomplete("boolean", capWhy()+" on FALSE arm; pair incomplete")
+				recordBoolRung(resTrue, false)
 				break
 			}
 			tFalse := time.Now()
 			resFalse, _, _ := probe(pair[1])
 			emitProbe(tFalse, "sqli-deep", pt.param, "magic:sqli", "magic", probeURL(injectPoint{target: pt.target, param: pt.param, kind: "query"}, pair[1]), resFalse)
 			if resFalse == nil {
+				markIncomplete("boolean", "transport failure on FALSE arm; pair incomplete")
+				recordBoolRung(nil, false)
 				continue
 			}
+			boolPairsDone++
+			boolHit := sqliBodySimilar(base, resTrue) && !sqliBodySimilar(base, resFalse) &&
+				waf.Detect(resTrue) == waf.SignalNotBlocked && waf.Detect(resFalse) == waf.SignalNotBlocked
+			recordBoolRung(resFalse, boolHit)
 			// Both sides must be real app responses, not WAF
 			// blocks: a FALSE that "differs" only because the
 			// WAF 403'd it is not a boolean hit (the LIKE
@@ -971,9 +1164,9 @@ func RunSQLIDeepOpts(c *core.Client, inv discovery.Inventory, scope *core.Scope,
 			// guard for the plain pair). The probe retries a
 			// blocked FALSE, so a still-blocked FALSE is the
 			// WAF, not the condition.
-			if sqliBodySimilar(base, resTrue) && !sqliBodySimilar(base, resFalse) &&
-				waf.Detect(resTrue) == waf.SignalNotBlocked && waf.Detect(resFalse) == waf.SignalNotBlocked {
+			if boolHit {
 				confirmed = true
+				markCandidate("boolean", "TRUE matches baseline, FALSE differs")
 				stats.BoolHits++
 				n++
 				emit(cand(mkID("SQLI", n), "inj_sqli",
@@ -983,6 +1176,11 @@ func RunSQLIDeepOpts(c *core.Client, inv discovery.Inventory, scope *core.Scope,
 						proofT, pt.param, pt.kind, pair[0], resTrue.Status, resTrue.BodyLength, pair[1], resFalse.Status, resFalse.BodyLength)))
 			}
 		}
+		if !confirmed && boolPairsDone == len(boolPairs) {
+			markDone("boolean")
+		} else if !confirmed {
+			markIncomplete("boolean", fmt.Sprintf("boolean pairs incomplete: %d/%d pair both arms answered", boolPairsDone, len(boolPairs)))
+		}
 		// (2b) LIKE-context boolean: a search-style point is a
 		// LIKE '%<input>%' context, where the equality pairs
 		// cannot fire (the trailing % lands inside the
@@ -991,10 +1189,12 @@ func RunSQLIDeepOpts(c *core.Client, inv discovery.Inventory, scope *core.Scope,
 		// the test is TRUE vs FALSE, not TRUE vs baseline.
 		// Query points only; the pair is same-length by
 		// construction (it differs in one digit only).
-		if !confirmed && pt.kind == "query" {
+		if !confirmed && !ladderStopped && pt.kind == "query" {
 			likeTrue := "' AND '1'='1' AND '%'='"
 			likeFalse := "' AND '1'='2' AND '%'='"
-			if send() {
+			if !send() {
+				markIncomplete("boolean-like", capWhy())
+			} else {
 				tTrue := time.Now()
 				resTrue, variantT, _ := probe(likeTrue)
 				proofT := deepProofRef("sqli", likeTrue, pt.param, pt.kind, "scenario=boolean")
@@ -1002,15 +1202,23 @@ func RunSQLIDeepOpts(c *core.Client, inv discovery.Inventory, scope *core.Scope,
 					proofT += " " + tok
 				}
 				emitProbe(tTrue, "sqli-deep", pt.param, "magic:sqli", "magic", probeURL(injectPoint{target: pt.target, param: pt.param, kind: "query"}, likeTrue), resTrue)
-				if resTrue != nil && send() {
+				if resTrue == nil {
+					markIncomplete("boolean-like", "transport failure on TRUE arm; pair incomplete")
+				} else if !send() {
+					markIncomplete("boolean-like", capWhy()+" on FALSE arm; pair incomplete")
+				} else {
 					tFalse := time.Now()
 					resFalse, _, _ := probe(likeFalse)
 					emitProbe(tFalse, "sqli-deep", pt.param, "magic:sqli", "magic", probeURL(injectPoint{target: pt.target, param: pt.param, kind: "query"}, likeFalse), resFalse)
-					if resFalse != nil {
+					if resFalse == nil {
+						markIncomplete("boolean-like", "transport failure on FALSE arm; pair incomplete")
+					} else {
+						markDone("boolean-like")
 						hitT, _ := a05inj.DetectSQLiError(base.Body, resTrue.Body)
 						hitF, _ := a05inj.DetectSQLiError(base.Body, resFalse.Body)
 						if resTrue.Status == 200 && resFalse.Status == 200 && !hitT && !hitF && !sqliBodySimilar(resTrue, resFalse) {
 							confirmed = true
+							markCandidate("boolean-like", "LIKE-context TRUE returns rows, FALSE returns none")
 							stats.BoolHits++
 							n++
 							emit(cand(mkID("SQLI", n), "inj_sqli",
@@ -1030,8 +1238,9 @@ func RunSQLIDeepOpts(c *core.Client, inv discovery.Inventory, scope *core.Scope,
 		// probes). ORDER BY finds the column count (the first n
 		// that errors), then UNION SELECT returns the fixed marker
 		// in the body. String context first, numeric second.
-		if !confirmed && pt.kind != "header" && pt.kind != "cookie" {
+		if !confirmed && !ladderStopped && pt.kind != "header" && pt.kind != "cookie" {
 			cols, unionCtx := 0, ""
+			unionScanComplete := true
 			for _, ctx := range []string{"'", "1"} {
 				if cols > 0 {
 					break
@@ -1039,6 +1248,8 @@ func RunSQLIDeepOpts(c *core.Client, inv discovery.Inventory, scope *core.Scope,
 				var prev *core.Result
 				for ord := 1; ord <= 10; ord++ {
 					if !send() {
+						unionScanComplete = false
+						markIncomplete("union", capWhy()+" during ORDER BY scan")
 						break
 					}
 					val := fmt.Sprintf("%s ORDER BY %d-- ", ctx, ord)
@@ -1046,6 +1257,8 @@ func RunSQLIDeepOpts(c *core.Client, inv discovery.Inventory, scope *core.Scope,
 					res, _, _ := probe(val)
 					emitProbe(t0, "sqli-deep", pt.param, "magic:sqli", "magic", probeURL(injectPoint{target: pt.target, param: pt.param, kind: "query"}, val), res)
 					if res == nil {
+						unionScanComplete = false
+						markIncomplete("union", "transport failure during ORDER BY scan")
 						continue
 					}
 					if hit, _ := a05inj.DetectSQLiError(base.Body, res.Body); hit {
@@ -1064,7 +1277,9 @@ func RunSQLIDeepOpts(c *core.Client, inv discovery.Inventory, scope *core.Scope,
 					prev = res
 				}
 			}
-			if cols > 0 && send() {
+			if cols > 0 && !send() {
+				markIncomplete("union", capWhy()+" before UNION probe")
+			} else if cols > 0 {
 				nulls := ""
 				for i := 1; i < cols; i++ {
 					nulls += ",NULL"
@@ -1077,8 +1292,14 @@ func RunSQLIDeepOpts(c *core.Client, inv discovery.Inventory, scope *core.Scope,
 					proof += " " + tok
 				}
 				emitProbe(t0, "sqli-deep", pt.param, "magic:sqli", "magic", probeURL(injectPoint{target: pt.target, param: pt.param, kind: "query"}, val), res)
+				if res == nil {
+					markIncomplete("union", "transport failure on UNION probe")
+				} else if unionScanComplete {
+					markDone("union")
+				}
 				if res != nil && strings.Contains(res.Body, unionMarker) && !strings.Contains(base.Body, unionMarker) {
 					confirmed = true
+					markCandidate("union", "UNION SELECT returned fixed marker, absent in baseline")
 					stats.UnionHits++
 					n++
 					emit(cand(mkID("SQLI", n), "inj_sqli",
@@ -1089,14 +1310,19 @@ func RunSQLIDeepOpts(c *core.Client, inv discovery.Inventory, scope *core.Scope,
 				}
 			}
 		}
+		if !confirmed && !ladderStopped && pt.kind != "header" && pt.kind != "cookie" && !done["union"] && incompleteWhy["union"] == "" {
+			markDone("union")
+		}
 		// (4) Time-based: TRUE/FALSE sleep pair per DBMS, only
 		// when error + boolean + UNION miss. The delay must
 		// follow the sleep argument (SLEEP(5) slow, SLEEP(0)
 		// fast) — a single slow response is not proof. SQLite
 		// and Oracle have no sleep probe here.
-		if !confirmed {
+		if !confirmed && !ladderStopped {
 			sleep, control, ok := sqliSleepPair(dbms)
-			if ok && send() {
+			if ok && !send() {
+				markIncomplete("time", capWhy())
+			} else if ok {
 				t0 := time.Now()
 				resSlow, variant, durSlow := probe(sleep)
 				proof := deepProofRef("sqli", sleep, pt.param, pt.kind, "scenario=time dbms="+dbms)
@@ -1104,10 +1330,20 @@ func RunSQLIDeepOpts(c *core.Client, inv discovery.Inventory, scope *core.Scope,
 					proof += " " + tok
 				}
 				emitProbe(t0, "sqli-deep", pt.param, "magic:sqli", "magic", probeURL(injectPoint{target: pt.target, param: pt.param, kind: "query"}, sleep), resSlow)
-				if resSlow != nil && send() {
+				if resSlow == nil {
+					markIncomplete("time", "transport failure on SLEEP arm; pair incomplete")
+				} else if !send() {
+					markIncomplete("time", capWhy()+" on SLEEP(0) control arm; pair incomplete")
+				} else {
 					resFast, _, durFast := probe(control)
+					if resFast == nil {
+						markIncomplete("time", "transport failure on SLEEP(0) control arm; pair incomplete")
+					} else {
+						markDone("time")
+					}
 					if resFast != nil && durSlow > 4*time.Second && durFast < 2*time.Second && baseDur < 2*time.Second {
 						confirmed = true
+						markCandidate("time", "SLEEP payload slow, SLEEP(0) control fast, baseline fast")
 						stats.TimeHits++
 						n++
 						emit(cand(mkID("SQLI", n), "inj_sqli",
@@ -1132,20 +1368,30 @@ func RunSQLIDeepOpts(c *core.Client, inv discovery.Inventory, scope *core.Scope,
 		// Read/write). Deny skips it for this point; Deny+stop
 		// stops the runner.
 		bypassGate := gate.DecisionAllowOnce
-		if !confirmed && pt.kind == "post-form" && (strings.Contains(strings.ToLower(pt.page), "login") || strings.Contains(strings.ToLower(pt.action), "login")) {
+		if !confirmed && !ladderStopped && loginApplicable {
 			bypassGate = consultGate(opts, gate.NewCard("sqli", "login-bypass", "POST", pt.target, pt.param, "magic:sqli", "' OR '1'='1", "submits the login form with an injection payload", inScopePack(scope, pt.target)))
 			if bypassGate == gate.DecisionDeny {
+				markIncomplete("login-bypass", "approve-gate: login-bypass denied for this point; sqli cell partial")
 				skips = append(skips, "sqli-deep: login-bypass probe for "+pt.target+" ("+pt.param+"): "+GateDeniedReason)
 			}
 			if bypassGate == gate.DecisionDenyStop {
+				cells.degraded("incomplete: login-bypass approve-gate: gate stopped the runner; partial coverage is not proven-clean")
+				cells.finish()
+				cells.remaining(refs[pi+1:], "approve-gate: gate stopped the runner before this point was probed")
 				skips = append(skips, "sqli-deep: "+GateStoppedReason)
 				return out, stats, skips
 			}
 		}
-		if !confirmed && bypassGate.Allowed() && pt.kind == "post-form" && (strings.Contains(strings.ToLower(pt.page), "login") || strings.Contains(strings.ToLower(pt.action), "login")) {
-			if send() {
+		if !confirmed && !ladderStopped && bypassGate.Allowed() && loginApplicable {
+			if !send() {
+				markIncomplete("login-bypass", capWhy())
+			} else {
 				baseB, _ := sqliDeepSendForm(c, scope, pt, BaselineMarker, approved)
-				if baseB != nil && send() {
+				if baseB == nil {
+					markIncomplete("login-bypass", "transport failure on form baseline")
+				} else if !send() {
+					markIncomplete("login-bypass", capWhy()+" before bypass payload")
+				} else {
 					val := "' OR '1'='1"
 					// Resilience Phase C C4a (§4.2): the login
 					// POST goes through the shared wafProbe
@@ -1175,7 +1421,10 @@ func RunSQLIDeepOpts(c *core.Client, inv discovery.Inventory, scope *core.Scope,
 						r, _ := sqliDeepLoginSend(c, scope, pt, val, vv, approved)
 						return r, true
 					})
-					if res != nil {
+					if res == nil {
+						markIncomplete("login-bypass", "transport failure on bypass payload")
+					} else {
+						markDone("login-bypass")
 						loc := res.Headers.Get("Location")
 						baseLoc := baseB.Headers.Get("Location")
 						away := (res.Status == 302 || res.Status == 303) && loc != "" && !strings.Contains(strings.ToLower(loc), "login") && loc != baseLoc
@@ -1195,6 +1444,7 @@ func RunSQLIDeepOpts(c *core.Client, inv discovery.Inventory, scope *core.Scope,
 								skips = append(skips, "sqli-deep: login-bypass for "+pt.target+" ("+pt.param+"): login-bypass: session GET shows login form again — not authenticated")
 							} else {
 								confirmed = true
+								markCandidate("login-bypass", "bypass payload left login page / gained session vs baseline form")
 								stats.BypassHits++
 								n++
 								proof := deepProofRef("sqli", val, pt.param, pt.kind, "scenario=login-bypass fields="+strings.Join(pt.fields, ","))
@@ -1223,11 +1473,35 @@ func RunSQLIDeepOpts(c *core.Client, inv discovery.Inventory, scope *core.Scope,
 				}
 			}
 		}
+		// NEXT140(a) completeness guard: candidate nahi +
+		// applicable method adhoora = degraded incomplete.
+		if !confirmed {
+			var missing []string
+			for _, m := range applicable {
+				if done[m] {
+					continue
+				}
+				why := incompleteWhy[m]
+				if why == "" && ladderStopped {
+					why = "ladder-stop: " + ladderWhy
+				}
+				if why == "" {
+					why = "not attempted"
+				}
+				missing = append(missing, m+" "+why)
+			}
+			if len(missing) > 0 {
+				cells.degraded("incomplete: " + strings.Join(missing, "; ") + "; partial coverage is not proven-clean")
+			}
+		}
 		if stats.Capped {
+			cells.finish()
+			cells.remaining(refs[pi+1:], fmt.Sprintf("budget-cap: sqli-deep cap %d reached before this point was probed", deepCap))
 			skips = append(skips, fmt.Sprintf("sqli-deep: cap reached (%d) — remaining points not probed", deepCap))
 			return out, stats, skips
 		}
 	}
+	cells.finish()
 	if baseFail > 0 {
 		skips = append(skips, baselineFailSkip("sqli-deep", baseFail, len(points)))
 	}

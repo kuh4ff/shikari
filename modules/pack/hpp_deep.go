@@ -254,13 +254,22 @@ func RunHPPDeepOpts(c *core.Client, inv discovery.Inventory, scope *core.Scope, 
 			skips = append(skips, fmt.Sprintf("hpp-deep: %d point(s) skipped — baselines not live 200 content (error-page diffs are not HPP)", non200Skipped))
 		}
 	}
-	for _, pt := range points {
+	cells := newCellTrack(opts, "hpp-deep", "hpp", &sent) // NEXT124 cell ledger
+	refs := make([]cellRef, len(points))
+	for i, p := range points {
+		refs[i] = cellRef{p.target, p.param, p.kind}
+	}
+	for pi, pt := range points {
 		if opts.Cancelled() {
+			cells.finish()
+			cells.remaining(refs[pi:], "cancelled: hunt stop/watchdog before this point was probed")
 			skips = append(skips, deepCancelSkip("hpp-deep"))
 			return out, stats, skips
 		}
 		if sent >= deepCap {
 			stats.Capped = true
+			cells.finish()
+			cells.remaining(refs[pi:], fmt.Sprintf("budget-cap: hpp-deep cap %d reached before this point was probed", deepCap))
 			skips = append(skips, fmt.Sprintf("hpp-deep: cap reached (%d) — remaining points not probed", deepCap))
 			flushNon200()
 			return out, stats, skips
@@ -268,6 +277,7 @@ func RunHPPDeepOpts(c *core.Client, inv discovery.Inventory, scope *core.Scope, 
 		// Two single-value baselines first: an app that takes
 		// the first value answers like base1, one that takes
 		// the last like base2 — neither is HPP.
+		cells.begin(pt.target, pt.param, pt.kind)
 		sent++
 		stats.Probes++
 		t0 := time.Now()
@@ -291,8 +301,10 @@ func RunHPPDeepOpts(c *core.Client, inv discovery.Inventory, scope *core.Scope, 
 		// never a candidate.
 		if base1.Status != 200 || base2.Status != 200 {
 			non200Skipped++
+			cells.degraded(fmt.Sprintf("single-value baselines status %d/%d, not live 200 content; error-page diffs are not HPP evidence", base1.Status, base2.Status))
 			continue
 		}
+		cells.control(base1.Status)
 		shapes := []hppShape{
 			{values: []string{hppV1, hppV2}, label: "a&b"},
 			{values: []string{hppV2, hppV1}, label: "b&a"},
@@ -302,15 +314,41 @@ func RunHPPDeepOpts(c *core.Client, inv discovery.Inventory, scope *core.Scope, 
 			shapes = append(shapes, hppShape{values: []string{hppV1, hppV2}, array: true, label: "array"})
 		}
 		confirmed := false
-		for _, sh := range shapes {
+		shapesTried, shapesAnswered := 0, 0
+		// NEXT133 adaptive ladder: shape pool wahi (3, JSON
+		// par 4), volume wahi, kram signal + negative
+		// feedback se; challenge par rukna.
+		labels := make([]string, len(shapes))
+		for i, sh := range shapes {
+			labels[i] = sh.label
+		}
+		ladder := NewLadderQueue("hpp", hppShapeLadderCandidates(labels), len(shapes))
+		lsig := baselineSignal(base1)
+		for {
 			if confirmed || sent >= deepCap {
 				break
 			}
+			candL, reasonL, okL := ladder.Next(lsig)
+			if !okL {
+				if stopped, why := ladder.Stopped(); stopped {
+					cells.degraded("ladder-stop: " + why)
+				}
+				break
+			}
+			sh := shapes[candL.Index]
 			sent++
+			shapesTried++
 			stats.Probes++
 			t2 := time.Now()
 			res := hppDeepSend(c, scope, pt, sh.values, sh.array, approved)
 			emitProbe(t2, "hpp-deep", pt.param, ref, "", hppLabelURL(pt, sh.values), res)
+			hit := res != nil && res.Status == 200 &&
+				a05inj.DetectHPPMasked(res.Body, base1.Body, base2.Body, pt.param, hppV1, hppV2)
+			outSig := deriveLadderSignal(base1, res, hppV1)
+			outcome := ladderOutcome(res, hit)
+			emitLadderRung(opts, "hpp-deep", "hpp", pt.target, pt.param, pt.kind, shapesTried, lsig, candL, reasonL, outcome, outSig)
+			ladder.Feedback(candL, outcome)
+			lsig = mergeLadderSignal(lsig, outSig)
 			if res == nil {
 				continue
 			}
@@ -320,10 +358,12 @@ func RunHPPDeepOpts(c *core.Client, inv discovery.Inventory, scope *core.Scope, 
 			if res.Status != 200 {
 				continue
 			}
-			if !a05inj.DetectHPPMasked(res.Body, base1.Body, base2.Body, pt.param, hppV1, hppV2) {
+			shapesAnswered++
+			if !hit {
 				continue
 			}
 			confirmed = true
+			cells.candidate("duplicate-param-diff", "duplicated param shape "+sh.label+" answered differently from both single-value baselines")
 			class := a05inj.HPPValueUse(res.Body, hppV1, hppV2)
 			if class == "join" {
 				stats.JoinHits++
@@ -354,13 +394,19 @@ func RunHPPDeepOpts(c *core.Client, inv discovery.Inventory, scope *core.Scope, 
 				fmt.Sprintf("%s | %s (%s) | shape %s, class %s: duplicated param %q answered differently from both single-value baselines (status %d) after per-request noise is normalised out and the probe echo is masked. A behaviour diff is not confirmed exploitation: confirm the app actually uses both values before reporting.",
 					proof, pt.param, pt.kind, sh.label, class, pt.param, res.Status)))
 		}
+		if confirmed || (shapesTried == len(shapes) && shapesAnswered > 0) {
+			cells.methodDone("duplicate-param-diff")
+		}
 		if sent >= deepCap {
 			stats.Capped = true
+			cells.finish()
+			cells.remaining(refs[pi+1:], fmt.Sprintf("budget-cap: hpp-deep cap %d reached before this point was probed", deepCap))
 			skips = append(skips, fmt.Sprintf("hpp-deep: cap reached (%d)", deepCap))
 			flushNon200()
 			return out, stats, skips
 		}
 	}
+	cells.finish()
 	flushNon200()
 	return out, stats, skips
 }

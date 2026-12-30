@@ -170,11 +170,20 @@ func professionalReportMD(m *bundleModel) string {
 		for _, l := range m.SurfaceChains.surfaceLines() {
 			b.WriteString("- " + redactBundleText(l) + "\n")
 		}
-		for _, l := range m.SurfaceChains.chainLines() {
-			b.WriteString("- " + redactBundleText(l) + "\n")
-		}
+		// NEXT139: chain live hisaab dedicated section me hai
+		// (chainLiveSectionMD); Coverage me sirf coverageSuffix
+		// short line hai, poori list do jagah drift karegi.
 		b.WriteString("\n")
 	}
+	b.WriteString(cellSectionMD(m))                                                                        // NEXT124
+	b.WriteString(hypothesisSectionMD(m))                                                                  // NEXT139 alag section
+	b.WriteString(profileSectionMD(m))                                                                     // NEXT126
+	b.WriteString(ladderSectionMD(m))                                                                      // NEXT132
+	b.WriteString(budgetSectionMD(m))                                                                      // NEXT133
+	b.WriteString(chainLiveSectionMD(m))                                                                   // NEXT139
+	b.WriteString(starvedSectionMD(m.StarvedNames, m.StarvedUnknown, m.DistinctStarved, m.StarvedPresent)) // NEXT143 Seam B apna section, final re-bind NEXT145
+	b.WriteString(combinedImpactSectionMD(m.CombinedImpact))                                               // NEXT143 Seam C
+	b.WriteString(patternSectionMD(m))                                                                     // NEXT139
 	b.WriteString(reportSectionsMD(m))
 	b.WriteString(payableSectionMD(m))
 	b.WriteString(m.Keys.sectionMD())
@@ -324,7 +333,13 @@ func professionalReportMD(m *bundleModel) string {
 	b.WriteString("- Authenticated coverage depends on the operator's own test-account sessions; guest-only surface cannot prove or disprove IDOR/BOLA.\n")
 	b.WriteString("- Blind checks depend on the OAST collaborator being live; delayed callbacks are late-polled on the next run.\n")
 	b.WriteString("- Candidates are not findings. Only validate-confirmed distinct rows are claimed.\n")
-	b.WriteString("- Evidence was redacted before rendering and canary-scanned; verify hashes with manifest.json / SHA256SUMS.\n\n")
+	b.WriteString("- Evidence was redacted before rendering and canary-scanned; verify hashes with manifest.json / SHA256SUMS.\n")
+	// NEXT139 Limitations teen line (design §5.5).
+	b.WriteString("- Registry `runs` attempt/probe gin-ti hai; blocked row par runs>0 execution ka saboot nahi hai. `ran` + runs>=1 hi execution daava hai, aur candidate-attributed row (neeche) inference se aayi hai.\n")
+	fmt.Fprintf(&b, "- Is bundle me %d registry row candidate-attributed inference se `ran` bani (candidate/finding row hi saboot, alag journal invocation record nahi mila; wajah me named). Baaki ran row seedhe journal invocation se hain.\n", candidateAttributedRows(m))
+	snapBlk := resolutionSnapshotManifest(m)
+	fmt.Fprintf(&b, "- Resolution snapshot maujud/absent + catalog gin-ti manifest me hai (present %v, catalog %v, tool rows %v, inference rows %v); snapshot absent ho to kuch row report-time PATH inference se bani hain aur wajah me named hain -- unhe hunt-time verdict mat padho.\n\n",
+		snapBlk["present"], snapBlk["catalog_total"], snapBlk["tool_rows"], snapBlk["inference_rows"])
 	b.WriteString("## Reproduce\n\n`shikari report --dir <run-dir>` regenerates this bundle (report.md, index.html, PDFs, journal, findings.json) from the run dir. Existing bundles are never overwritten.\n")
 	return b.String()
 }

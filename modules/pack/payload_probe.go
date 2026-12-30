@@ -564,8 +564,12 @@ func RunPayloadProbeOpts(c *core.Client, inv discovery.Inventory, scope *core.Sc
 	stats.POSTForms = postForms
 	stats.POSTInputs = postInputs
 	if len(points) == 0 {
-		skips = append(skips, "0 injectable points — no payloads sent")
-		return out, stats, skips
+		// NEXT146 payload-probe cell band: H13 header probe
+		// ko param nahi chahiye -- sirf param-less endpoint
+		// wali inventory par early-return H13 ko bhi rok deta
+		// tha (cell denominator gayab). Generic point 0 named
+		// skip hai, H13 phir bhi chalta hai.
+		skips = append(skips, "0 injectable points — generic payloads not sent; h13 header probe still runs per endpoint")
 	}
 
 	// H13 cache probing needs no param: it runs per endpoint with an
@@ -593,6 +597,7 @@ func RunPayloadProbeOpts(c *core.Client, inv discovery.Inventory, scope *core.Sc
 			baseFail++
 			continue
 		}
+		emitProfileObservation(opts, pt.target, pt.param, "query", "baseline", base, baselineSignal(base)) // NEXT132 charan B, extra request 0
 		// H16 moved to the plan/88 deep runner
 		// (RunXSSDeep in xss_deep.go): reflection + sink
 		// context classification, GET + POST form + POST
@@ -631,8 +636,15 @@ func RunPayloadProbeOpts(c *core.Client, inv discovery.Inventory, scope *core.Sc
 		// The generic loop no longer tests it.
 		// SSI moved to the plan/88 deep runner
 		// (RunSSIDeep in ssi_deep.go): four echo vars,
-		// GET + POST form + POST JSON, its own budget.
-		// The generic loop no longer tests it.
+		// GET + POST form + POST JSON. The generic loop no longer
+		// tests it.
+		// NEXT146 generic ladder gate-seema named-baki final:
+		// generic payload pool production me khaali hai (sab
+		// class deep runner me chale gaye, unki apni ladder
+		// hai); khaali pool par ladder lagana jabardasti hoga,
+		// signal hi nahi hai. Generic ladder band daava nahi,
+		// seema final hai -- deep ladder (ssti NEXT146 samet)
+		// asal ladder hai.
 		// SSRF moved to the plan/88 deep runner (RunSSRFDeep in
 		// ssrf_deep.go): 8 markers per sink, GET + POST sinks,
 		// its own budget. The generic loop no longer tests it.
@@ -649,20 +661,35 @@ func RunPayloadProbeOpts(c *core.Client, inv discovery.Inventory, scope *core.Sc
 	if len(headers) > 0 {
 		checked := 0
 		for _, ep := range inv.Endpoints {
-			if checked >= 20 || stats.ProbesCapped {
-				break
-			}
 			if ep.Method != "GET" {
+				continue
+			}
+			if checked >= 20 || stats.ProbesCapped {
+				// NEXT146 payload-probe cell: cap ke baad ke
+				// endpoint not-tested cell wajah ke saath --
+				// denominator chhupa nahi, fold gin-ti pin hai.
+				opts.EmitCell(core.CellRecord{
+					Endpoint: stripQuery(ep.URL), ParamKind: "header",
+					Class: "payload-probe", Method: "h13-cache-header",
+					Runner: "payload-probe", Verdict: core.CellNotTested,
+					Reason: "budget-cap: h13 endpoint cap 20 / probe cap reached before this endpoint was probed",
+				})
 				continue
 			}
 			checked++
 			h13Checked++
 			h13Checked++
 			for _, p := range headers {
+				name := strings.TrimSpace(normalizePayload(p.Text))
 				if !send() {
+					opts.EmitCell(core.CellRecord{
+						Endpoint: stripQuery(ep.URL), Param: name, ParamKind: "header",
+						Class: "payload-probe", Method: "h13-cache-header",
+						Runner: "payload-probe", Verdict: core.CellNotTested,
+						Reason: "budget-cap: probe cap reached before this header was probed",
+					})
 					break
 				}
-				name := strings.TrimSpace(normalizePayload(p.Text))
 				// phase374 H13 C1/C2: unique cache-buster key +
 				// unique marker on EVERY request, so a poisoned
 				// entry can only land on SHIKARI's own orphaned
@@ -676,6 +703,12 @@ func RunPayloadProbeOpts(c *core.Client, inv discovery.Inventory, scope *core.Sc
 				_, base, err := fetchProbe(c, scope, buster)
 				if err != nil || base == nil {
 					h13BaseFail++
+					opts.EmitCell(core.CellRecord{
+						Endpoint: stripQuery(ep.URL), Param: name, ParamKind: "header",
+						Class: "payload-probe", Method: "h13-cache-header",
+						Runner: "payload-probe", Verdict: core.CellDegraded, Probes: 1,
+						Reason: "baseline/control did not answer; negative unproven (degraded-empty is not proven-clean)",
+					})
 					continue
 				}
 				baseCacheable, _ := cacheableResult(base)
@@ -684,10 +717,24 @@ func RunPayloadProbeOpts(c *core.Client, inv discovery.Inventory, scope *core.Sc
 				ref, enc := probeEventRef(p)
 				emitProbe(t0, "H13", name, ref, enc, buster, res)
 				if err != nil || res == nil {
+					opts.EmitCell(core.CellRecord{
+						Endpoint: stripQuery(ep.URL), Param: name, ParamKind: "header",
+						Class: "payload-probe", Method: "h13-cache-header",
+						Runner: "payload-probe", Verdict: core.CellDegraded, Probes: 1,
+						ControlOK: true, ControlStatus: base.Status,
+						Reason: "probe transport failed mid-method; partial evidence is not proven-clean",
+					})
 					continue
 				}
 				probeCacheable, signal := cacheableResult(res)
 				if baseCacheable || !probeCacheable {
+					opts.EmitCell(core.CellRecord{
+						Endpoint: stripQuery(ep.URL), Param: name, ParamKind: "header",
+						Class: "payload-probe", Method: "h13-cache-header",
+						Runner: "payload-probe", Verdict: core.CellProvenClean, Probes: 1,
+						ControlOK: true, ControlStatus: base.Status,
+						Signal: "h13-cache-header completed against answering benign control; no cacheability flip persisted",
+					})
 					continue
 				}
 				_, after, aerr := fetchProbe(c, scope, buster)
@@ -697,8 +744,22 @@ func RunPayloadProbeOpts(c *core.Client, inv discovery.Inventory, scope *core.Sc
 				afterCacheable, afterSignal := cacheableResult(after)
 				persisted := afterCacheable && (strings.Contains(after.Body, marker) || afterSignal != "")
 				if !persisted {
+					opts.EmitCell(core.CellRecord{
+						Endpoint: stripQuery(ep.URL), Param: name, ParamKind: "header",
+						Class: "payload-probe", Method: "h13-cache-header",
+						Runner: "payload-probe", Verdict: core.CellProvenClean, Probes: 1,
+						ControlOK: true, ControlStatus: base.Status,
+						Signal: "h13-cache-header completed against answering benign control; cacheability flip did not persist marker-free",
+					})
 					continue
 				}
+				opts.EmitCell(core.CellRecord{
+					Endpoint: stripQuery(ep.URL), Param: name, ParamKind: "header",
+					Class: "payload-probe", Method: "h13-cache-header",
+					Runner: "payload-probe", Verdict: core.CellCandidate, Probes: 1,
+					ControlOK: true, ControlStatus: base.Status,
+					Signal: "unkeyed header cacheability flip persisted on buster key (candidate, confirm second-role)",
+				})
 				n++
 				out = append(out, cand(mkID("H13", n), "h13_payload",
 					"Cache behaviour changes with an unkeyed header, persisted on buster key (candidate)",

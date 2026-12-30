@@ -133,43 +133,81 @@ func RunLDAPDeepOpts(c *core.Client, inv discovery.Inventory, scope *core.Scope,
 	sent := 0
 	baseFail := 0
 	n := 0
-	for _, pt := range points {
+	cells := newCellTrack(opts, "ldap-deep", "ldap", &sent) // NEXT124 cell ledger
+	refs := make([]cellRef, len(points))
+	for i, p := range points {
+		refs[i] = cellRef{p.target, p.param, p.kind}
+	}
+	for pi, pt := range points {
 		if opts.Cancelled() {
+			cells.finish()
+			cells.remaining(refs[pi:], "cancelled: hunt stop/watchdog before this point was probed")
 			skips = append(skips, deepCancelSkip("ldap-deep"))
 			return out, stats, skips
 		}
 		if sent >= deepCap {
 			stats.Capped = true
+			cells.finish()
+			cells.remaining(refs[pi:], fmt.Sprintf("budget-cap: ldap-deep cap %d reached before this point was probed", deepCap))
 			skips = append(skips, fmt.Sprintf("ldap-deep: cap reached (%d) — remaining points not probed", deepCap))
 			return out, stats, skips
 		}
+		cells.begin(pt.target, pt.param, pt.kind)
 		base := ldapDeepSend(c, scope, pt, BaselineMarker, approved)
 		if base == nil {
 			baseFail++
 			continue
 		}
+		cells.control(base.Status)
+		emitProfileObservation(opts, pt.target, pt.param, pt.kind, "baseline", base, baselineSignal(base)) // NEXT132 charan B
 		confirmed := false
 		candURL := pt.target
 		if pt.kind == "query" {
 			candURL = probeURL(injectPoint{target: pt.target, param: pt.param, kind: "query"}, "[PAYLOAD]")
 		}
-		// (1) Error-based.
-		for _, val := range errorPayloads {
+		// (1) Error-based, adaptive ladder order (NEXT132).
+		errTried := 0
+		ladderStopped := false
+		ladder := NewLadderQueue("ldap", ladderCandidatesFor("ldap", errorPayloads), len(errorPayloads))
+		lsig := baselineSignal(base)
+		for {
 			if confirmed || sent >= deepCap {
 				break
 			}
+			candL, reasonL, okL := ladder.Next(lsig)
+			if !okL {
+				if stopped, why := ladder.Stopped(); stopped {
+					ladderStopped = true
+					cells.degraded("ladder-stop: " + why)
+				}
+				break
+			}
+			val := candL.Text
 			sent++
+			errTried++
 			stats.Probes++
 			t0 := time.Now()
 			res := ldapDeepSend(c, scope, pt, val, approved)
 			sum := sha256.Sum256([]byte(val))
 			proof := fmt.Sprintf("magic:ldap sha256:%s param=%s kind=%s scenario=error", hex.EncodeToString(sum[:]), pt.param, pt.kind)
 			emitProbe(t0, "ldap-deep", pt.param, "magic:ldap", "magic", probeURL(injectPoint{target: pt.target, param: pt.param, kind: "query"}, val), res)
+			hit := false
+			sig := ""
+			if res != nil {
+				hit, sig = a05inj.DetectLDAPError(base.Body, res.Body)
+			}
+			outSig := deriveLadderSignal(base, res, val)
+			outcome := ladderOutcome(res, hit)
+			emitLadderRung(opts, "ldap-deep", "ldap", pt.target, pt.param, pt.kind, errTried, lsig, candL, reasonL, outcome, outSig)
+			emitProfileObservation(opts, pt.target, pt.param, pt.kind, "probe", res, outSig)
+			ladder.Feedback(candL, outcome)
+			lsig = mergeLadderSignal(lsig, outSig)
 			if res == nil {
 				continue
 			}
-			if hit, sig := a05inj.DetectLDAPError(base.Body, res.Body); hit {
+			if hit {
 				confirmed = true
+				cells.candidate("error", "LDAP error signature "+sig+" in probe response, absent in baseline")
 				stats.ErrorHits++
 				n++
 				out = append(out, cand(mkID("LDAP", n), "inj_ldap",
@@ -179,10 +217,13 @@ func RunLDAPDeepOpts(c *core.Client, inv discovery.Inventory, scope *core.Scope,
 						proof, pt.param, pt.kind, sig)))
 			}
 		}
+		if confirmed || errTried == len(errorPayloads) {
+			cells.methodDone("error")
+		}
 		// (2) Wildcard: `*` returns significantly MORE data than
 		// the baseline (the filter is evaluated, so the wildcard
 		// matches everything). A 50%+ body growth is the bar.
-		if !confirmed && sent < deepCap {
+		if !confirmed && !ladderStopped && sent < deepCap {
 			sent++
 			stats.Probes++
 			t0 := time.Now()
@@ -190,8 +231,12 @@ func RunLDAPDeepOpts(c *core.Client, inv discovery.Inventory, scope *core.Scope,
 			sum := sha256.Sum256([]byte("*"))
 			proof := fmt.Sprintf("magic:ldap sha256:%s param=%s kind=%s scenario=wildcard", hex.EncodeToString(sum[:]), pt.param, pt.kind)
 			emitProbe(t0, "ldap-deep", pt.param, "magic:ldap", "magic", probeURL(injectPoint{target: pt.target, param: pt.param, kind: "query"}, "*"), res)
+			if res != nil {
+				cells.methodDone("wildcard")
+			}
 			if res != nil && base.BodyLength > 0 && res.BodyLength > base.BodyLength*3/2 {
 				confirmed = true
+				cells.candidate("wildcard", "wildcard * returned 50%+ more data than baseline")
 				stats.WildHits++
 				n++
 				out = append(out, cand(mkID("LDAP", n), "inj_ldap",
@@ -207,7 +252,7 @@ func RunLDAPDeepOpts(c *core.Client, inv discovery.Inventory, scope *core.Scope,
 		// This proves the filter is really evaluated. The
 		// nonexistent values are 1 char, the same length as `*`,
 		// so a reflecting endpoint cannot "differ" by length alone.
-		if !confirmed && sent+2 < deepCap {
+		if !confirmed && !ladderStopped && sent+2 < deepCap {
 			sent++
 			stats.Probes++
 			t0 := time.Now()
@@ -232,10 +277,12 @@ func RunLDAPDeepOpts(c *core.Client, inv discovery.Inventory, scope *core.Scope,
 			if resNone2 == nil {
 				continue
 			}
+			cells.methodDone("boolean")
 			wildDiff := !sqliBodySimilar(resWild, resNone1)
 			noneSame := sqliBodySimilar(resNone1, resNone2)
 			if wildDiff && noneSame {
 				confirmed = true
+				cells.candidate("boolean", "wildcard differs from nonexistent values, two nonexistent values agree")
 				stats.BoolHits++
 				n++
 				sum := sha256.Sum256([]byte("*"))
@@ -249,10 +296,13 @@ func RunLDAPDeepOpts(c *core.Client, inv discovery.Inventory, scope *core.Scope,
 		}
 		if sent >= deepCap {
 			stats.Capped = true
+			cells.finish()
+			cells.remaining(refs[pi+1:], fmt.Sprintf("budget-cap: ldap-deep cap %d reached before this point was probed", deepCap))
 			skips = append(skips, fmt.Sprintf("ldap-deep: cap reached (%d)", deepCap))
 			return out, stats, skips
 		}
 	}
+	cells.finish()
 	if baseFail > 0 {
 		skips = append(skips, baselineFailSkip("ldap-deep", baseFail, len(points)))
 	}

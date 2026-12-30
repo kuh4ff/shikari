@@ -492,7 +492,7 @@ func TestRunTLSXNoHosts(t *testing.T) {
 func TestRunTestSSLMissing(t *testing.T) {
 	neutraliseToolsEnv(t)
 	skipIfWSLResolves(t, testsslBinaries...)
-	st := RunTestSSL(testScope(), []string{"https://example.com"}, t.TempDir(), nil)
+	st := RunTestSSL(discovery.Inventory{}, testScope(), []string{"https://example.com"}, t.TempDir(), nil)
 	if st.Ran || !strings.Contains(st.Note, "not installed") {
 		t.Fatalf("missing testssl must skip with not-installed, got %+v", st)
 	}
@@ -500,7 +500,7 @@ func TestRunTestSSLMissing(t *testing.T) {
 
 func TestRunTestSSLNoHTTPS(t *testing.T) {
 	neutraliseToolsEnv(t)
-	st := RunTestSSL(testScope(), []string{"http://example.com"}, t.TempDir(), nil)
+	st := RunTestSSL(discovery.Inventory{}, testScope(), []string{"http://example.com"}, t.TempDir(), nil)
 	if st.Ran || !strings.Contains(st.Note, "no in-scope HTTPS base") {
 		t.Fatalf("http-only input must skip testssl, got %+v", st)
 	}
@@ -773,7 +773,7 @@ func TestRunTestSSLLiveLocalhost(t *testing.T) {
 	}))
 	defer srv.Close()
 	s := &core.Scope{Target: "127.0.0.1", InScope: []string{"127.0.0.1"}}
-	st := RunTestSSL(s, []string{srv.URL}, t.TempDir(), nil)
+	st := RunTestSSL(discovery.Inventory{}, s, []string{srv.URL}, t.TempDir(), nil)
 	if !st.Found && (strings.Contains(st.Note, "not installed") || noWSLSkip(st.Note)) {
 		t.Skip("testssl not installed / no WSL on this machine: " + st.Note)
 	}

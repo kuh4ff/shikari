@@ -170,6 +170,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -214,7 +215,7 @@ const (
 // Caps. Stored lists are capped so a huge result cannot bloat a
 // summary file; Counts always reflect the full (pre-cap) total.
 const (
-	maxWhatWebBases = 4   // bases fingerprinted per discover --deep
+	maxWhatWebBases = 8   // bases fingerprinted per discover --deep (NEXT137: cap 4 ne IIS base kaat diya tha, tech:iis mint hi nahi hua; inventory roots alag service hain, truncation named rehta hai)
 	maxTLSXHosts    = 100 // batch08: hosts per tlsx bulk run (cap 10 truncated live surface; -c 5 pinned)
 	maxTestSSLHosts = 1   // testssl runs once, on the target root only
 	maxSSLScanHosts = 2   // hosts in the sslscan fast pass
@@ -409,7 +410,7 @@ func runResolvedToolEnv(lt linuxTool, timeout time.Duration, toleratedExit int, 
 // runResolvedToolEnvStrat is runResolvedToolEnv with a Brain v2
 // strategy (Phase C H1).
 func runResolvedToolEnvStrat(lt linuxTool, timeout time.Duration, toleratedExit int, env []string, strat *strategy.Strategy, args ...string) (out []byte, exit int, timedOut bool, err error) {
-	args = strategy.ApplyFragments(args, strat)
+	args = strategy.ApplyFragmentsFor(lt.name, args, strat)
 	argv := append(append([]string{}, lt.argv...), args...)
 	// batch09: nosqli -d carries POST default data (may hold
 	// credentials); the event argv redacts it (sqlmap --headers
@@ -714,6 +715,45 @@ func runWhatWebBase(lt linuxTool, base string, strat *strategy.Strategy) (WhatWe
 	return results[0], nil
 }
 
+// WhatWebBases is the fingerprint base list: crawl bases first,
+// then in-scope inventory roots (http before https -- https
+// roots are already TLS-probed, and the cap must not starve a
+// CMS root on another port). NEXT126: crawl-base-only meant a
+// WordPress/Joomla service on its own port was never
+// fingerprinted, so tech:wordpress/tech:joomla could not mint
+// from whatweb even with the surface live.
+func WhatWebBases(inv discovery.Inventory, s *core.Scope, crawlBases []string) []string {
+	seen := map[string]bool{}
+	var out []string
+	add := func(b string) {
+		if b == "" || seen[b] {
+			return
+		}
+		if u, err := url.Parse(b); err != nil || u.Host == "" ||
+			(s != nil && !s.HostAllowed(u.Hostname())) {
+			return
+		}
+		seen[b] = true
+		out = append(out, b)
+	}
+	for _, b := range crawlBases {
+		add(b)
+	}
+	roots := inventoryRoots(inv)
+	sort.SliceStable(roots, func(i, j int) bool {
+		hi := strings.HasPrefix(roots[i], "https://")
+		hj := strings.HasPrefix(roots[j], "https://")
+		if hi != hj {
+			return hj // http roots before https roots
+		}
+		return roots[i] < roots[j]
+	})
+	for _, r := range roots {
+		add(r)
+	}
+	return out
+}
+
 // RunWhatWeb fingerprints each crawl base with whatweb (default
 // aggression only — no -a flag, so the run stays at -a 1
 // stealthy) and writes whatweb.json under outDir (the discovery
@@ -820,6 +860,7 @@ type TLSXSummary struct {
 func parseTLSX(out []byte) []TLSXResult {
 	var hosts []TLSXResult
 	seen := map[string]bool{}
+	seenHost := map[string]bool{}
 	for _, line := range strings.Split(string(out), "\n") {
 		line = strings.TrimSpace(line)
 		if line == "" || !strings.HasPrefix(line, "{") {
@@ -831,17 +872,38 @@ func parseTLSX(out []byte) []TLSXResult {
 		}
 		host, _ := m["host"].(string)
 		host = strings.TrimSpace(host)
-		if host == "" || seen[host] {
+		if host == "" {
 			continue
 		}
-		seen[host] = true
 		r := TLSXResult{Host: host}
 		if v, ok := m["ip"].(string); ok {
 			r.IP = v
 		}
-		if v, ok := m["port"].(float64); ok {
+		// NEXT125: real tlsx emits "port":"8443" (string);
+		// float64-only read dropped it, and host-only dedup
+		// folded same-host different-port probes into one.
+		switch v := m["port"].(type) {
+		case float64:
 			r.Port = int(v)
+		case string:
+			if n, err := strconv.Atoi(strings.TrimSpace(v)); err == nil {
+				r.Port = n
+			}
 		}
+		key := host
+		if r.Port > 0 {
+			key = host + ":" + strconv.Itoa(r.Port)
+		} else if seenHost[host] {
+			// Port-less repeat of an already-probed host adds
+			// no endpoint identity -- fold it. Same host on
+			// two explicit ports stays two rows (8443/9443).
+			continue
+		}
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		seenHost[host] = true
 		if v, ok := m["tls_version"].(string); ok {
 			r.TLSVersion = v
 		}
@@ -937,7 +999,10 @@ func RunTLSX(inv discovery.Inventory, s *core.Scope, bases []string, outDir stri
 			}
 		}
 		r.SANs = sans
-		if inputSet[r.Host] {
+		// NEXT125: input hosts are host:port, tlsx reports
+		// host + port separately -- match either shape, else
+		// answered probes drop as "0 hosts answered".
+		if inputSet[r.Host] || (r.Port > 0 && inputSet[r.Host+":"+strconv.Itoa(r.Port)]) {
 			results = append(results, r)
 		}
 	}
@@ -1033,8 +1098,12 @@ func parseTestSSL(data []byte) ([]TestSSLFinding, map[string]int, error) {
 // "testssl" then "testssl.sh" (see testsslBinaries). Check
 // order is input first, binary second (Batch 3
 // most-specific-reason rule).
-func RunTestSSL(s *core.Scope, bases []string, outDir string, strat *strategy.Strategy) discovery.ToolStatus {
-	hosts := tlsHosts(discovery.Inventory{}, s, bases, maxTestSSLHosts)
+func RunTestSSL(inv discovery.Inventory, s *core.Scope, bases []string, outDir string, strat *strategy.Strategy) discovery.ToolStatus {
+	// NEXT125: inventory https endpoints feed the audit too --
+	// bases-only starved testssl on any target whose seed origin
+	// is http but which serves a real TLS surface beside it
+	// (twin 8443/9443). One host still: first https host wins.
+	hosts := tlsHosts(inv, s, bases, maxTestSSLHosts)
 	if len(hosts) == 0 {
 		return discovery.ToolStatus{Tool: "testssl", Found: false, Ran: false,
 			Note: "testssl: no in-scope HTTPS base to audit"}
@@ -1051,6 +1120,14 @@ func RunTestSSL(s *core.Scope, bases []string, outDir string, strat *strategy.St
 		if u, err := url.Parse(b); err == nil && u.Scheme == "https" && u.Host == host {
 			target = b
 			break
+		}
+	}
+	if target == "" {
+		for _, ep := range inv.Endpoints {
+			if u, err := url.Parse(ep.URL); err == nil && u.Scheme == "https" && u.Host == host {
+				target = ep.URL
+				break
+			}
 		}
 	}
 	if target == "" {

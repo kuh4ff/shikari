@@ -36,10 +36,10 @@ var multiflowCheckpointIdx = map[string]int{
 var multiflowProducerMissingKinds = map[string]bool{
 	"file.staged:*": true,
 	"cidr.in-scope": true,
-	// Gaps lane: key presence producer wire hai; sirf ye do
-	// seed naam bina registry identity ke named baki hain.
-	"key:passive-sources":   true,
-	"key:findomain-sources": true,
+	// Gaps lane: key presence producer wire hai; sirf
+	// passive-sources bina registry identity ke named
+	// baki hai (findomain NEXT116 env producer ban gaya).
+	"key:passive-sources": true,
 }
 
 type multiflowAccountRecord struct {

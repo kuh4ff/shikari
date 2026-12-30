@@ -37,7 +37,13 @@ type surfaceChainsData struct {
 // the gap instead of inventing zeros.
 func loadSurfaceChains(runDir string) *surfaceChainsData {
 	d := &surfaceChainsData{HopHost: map[string]string{}}
-	if data, err := os.ReadFile(filepath.Join(runDir, "surface-coverage.json")); err == nil {
+	// NEXT139: bundle regen me journal/ copy padho, warna
+	// chain/surface gin-ti regen par gayab ho jaayegi.
+	surfaceData, surfaceErr := os.ReadFile(filepath.Join(runDir, "surface-coverage.json"))
+	if surfaceErr != nil {
+		surfaceData, surfaceErr = os.ReadFile(filepath.Join(runDir, "journal", "surface-coverage.json"))
+	}
+	if data, err := surfaceData, surfaceErr; err == nil {
 		var led surfaceLedger
 		if json.Unmarshal(data, &led) == nil {
 			led.Target = redactBundleText(led.Target)
@@ -47,7 +53,17 @@ func loadSurfaceChains(runDir string) *surfaceChainsData {
 			d.Surface = &led
 		}
 	}
-	if rep, ok := loadChainLoopReport(runDir); ok {
+	rep, ok := loadChainLoopReport(runDir)
+	if !ok {
+		// Bundle journal/ copy (regen).
+		if data, err := os.ReadFile(filepath.Join(runDir, "journal", "chains.json")); err == nil {
+			var jr chainLoopReport
+			if json.Unmarshal(data, &jr) == nil {
+				rep, ok = &jr, true
+			}
+		}
+	}
+	if ok {
 		rep.Target = redactBundleText(rep.Target)
 		for i := range rep.Hosts {
 			rep.Hosts[i].Host = redactBundleText(rep.Hosts[i].Host)
@@ -92,8 +108,8 @@ func (d *surfaceChainsData) coverageSuffix() string {
 	if d.Chains == nil {
 		b.WriteString(" | chains: no chains.json in run dir")
 	} else {
-		fmt.Fprintf(&b, " | chains: %d distinct hops evidenced, %d confirmed, %d ready next hops, %d blocked hops",
-			d.Chains.DistinctHopsEvidenced, d.Chains.DistinctHopsConfirmed, len(d.Ready), len(d.Blocked))
+		fmt.Fprintf(&b, " | chains: %d distinct hops evidenced, %d confirmed, %d refuted, %d ready next hops, %d blocked hops, %d cell-evidenced hops, %d chain hypotheses planned",
+			d.Chains.DistinctHopsEvidenced, d.Chains.DistinctHopsConfirmed, d.Chains.DistinctHopsRefuted, len(d.Ready), len(d.Blocked), d.Chains.DistinctHopsCellEvid, d.Chains.ChainHypothesesPlanned)
 	}
 	return b.String()
 }
@@ -120,6 +136,9 @@ func (d *surfaceChainsData) counts() map[string]int {
 		out["chains_ready_hops"] = len(d.Ready)
 		out["chains_blocked_hops"] = len(d.Blocked)
 		out["chains_touched"] = d.Chains.DistinctChainsTouched
+		out["chains_hops_refuted"] = d.Chains.DistinctHopsRefuted
+		out["chains_hops_cell_evidenced"] = d.Chains.DistinctHopsCellEvid
+		out["chain_hypotheses_planned"] = d.Chains.ChainHypothesesPlanned
 	}
 	return out
 }
@@ -168,9 +187,11 @@ func (d *surfaceChainsData) chainLines() []string {
 	}
 	c := d.Chains
 	lines := []string{
-		fmt.Sprintf("Phase %s: %d distinct candidates, %d mapped to chain hops, %d unmapped; %d distinct chains touched, %d hops evidenced, %d hops confirmed. Only validate-confirmed candidates confirm a hop; info-severity notes never evidence one.",
+		fmt.Sprintf("Phase %s: %d distinct candidates, %d mapped to chain hops, %d unmapped; %d distinct chains touched, %d hops evidenced, %d hops confirmed, %d hops refuted. Cells %d distinct (candidate-mapped %d, shape-off %d, proven-clean %d, gap %d, unmapped %d), cell-evidenced hops %d, chain hypotheses planned %d (deduped %d). Only validate-confirmed candidates confirm a hop; candidate cell evidences, proven-clean cell refutes, cell kabhi confirm nahi karta; info-severity notes never evidence one.",
 			c.Phase, c.DistinctCandidates, c.MappedCandidates, c.UnmappedCandidates,
-			c.DistinctChainsTouched, c.DistinctHopsEvidenced, c.DistinctHopsConfirmed),
+			c.DistinctChainsTouched, c.DistinctHopsEvidenced, c.DistinctHopsConfirmed, c.DistinctHopsRefuted,
+			c.DistinctCells, c.CellCandidateMapped, c.CellCandidateShapeOff, c.CellClean, c.CellGap, c.CellUnmapped,
+			c.DistinctHopsCellEvid, c.ChainHypothesesPlanned, c.ChainHypothesesDeduped),
 	}
 	for _, nh := range d.Ready {
 		lines = append(lines, fmt.Sprintf("ready next hop: %s/%s hunter %s host %s (queued; runs only if its module is selected and approve gates pass)", nh.ChainID, nh.StepID, nh.Hunter, d.HopHost[nh.ChainID+"/"+nh.StepID]))

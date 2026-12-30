@@ -181,6 +181,17 @@ type bundleModel struct {
 	Subdomains               subdomainSummary
 	EndpointsRaw             int
 	EndpointPaths            []string
+	Cells                    cellBundleData    // NEXT124 (Ledgers.Cells ki copy, ek load source)
+	Profiles                 profileBundleData // NEXT126 (Ledgers.Profiles ki copy)
+	Ledgers                  ledgerBundleData  // NEXT139 7-ledger folded model, ek source
+	// NEXT143: combined-impact + contract-starved section
+	// hisaab (validate/chains.json se; absent = jaanch nahi
+	// hui named, khaali-clean nahi).
+	CombinedImpact  *combinedImpactReport
+	StarvedNames    []string
+	StarvedUnknown  string
+	DistinctStarved int
+	StarvedPresent  bool
 }
 
 // approvals is the recorded approval state for registry
@@ -192,12 +203,35 @@ func (m *bundleModel) approvals() runApprovals {
 	return runApprovals{PayloadArmed: m.PayloadArmed, Source: m.PayloadApprovalSource, AutoApprove: m.AutoApprove, Resolution: m.Resolution, Scheduling: m.Scheduling}
 }
 
-// loadResolutionSnapshot reads install-consent.json (run dir,
-// then bundle journal/ dir) into per-tool hunt-time verdicts.
-// Installed-during-hunt overrides the plan's missing lane;
-// failed installs stay missing. A record with no verdicts at
-// all (plan-unavailable, empty) returns nil.
+// loadResolutionSnapshot reads the hunt-time resolution
+// verdicts. NEXT122: full-catalog resolution-snapshot.json
+// pehle (subset se alag, 152/152), install-consent record ke
+// Installed/Failed uspar merge. Snapshot absent (purana run) =
+// install-consent plan fallback, subset jitna hi cover karega
+// aur baaki row report-time inference named rahengi.
+// Installed-during-hunt overrides the missing lane; failed
+// installs stay missing. No verdicts at all returns nil.
 func loadResolutionSnapshot(runDir string) *resolutionSnapshot {
+	if full := loadFullResolutionSnapshot(runDir); full != nil {
+		for _, rel := range []string{"install-consent.json", filepath.Join("journal", "install-consent.json")} {
+			var rec installConsentRecord
+			if !readJSONFile(filepath.Join(runDir, rel), &rec) {
+				continue
+			}
+			for name := range rec.Failed {
+				full.Missing[strings.ToLower(name)] = true
+				delete(full.Present, strings.ToLower(name))
+			}
+			for _, name := range rec.Installed {
+				key := strings.ToLower(name)
+				full.Present[key] = true
+				delete(full.Missing, key)
+				delete(full.PlatformBlocked, key)
+			}
+			break
+		}
+		return full
+	}
 	for _, rel := range []string{"install-consent.json", filepath.Join("journal", "install-consent.json")} {
 		var rec installConsentRecord
 		if !readJSONFile(filepath.Join(runDir, rel), &rec) {
@@ -210,6 +244,7 @@ func loadResolutionSnapshot(runDir string) *resolutionSnapshot {
 			Source:          rel,
 			Generated:       rec.Generated,
 			GOOS:            rec.Plan.GOOS,
+			CatalogTotal:    rec.Plan.CatalogTotal,
 		}
 		for _, name := range rec.Plan.PresentNames {
 			snap.Present[strings.ToLower(name)] = true
@@ -580,6 +615,25 @@ func loadBundleModel(opts bundleOptions) (*bundleModel, error) {
 	var findings, cands []core.Candidate
 	readJSONFile(filepath.Join(runDir, "findings.json"), &findings)
 	readJSONFile(filepath.Join(runDir, "candidates.json"), &cands)
+	// NEXT139 bundle regen: findings.json object roop se
+	// partitions wapas banao, target/endpoints bhi wahi se.
+	bundleFindings := loadBundleFindingsFilePtr(runDir)
+	if bundleFindings != nil {
+		if len(findings) == 0 {
+			findings = candidatesFromBundleFindings(bundleFindings.Findings)
+		}
+		if len(cands) == 0 {
+			cands = candidatesFromBundleFindings(bundleFindings.Candidates)
+		}
+		if m.Target == "unknown-target" && bundleFindings.Target != "" {
+			m.Target = redactBundleText(bundleFindings.Target)
+		}
+		if m.Endpoints == 0 && bundleFindings.EndpointsDistinct > 0 {
+			m.Endpoints = bundleFindings.EndpointsDistinct
+			m.EndpointsRaw = bundleFindings.EndpointsRaw
+			m.EndpointPaths = bundleFindings.EndpointPaths
+		}
+	}
 	m.RawFindings, m.RawCands = len(findings), len(cands)
 	findings, _ = dedupCandidates(findings)
 	cands, _ = dedupCandidates(cands)
@@ -659,6 +713,21 @@ func loadBundleModel(opts bundleOptions) (*bundleModel, error) {
 	}
 	m.Rejected = loadVerdictRows("rejected.json", "rejected")
 	m.NeedsReview = loadVerdictRows("needs-review.json", "needs-review")
+	if bundleFindings != nil {
+		if len(m.Rejected) == 0 {
+			for _, f := range bundleFindings.Rejected {
+				bf := toBundleFinding(candidateFromBundleFinding(f), "rejected", f.Reason)
+				bf.InfoDemoted = strings.HasPrefix(f.Reason, "info-advisory")
+				m.Rejected = append(m.Rejected, bf)
+			}
+		}
+		if len(m.NeedsReview) == 0 {
+			for _, f := range bundleFindings.NeedsReview {
+				m.NeedsReview = append(m.NeedsReview,
+					toBundleFinding(candidateFromBundleFinding(f), "needs-review", f.Reason))
+			}
+		}
+	}
 	// Partition: a row validate rejected (or parked needs-review)
 	// is not also an unconfirmed candidate. The old bundle listed
 	// 36 findings in both lists; distinct partitions must sum to
@@ -780,11 +849,48 @@ func loadBundleModel(opts bundleOptions) (*bundleModel, error) {
 	registryTruthPass(m)
 	reconcileScorecardFromRegistry(m)
 	m.SurfaceChains = loadSurfaceChains(runDir)
+	{ // NEXT143 section hisaab load
+		var ci combinedImpactReport
+		if readJSONFile(filepath.Join(runDir, "combined-impact.json"), &ci) {
+			m.CombinedImpact = &ci
+		}
+		var chainsDoc struct {
+			DistinctStarved int `json:"distinct_starved_hunters"`
+			Hosts           []struct {
+				Host           string   `json:"host"`
+				StarvedHunters []string `json:"starved_hunters"`
+				StarvedUnknown string   `json:"starved_unknown"`
+			} `json:"hosts"`
+		}
+		if readJSONFile(filepath.Join(runDir, "chains.json"), &chainsDoc) {
+			m.StarvedPresent = true
+			m.DistinctStarved = chainsDoc.DistinctStarved
+			seen := map[string]bool{}
+			for _, h := range chainsDoc.Hosts {
+				if h.StarvedUnknown != "" && m.StarvedUnknown == "" {
+					m.StarvedUnknown = h.StarvedUnknown
+				}
+				for _, n := range h.StarvedHunters {
+					key := h.Host + "|" + n
+					if !seen[key] {
+						seen[key] = true
+						m.StarvedNames = append(m.StarvedNames, key)
+					}
+				}
+			}
+			sort.Strings(m.StarvedNames)
+		}
+	}
 	jc := m.Journal.counts()
 	rc := registryCounts(m.Registry)
 	m.Coverage += fmt.Sprintf(" | journal: %d records, %d distinct (kind+name), %d distinct tools (canonical bare tool names from tool records, path/.exe variants folded) | registry: %d rows accounted (%s)",
 		jc["journal_records"], jc["journal_distinct"], jc["journal_distinct_tools"],
 		rc["registry_rows"], registryStatusHeadline(m.Registry))
+	if m.Journal != nil && m.Journal.Epoch != nil {
+		m.Coverage += " | " + m.Journal.Epoch.Note
+	} else {
+		m.Coverage += " | journal epoch: no boundary record in run dir (pre-NEXT122 run) -- journal cumulative fold hai, per-hunt hisaab alag sabit nahi"
+	}
 	m.Coverage += unmappedCandidateNote(m)
 	m.Coverage += " | " + m.Health.headline()
 	if warn := m.Subdomains.warnLine(); warn != "" {
@@ -792,6 +898,9 @@ func loadBundleModel(opts bundleOptions) (*bundleModel, error) {
 	}
 	m.Coverage += m.SurfaceChains.coverageSuffix()
 	m.Coverage += coverageTruthSuffix(runDir) // Lane D
+	m.Ledgers = loadLedgerBundle(runDir)      // NEXT139 7 ledger epoch-sliced ek baar
+	m.Cells = m.Ledgers.Cells
+	m.Profiles = m.Ledgers.Profiles
 	loadReportSections(m, runDir)
 	m.Narrative = deterministicNarrative(m)
 	m.AINarrative, m.AINote = aiNarrative(runDir, m, opts)
@@ -1246,6 +1355,13 @@ func generateReportBundle(opts bundleOptions) (string, error) {
 	} else {
 		m.DownloadsSrc = "explicit --bundle-out/--out root"
 	}
+	// Band-verify fix (NEXT139 C-A11/D6) fail-closed: regen
+	// ka out root source bundle ke andar ho to naya bundle
+	// source ko mutate karega aur uska manifest files-2
+	// tootega -- named error, aadha bundle nahi.
+	if isReportBundleDir(opts.RunDir) && pathInsideDir(opts.RunDir, root) {
+		return "", fmt.Errorf("report bundle: out root %s source bundle %s ke andar hai -- regen source bundle ko mutate nahi karega; --bundle-out source ke bahar do", root, opts.RunDir)
+	}
 	stamp := m.GeneratedAt.Format("20060102-150405")
 	dirName := fmt.Sprintf("%s-%s-%s", slugify(m.Target), m.RunID, stamp)
 	if !m.Freshness.Final {
@@ -1336,10 +1452,21 @@ func generateReportBundle(opts bundleOptions) (string, error) {
 			files[name] = data
 		}
 		files["journal/run-journal.jsonl"] = journalJSONL(m.Journal.Records)
+		epochBlock := map[string]any{"recorded": false, "note": "no hunt-epochs.jsonl boundary in run dir (pre-NEXT122 run): journal cumulative fold, per-hunt hisaab alag sabit nahi"}
+		if m.Journal.Epoch != nil {
+			epochBlock = map[string]any{
+				"recorded": true, "epoch_id": m.Journal.Epoch.Epoch.EpochID,
+				"cycle_start":         m.Journal.Epoch.CycleStart,
+				"started_at":          m.Journal.Epoch.Epoch.StartedAt,
+				"previous_hunt_lines": m.Journal.Epoch.Previous,
+				"note":                m.Journal.Epoch.Note,
+			}
+		}
 		regJSON, rerr := json.MarshalIndent(map[string]any{
 			"schema_version": 1, "rows": m.Registry,
 			"counts": registryCounts(m.Registry),
-			"note":   "every registry row accounted: ran/degraded-empty/skipped/blocked/failed/timeout/starved:no-surface/not-applicable/no-record with reason; headline categories sum to registry_rows; zero silent absence",
+			"epoch":  epochBlock,
+			"note":   "every registry row accounted: ran/degraded-empty/skipped/blocked/failed/timeout/starved:no-surface/blocked:approve/not-applicable/no-record with reason; headline categories sum to registry_rows; zero silent absence; ran row runs>=1 (candidate-attributed runs=1 named in reason)",
 		}, "", "  ")
 		if rerr != nil {
 			return "", rerr
@@ -1421,29 +1548,15 @@ func generateReportBundle(opts bundleOptions) (string, error) {
 		return "", err
 	}
 	for name, data := range files {
-		if err := scanBundleBytes(name, data); err != nil {
+		if err := secretScanSurface(name, string(data)); err != nil {
 			return "", err
 		}
 	}
 	// Manifest + SHA256SUMS (hashes over every other file).
-	names := make([]string, 0, len(files))
-	for n := range files {
-		names = append(names, n)
-	}
-	sort.Strings(names)
-	type fileEntry struct {
-		Name   string `json:"name"`
-		Bytes  int    `json:"bytes"`
-		SHA256 string `json:"sha256"`
-	}
-	var entries []fileEntry
-	var sums strings.Builder
-	for _, n := range names {
-		sum := sha256.Sum256(files[n])
-		h := hex.EncodeToString(sum[:])
-		entries = append(entries, fileEntry{Name: n, Bytes: len(files[n]), SHA256: h})
-		fmt.Fprintf(&sums, "%s  %s\n", h, n)
-	}
+	// NEXT139 A11: entries files map se, manifest/SHA256SUMS
+	// baad me judte hain isliye entries = kul file - 2;
+	// assertManifestShape disk write se pehle band karega.
+	entries, sums := manifestEntries139(files)
 	manifest, err := json.MarshalIndent(map[string]any{
 		"schema_version": 1, "tool": "SHIKARI", "version": m.Version,
 		"target": m.Target, "run_id": m.RunID,
@@ -1478,13 +1591,22 @@ func generateReportBundle(opts bundleOptions) (string, error) {
 		"pdf_renderer": "stdlib PDF writer behind Renderer interface (maroto v2 deferred: offline dependency/licence audit)",
 		"book_version": bookVersion,
 		"book":         bookSt,
-		"files":        entries,
+		// NEXT139 ledger counts + snapshot + stale/legacy.
+		"ledger_counts":            ledgerManifestCounts(m),
+		"resolution_snapshot":      resolutionSnapshotManifest(m),
+		"chains_stale":             chainsStale(m),
+		"ledger_legacy_cumulative": ledgerLegacyNames(m),
+		"files":                    entries,
 	}, "", "  ")
 	if err != nil {
 		return "", err
 	}
 	files["manifest.json"] = append(manifest, '\n')
-	files["SHA256SUMS"] = []byte(sums.String())
+	files["SHA256SUMS"] = []byte(sums)
+	// A11 manifest shape: aadha bundle disk par nahi.
+	if err := assertManifestShape(entries, files, sums); err != nil {
+		return "", err
+	}
 
 	for name, data := range files {
 		// Bundle file names derive partly from run-dir data
@@ -1528,6 +1650,11 @@ func journalNotes(m *bundleModel) []string {
 		return []string{"no run journal in run dir"}
 	}
 	notes := append([]string{}, m.Journal.ArtifactNotes...)
+	if m.Journal.Epoch != nil {
+		notes = append(notes, m.Journal.Epoch.Note)
+	} else {
+		notes = append(notes, "journal epoch: no boundary record (pre-NEXT122 run) -- cumulative fold, per-hunt hisaab named-unavailable")
+	}
 	notes = append(notes, "report generated from run journal: journal/run-journal.jsonl is the record set; full logs in journal/*.jsonl, raw tool output in journal/artifacts/")
 	return notes
 }
@@ -1543,6 +1670,10 @@ func bundleLedgerFiles(m *bundleModel, runDir string) (map[string][]byte, map[st
 	var ledger []byte
 	for _, cand := range []string{"flow-decisions.jsonl", filepath.Join("discovery", "flow-decisions.jsonl")} {
 		if data, err := os.ReadFile(filepath.Join(runDir, cand)); err == nil && len(data) > 0 {
+			// NEXT122: routing ledger current cycle sliced.
+			if cand == "flow-decisions.jsonl" {
+				data = epochSliceLines(data, resolveEpochWindow(runDir).epochSkipLines(runDir, cand))
+			}
 			ledger = []byte(redactArtifactText("journal/routing-ledger.jsonl", data))
 			break
 		}
@@ -1606,6 +1737,22 @@ func bundleLedgerFiles(m *bundleModel, runDir string) (map[string][]byte, map[st
 	holeJSON, _ := json.MarshalIndent(holes, "", "  ")
 	files["coverage-holes.json"] = append(holeJSON, '\n')
 	files["journal/coverage-holes.json"] = append(holeJSON, '\n')
+	// NEXT122: resolution snapshot + epoch boundaries bundle me,
+	// taaki regeneration wahi hunt-time verdict + per-hunt
+	// window padhe. Absent = named not-recorded.
+	for _, name := range []string{resolutionSnapshotFile, huntEpochsFile} {
+		copied := false
+		for _, cand := range []string{name, filepath.Join("journal", name)} {
+			if data, err := os.ReadFile(filepath.Join(runDir, cand)); err == nil && len(data) > 0 {
+				files["journal/"+name] = []byte(redactArtifactText("journal/"+name, data))
+				copied = true
+				break
+			}
+		}
+		if !copied {
+			files["journal/"+name] = []byte("{\"status\":\"not-recorded\",\"reason\":\"" + name + " missing in run dir (pre-NEXT122 run); hunt-time snapshot/epoch proof unavailable, registry rows keep named fallback\"}\n")
+		}
+	}
 	for _, name := range []string{"missing-tools.json", "deferred-discover.json", "install-consent.json"} {
 		for _, cand := range []string{name, filepath.Join("discovery", name)} {
 			if data, err := os.ReadFile(filepath.Join(runDir, cand)); err == nil && len(data) > 0 {
@@ -1641,6 +1788,10 @@ func bundleLedgerFiles(m *bundleModel, runDir string) (map[string][]byte, map[st
 		copied := false
 		for _, cand := range []string{"multiflow-accounting.jsonl", filepath.Join("journal", "multiflow-accounting.jsonl"), filepath.Join("discovery", "multiflow-accounting.jsonl")} {
 			if data, err := os.ReadFile(filepath.Join(runDir, cand)); err == nil && len(data) > 0 {
+				// NEXT122: multiflow ledger current cycle sliced.
+				if cand == "multiflow-accounting.jsonl" {
+					data = epochSliceLines(data, resolveEpochWindow(runDir).epochSkipLines(runDir, cand))
+				}
 				files["journal/multiflow-accounting.jsonl"] = []byte(redactArtifactText("journal/multiflow-accounting.jsonl", data))
 				copied = true
 				break
@@ -1703,10 +1854,89 @@ func bundleLedgerFiles(m *bundleModel, runDir string) (map[string][]byte, map[st
 	} else {
 		files["journal/manual-tasks.jsonl"] = []byte("{\"status\":\"not-recorded\",\"reason\":\"manual-tasks.jsonl missing in run dir (manual panel not used this run); manual task proof unavailable\"}\n")
 	}
+	// NEXT139: 7 report-main ledger + attestation ship.
+	// Epoch-sliced, redacted, absent named not-recorded;
+	// manifest hash files map se apne aap lagega.
+	for name, data := range shipLedgerBundleFiles(m) {
+		files[name] = data
+	}
 	return files, counts, len(holes)
 }
 
+// assertRegistryAccounting is the NEXT122 registry gate:
+// headline categories sum to the row count, duplicate id 0,
+// har row par reason/named_state/next_action non-empty, koi
+// row ran+runs=0 nahi, aur full-catalog snapshot maujud ho to
+// report-time inference row 0. Bundle inme se kuch bhi tode to
+// generation fail -- kagaz par 274 judna kaafi nahi.
+func assertRegistryAccounting(rows []registryRow, snap *resolutionSnapshot) error {
+	if len(rows) == 0 {
+		return fmt.Errorf("bundle registry assertion: registry rows 0")
+	}
+	seen := map[string]bool{}
+	byStatus := map[string]int{}
+	tools, hunters := 0, 0
+	var inferenceRows []string
+	for _, r := range rows {
+		key := r.Kind + "|" + strings.ToLower(r.ID)
+		if seen[key] {
+			return fmt.Errorf("bundle registry assertion: duplicate registry row %s (%s)", r.ID, r.Kind)
+		}
+		seen[key] = true
+		byStatus[r.Status]++
+		switch r.Kind {
+		case "tool":
+			tools++
+		case "hunter":
+			hunters++
+		default:
+			return fmt.Errorf("bundle registry assertion: row %s kind %q unknown", r.ID, r.Kind)
+		}
+		if strings.TrimSpace(r.Reason) == "" || strings.TrimSpace(r.NamedState) == "" || strings.TrimSpace(r.NextAction) == "" {
+			return fmt.Errorf("bundle registry assertion: row %s khali reason/named_state/next_action (status %s)", r.ID, r.Status)
+		}
+		if r.Status == "ran" && r.Runs == 0 {
+			return fmt.Errorf("bundle registry assertion: row %s status=ran runs=0 (candidate-attribution bina runs)", r.ID)
+		}
+		if strings.Contains(r.Reason, "no hunt-time resolution snapshot") {
+			inferenceRows = append(inferenceRows, r.ID)
+		}
+	}
+	if snap != nil && tools > 0 && snap.CatalogTotal >= tools && len(inferenceRows) > 0 {
+		return fmt.Errorf("bundle registry assertion: %d row report-time PATH inference se bani (%s) jabki full hunt-time snapshot (catalog %d) maujud hai",
+			len(inferenceRows), strings.Join(inferenceRows, ","), snap.CatalogTotal)
+	}
+	sum := 0
+	for _, n := range byStatus {
+		sum += n
+	}
+	if sum != len(rows) || tools+hunters != len(rows) {
+		return fmt.Errorf("bundle registry assertion: status sum %d / tools+hunters %d != rows %d", sum, tools+hunters, len(rows))
+	}
+	return nil
+}
+
 func assertBundleCounts(m *bundleModel, files map[string][]byte) error {
+	// NEXT122 registry gate pehle: sum/reason/ran-runs/snapshot.
+	if err := assertRegistryAccounting(m.Registry, m.Resolution); err != nil {
+		return err
+	}
+	// NEXT124 cell gate: distinct-cell sum judna chahiye,
+	// khaali wajah 0, chain verified (absent ledger = named
+	// gap in section, purana bundle fail nahi).
+	if err := assertCellBundle(m); err != nil {
+		return err
+	}
+	// NEXT126 profile gate: distinct sum judna, khaali
+	// provenance 0, chain verified (absent = named gap).
+	if err := assertProfileBundle(m); err != nil {
+		return err
+	}
+	// NEXT139 ledger gate A1-A10+A12: ladder/budget
+	// fail-closed, section gin-ti = bundle journal gin-ti.
+	if err := assertLedgerBundle(m, files); err != nil {
+		return err
+	}
 	// JSON count
 	var fj struct {
 		Counts struct {
@@ -1861,7 +2091,7 @@ func assertBundleCounts(m *bundleModel, files map[string][]byte) error {
 			return fmt.Errorf("bundle count assertion: findings.json %s is null, want []", key)
 		}
 	}
-	for _, section := range []string{"## Multiflow", "## Auto-approve", "## AI pipeline", "## Manual tasks", "## Payable", "Payable: 0 claimed", "## API keys", "Luna/AI:", "## Auth readiness", "## Budgets and checkpoints", "## WSL and tool errors", "## Secret-output proof", "## Validation and chains"} {
+	for _, section := range []string{"## Multiflow", "## Auto-approve", "## AI pipeline", "## Manual tasks", "## Payable", "Payable: 0 claimed", "## API keys", "Luna/AI:", "## Auth readiness", "## Budgets and checkpoints", "## WSL and tool errors", "## Secret-output proof", "## Validation and chains", "## Cell ledger", "## Hypotheses", "## Endpoint profiles", "## Adaptive ladder", "## Budget allocator", "## Chains -- live", "## Patterns"} {
 		if !strings.Contains(string(md), section) {
 			return fmt.Errorf("bundle count assertion: report.md missing section %q", section)
 		}
@@ -2395,6 +2625,18 @@ func maybeGenerateReportBundleSnapshot(args []string, runDir, target, phase stri
 	if outRoot == "" {
 		outRoot = bundleOutRootFor(args, runDir)
 	}
+	// Band-verify fix (NEXT139 C-A11/D6): source bundle
+	// read-only -- proof/error kagaz reports/ me source ke
+	// andar nahi ghusega; wajah stdout + return error me
+	// named rehti hai.
+	fromBundle := isReportBundleDir(runDir)
+	persistBundleError := func(wrapped error) {
+		if fromBundle {
+			fmt.Println("report bundle: source bundle read-only, error kagaz source me nahi likha")
+			return
+		}
+		writeBundleError(runDir, phase, wrapped)
+	}
 	dir, err := generateReportBundle(bundleOptions{
 		RunDir: runDir, OutRoot: outRoot, Phase: phase, Snapshot: snapshot,
 		Target: target, AIEnabled: enabled, AIModel: model,
@@ -2405,14 +2647,14 @@ func maybeGenerateReportBundleSnapshot(args []string, runDir, target, phase stri
 		fmt.Printf("ERROR report bundle failed: %s\n", core.Redact(err.Error()))
 		wrapped := fmt.Errorf("report bundle failed: %w", err)
 		// Report P0: wajah session me persist, stdout me nahi.
-		writeBundleError(runDir, phase, wrapped)
+		persistBundleError(wrapped)
 		return "", wrapped
 	}
 	// Report P0: bundle landed -- proof on disk (dir verified)
 	// so TUI freshness can assert it instead of assuming.
 	if _, serr := os.Stat(filepath.Join(dir, "report.md")); serr != nil {
 		wrapped := fmt.Errorf("report bundle failed: bundle dir %s landed without report.md: %w", dir, serr)
-		writeBundleError(runDir, phase, wrapped)
+		persistBundleError(wrapped)
 		return "", wrapped
 	}
 	// Lane C ALLRUN: on-disk verify -- har registry row ka excerpt
@@ -2420,10 +2662,14 @@ func maybeGenerateReportBundleSnapshot(args []string, runDir, target, phase stri
 	// on what landed, not only the in-memory pre-write assertion.
 	if verr := verifyReportToolExcerpts(dir); verr != nil {
 		wrapped := fmt.Errorf("report bundle failed: %w", verr)
-		writeBundleError(runDir, phase, wrapped)
+		persistBundleError(wrapped)
 		return "", wrapped
 	}
-	writeBundleProof(runDir, dir, phase)
+	if fromBundle {
+		fmt.Println("report bundle: source bundle read-only, proof kagaz source me nahi likha")
+	} else {
+		writeBundleProof(runDir, dir, phase)
+	}
 	if _, final := normaliseBundlePhase(phase); !final {
 		fmt.Printf("report bundle INTERIM (hunt end, before validate/report -- not final): %s\n", dir)
 	} else {
@@ -2443,6 +2689,12 @@ func maybeGenerateReportBundleSnapshot(args []string, runDir, target, phase stri
 // user set SHIKARI_DOWNLOADS_DIR.
 func bundleOutRootFor(args []string, runDir string) string {
 	if os.Getenv("SHIKARI_DOWNLOADS_DIR") != "" {
+		return ""
+	}
+	// Band-verify fix (NEXT139 C-A11/D6): source bundle ke
+	// andar reports-bundle/ nest karna source mutation hai --
+	// regen bundle Downloads resolution se bahar banega.
+	if isReportBundleDir(runDir) {
 		return ""
 	}
 	if flagVal(args, "--run", "") == "" && flagVal(args, "--dir", "") == "" {

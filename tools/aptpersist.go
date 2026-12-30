@@ -836,12 +836,46 @@ func fixPrefixNikto(root string) {
 	}
 }
 
+// fixPrefixSearchsploit rewrites the exploitdb rc inside the
+// apt-extract prefix (NEXT138, nikto pattern). searchsploit
+// only looks for $HOME/.searchsploit_rc, /etc/searchsploit_rc
+// or .searchsploit_rc next to the script -- the prefix copy at
+// etc/searchsploit_rc is invisible to all three, and its
+// path_array entries are absolute /usr/share/exploitdb(-papers)
+// besides. NEXT137 journal: every product lookup exit 1
+// "Could not find: rc_file". Rewrite etc/searchsploit_rc to
+// prefix paths AND drop the same content at
+// usr/bin/.searchsploit_rc (the script-dir location
+// searchsploit actually reads). The launcher additionally
+// regenerates the script-dir rc from $ROOT on each run, so a
+// moved prefix / SHIKARI_TOOLS_APT_ROOT override stays correct.
+func fixPrefixSearchsploit(root string) {
+	p := filepath.Join(root, "etc", "searchsploit_rc")
+	data, err := os.ReadFile(p)
+	if err != nil {
+		return
+	}
+	patched := strings.ReplaceAll(string(data),
+		"/usr/share/exploitdb-papers", filepath.Join(root, "usr", "share", "exploitdb-papers"))
+	patched = strings.ReplaceAll(patched,
+		"/usr/share/exploitdb", filepath.Join(root, "usr", "share", "exploitdb"))
+	patched = collapseDoubledRoot(patched, root)
+	if patched != string(data) {
+		_ = os.WriteFile(p, []byte(patched), 0o644)
+	}
+	scriptRC := filepath.Join(root, "usr", "bin", ".searchsploit_rc")
+	if err := os.MkdirAll(filepath.Dir(scriptRC), 0o755); err == nil {
+		_ = os.WriteFile(scriptRC, []byte(patched), 0o644)
+	}
+}
+
 func writeAptLauncher(entry *Tool, realRel string) (string, error) {
 	fixPrefixJvmSymlinks(AptRootDir())
 	fixPrefixJavaWrappers(AptRootDir())
 	fixPrefixMetasploitRuby(AptRootDir())
 	fixPrefixUrlcrazy(AptRootDir())
 	fixPrefixNikto(AptRootDir())
+	fixPrefixSearchsploit(AptRootDir())
 	dest := filepath.Join(BundledDir(), entry.Binary)
 	var b strings.Builder
 	b.WriteString("#!/bin/sh\n")
@@ -921,6 +955,19 @@ func writeAptLauncher(entry *Tool, realRel string) (string, error) {
 		if key, _, ok := strings.Cut(kv, "="); ok && key != "" {
 			fmt.Fprintf(&b, "export %s\n", key)
 		}
+	}
+	if entry.Binary == "searchsploit" {
+		// NEXT138 relocated rc: searchsploit reads
+		// .searchsploit_rc next to the script (usr/bin), never
+		// the prefix etc/. Regenerate it from $ROOT each run
+		// so the path_array entries track the actual prefix
+		// (moved repo / apt-root override), papers first so
+		// the shorter exploitdb prefix cannot shadow it.
+		b.WriteString("if [ -f \"$ROOT/etc/searchsploit_rc\" ]; then\n")
+		// Quote-anchored: an already prefix-patched etc rc
+		// (fixPrefixSearchsploit) must not double the root.
+		b.WriteString("  sed -e \"s|\\\"/usr/share/exploitdb-papers|\\\"$ROOT/usr/share/exploitdb-papers|g\" -e \"s|\\\"/usr/share/exploitdb|\\\"$ROOT/usr/share/exploitdb|g\" \"$ROOT/etc/searchsploit_rc\" > \"$ROOT/usr/bin/.searchsploit_rc.tmp\" 2>/dev/null && mv \"$ROOT/usr/bin/.searchsploit_rc.tmp\" \"$ROOT/usr/bin/.searchsploit_rc\"\n")
+		b.WriteString("fi\n")
 	}
 	if shareDir, ok := aptRelocatedScripts[entry.Binary]; ok {
 		// Relocated copy: rewrite the hardcoded /usr/share dir

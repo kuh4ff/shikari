@@ -168,8 +168,8 @@ func TestNext30CensusGenericOnlyNA(t *testing.T) {
 	// 27->24 generic-only); the NEXT30 NA map below is
 	// historical, current map is next32GenericOnlyNA in
 	// orch_next32_test.go.
-	if len(specific) != 128 {
-		t.Fatalf("specific=%d, want 128 distinct (NEXT32)", len(specific))
+	if len(specific) != 145 {
+		t.Fatalf("specific=%d, want 145 distinct (NEXT119 P3/P4 teen) (NEXT32)", len(specific))
 	}
 	var genericOnly []string
 	for tool := range toolsSeen {
@@ -178,8 +178,8 @@ func TestNext30CensusGenericOnlyNA(t *testing.T) {
 		}
 	}
 	sort.Strings(genericOnly)
-	if len(genericOnly) != 24 {
-		t.Fatalf("generic-only=%d %v, want 24 (NEXT32)", len(genericOnly), genericOnly)
+	if len(genericOnly) != 7 {
+		t.Fatalf("generic-only=%d %v, want 7 (NEXT167 jq specific flip)", len(genericOnly), genericOnly)
 	}
 	for _, tool := range genericOnly {
 		if next30GenericOnlyNA[tool] == "" {
@@ -191,7 +191,16 @@ func TestNext30CensusGenericOnlyNA(t *testing.T) {
 		"dnsx": true, "shuffledns": true, "wfuzz": true,
 		"cdncheck": true,
 		// NEXT32 moves (wajah orch_next32_test.go header).
-		"gau": true, "gf": true, "nmap": true}
+		"gau": true, "gf": true, "nmap": true,
+		// NEXT114 P1 moves.
+		"getJS": true, "cloudlist": true, "corsy": true,
+		"feroxbuster": true, "s3enum": true,
+		// NEXT116 P2 moves.
+		"assetfinder": true, "cewl": true, "findomain": true,
+		"massdns": true, "sigsubs": true, "subEX": true,
+		"urlfinder": true, "waybackurls": true,
+		// NEXT119 P3/P4 moves.
+		"uncover": true, "ncat": true, "theharvester": true, "jq": true /* NEXT167 */}
 	for tool := range next30GenericOnlyNA {
 		if moved31[tool] {
 			if !specific[tool] {

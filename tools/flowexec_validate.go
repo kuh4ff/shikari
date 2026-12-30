@@ -50,16 +50,23 @@ func DangerousFlowArgvCheck(tool string, f ToolFlow, argv []string, approvals ma
 	if shellArgv0[argv0] {
 		return gap("dangerous-flag", f, "shell argv0 "+argv[0]+" (argv array only, never a shell string)")
 	}
+	// NEXT40 argv0 identity parity (ValidateFlowArgv
+	// wala hi sach): env/python3/dusra tool flow ke naam
+	// par exec nahi hoga.
+	if detail := argv0IdentityGap(tool, argv); detail != "" {
+		return gap("dangerous-flag", f, detail)
+	}
 	if f.Gate == FlowGateManual || f.ArgvBuilder == "manual.taskCard" {
 		return gap("manual", f, "manual flow never auto-executes: "+f.ManualReason)
 	}
-	if strings.HasPrefix(f.Gate, "approve:") {
-		class := strings.TrimPrefix(f.Gate, "approve:")
-		if !approvals[class] {
-			return gap("approve-required", f, "approve:"+class+" not granted")
-		}
+	// NEXT37: gate typo / approve-contract yaha bhi
+	// fail-closed hai (flowGateGap, ledger/bridge parity).
+	if kind, detail := flowGateGap(f, approvals); kind != "" {
+		return gap(kind, f, detail)
 	}
-	switch tool {
+	// NEXT43 tool-case parity: "Hydra" par bruteforce
+	// gate gayab tha (Validate wala hi probe sach).
+	switch strings.ToLower(tool) {
 	case "hydra":
 		if !approvals["bruteforce"] {
 			return gap("approve-required", f, tool+" requires approve:bruteforce")
@@ -70,21 +77,31 @@ func DangerousFlowArgvCheck(tool string, f ToolFlow, argv []string, approvals ma
 		}
 	}
 	for _, tok := range argv {
-		if strings.ContainsAny(tok, "\n\r\x00") {
-			return gap("dangerous-flag", f, "argv token carries newline/NUL")
+		// NEXT43 tab/control/empty token parity:
+		// tab-strip URL scope bypass Validate par
+		// band tha, runner argv par bhi wahi sach.
+		if detail := argvTokenGap(tok); detail != "" {
+			return gap("dangerous-flag", f, detail)
 		}
 		if shellOperatorTokens[tok] {
 			return gap("dangerous-flag", f, "shell operator token "+strconv.Quote(tok))
+		}
+		// NEXT42 placeholder parity: ValidateFlowArgv
+		// unresolved {target} refuse karta tha, runner
+		// argv wala ye check use literal exec kar deta
+		// tha (probe) -- tool placeholder ko hi target
+		// samajhta, journal sach jhooth banta.
+		if unresolvedPlaceholder(tok) {
+			return gap("missing-input", f, "unresolved placeholder in "+strconv.Quote(tok))
 		}
 		name := tok
 		if eq := strings.Index(tok, "="); eq > 0 && strings.HasPrefix(tok, "-") {
 			name = tok[:eq]
 		}
-		if alwaysDangerousFlags[name] {
-			return gap("dangerous-flag", f, name+" never executes under a flow")
-		}
-		if dumpFlags[name] && !approvals["exploit"] {
-			return gap("dangerous-flag", f, name+" requires approve:exploit")
+		// NEXT40 abbreviation parity: --dump-a/--os-cm
+		// exact-match se bach jata tha (shared helper).
+		if detail := dangerousFlagGap(name, approvals); detail != "" {
+			return gap("dangerous-flag", f, detail)
 		}
 	}
 	return nil

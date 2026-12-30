@@ -573,6 +573,9 @@ func TestRunGowitnessLiveLocalhost(t *testing.T) {
 	if !st.Found && strings.Contains(st.Note, "not installed") {
 		t.Skip("gowitness not installed on this machine")
 	}
+	if !st.Ran && strings.Contains(st.Note, "headless Chrome not available") {
+		t.Skip("gowitness installed but headless Chrome not available on this machine (NEXT147 named blocker)")
+	}
 	if !st.Ran {
 		t.Fatalf("gowitness live run must run on the laptop, got %+v", st)
 	}

@@ -98,8 +98,8 @@ func TestNextLeaseJwtToolRedesign(t *testing.T) {
 		t.Fatal(err)
 	}
 	argv := strings.Join(res.Argv, " ")
-	if argv != "jwt_tool -r staged/input.txt -M pb" {
-		t.Errorf("jwt f2 argv %q, want jwt_tool -r staged/input.txt -M pb", argv)
+	if argv != "jwt_tool -r staged/input.txt -t https://lab.example.test -M pb -rt 60" {
+		t.Errorf("jwt f2 argv %q, want jwt_tool -r staged/input.txt -t https://lab.example.test -M pb -rt 60", argv)
 	}
 	if !res.FlagsVerified {
 		t.Error("jwt f2 FlagsVerified=false, want true (README -r/-M pb proof)")

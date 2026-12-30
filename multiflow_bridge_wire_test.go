@@ -37,8 +37,8 @@ func TestMultiflowDynamicTableIntegration(t *testing.T) {
 		t.Fatal("legacy remaining must be 0 when all seeded covered")
 	}
 	// Combine pin: 443 seeded + 6 pilot-only = 449 distinct,
-	// bridge 391, manual task cards 38.
-	if seeded.Flows != 443 || distinct != 449 || census.Bridge != 391 || census.Manual != 38 {
+	// bridge 391, manual task cards 37 (NEXT124 re-gin).
+	if seeded.Flows != 443 || distinct != 449 || census.Bridge != 391 || census.Manual != 37 {
 		t.Fatalf("pin drift: seeded=%d distinct=%d bridge=%d manual=%d (re-gin, do not weaken)",
 			seeded.Flows, distinct, census.Bridge, census.Manual)
 	}
@@ -85,11 +85,16 @@ func TestMultiflowBridgeManualTaskCardsObserve(t *testing.T) {
 func TestMultiflowBridgeDispatchNamedGaps(t *testing.T) {
 	scope := &core.Scope{Target: "example.com", InScope: []string{"example.com"}}
 	runner := multiflowJobRunner(t.TempDir(), scope, nil, nil)
-	// No-builder bridge flow: named gap, never ran.
+	// Bandit has a builder since ALLRUN Lane A; without a
+	// staged python source dir the honest gap is
+	// missing-input naming input_file, never no-builder
+	// and never ran (successor lane1 expectation fix:
+	// Lane M flagged this stale no-builder pin).
 	res := runner(multiflow.Job{FlowID: "bandit.f1-exposed-source-flow",
 		Tool: "bandit", Target: "example.com"})
-	if !strings.HasPrefix(res.BlockedReason, "no-builder:") {
-		t.Fatalf("no-builder dispatch = %+v", res)
+	if !strings.HasPrefix(res.BlockedReason, "missing-input:") ||
+		!strings.Contains(res.BlockedReason, "input_file") {
+		t.Fatalf("bandit dispatch = %+v", res)
 	}
 	// Unknown unseeded flow: named no-variant-runner.
 	res = runner(multiflow.Job{FlowID: "nope.f9-invented", Tool: "nope", Target: "example.com"})

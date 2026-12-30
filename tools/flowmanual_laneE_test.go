@@ -14,8 +14,8 @@ func TestManualFlowAuditLaneE(t *testing.T) {
 	t.Logf("manual total=%d tools=%d byClass=%v byReason=%v superseded named=%d unnamed=%d candidates=%d",
 		a.Total, a.Tools, a.ByClass, a.ByReasonHead,
 		a.SupersededNamed, a.SupersededUnnamed, a.ConvertibleCandids)
-	if a.Total != 38 || a.Tools != 26 {
-		t.Fatalf("manual census %d flows / %d tools, want 38/26 (delete-catalog)", a.Total, a.Tools)
+	if a.Total != 37 || a.Tools != 25 {
+		t.Fatalf("manual census %d flows / %d tools, want 37/25 (NEXT116 massdns conversion)", a.Total, a.Tools)
 	}
 	sum := 0
 	for class, n := range a.ByClass {
@@ -31,7 +31,7 @@ func TestManualFlowAuditLaneE(t *testing.T) {
 		ManualClassTerminal:   10,
 		ManualClassGUI:        5,
 		ManualClassDiagnostic: 6,
-		ManualClassOffline:    12,
+		ManualClassOffline:    11,
 		ManualClassSuperseded: 4,
 		ManualClassMissingBin: 1,
 	}
@@ -44,11 +44,11 @@ func TestManualFlowAuditLaneE(t *testing.T) {
 		t.Fatalf("superseded alternates named=%d unnamed=%d, want 4/0",
 			a.SupersededNamed, a.SupersededUnnamed)
 	}
-	if a.ConvertibleCandids != 18 {
-		t.Fatalf("convertible candidates=%d want 18 (diagnostic6+offline12)", a.ConvertibleCandids)
+	if a.ConvertibleCandids != 17 {
+		t.Fatalf("convertible candidates=%d want 17 (diagnostic6+offline11)", a.ConvertibleCandids)
 	}
-	if len(a.Flows) != 38 {
-		t.Fatalf("manual flow list %d want 38 distinct", len(a.Flows))
+	if len(a.Flows) != 37 {
+		t.Fatalf("manual flow list %d want 37 distinct", len(a.Flows))
 	}
 	seen := map[string]bool{}
 	for _, line := range a.Flows {
@@ -107,8 +107,8 @@ func TestManualImportFixtureEveryFlowLaneE(t *testing.T) {
 			proven++
 		}
 	}
-	if proven != 38 {
-		t.Fatalf("manual import fixture-proven %d want 38 distinct", proven)
+	if proven != 37 {
+		t.Fatalf("manual import fixture-proven %d want 37 distinct", proven)
 	}
 	t.Logf("manual import fixture-proven=%d (distinct class, not auto coverage)", proven)
 }

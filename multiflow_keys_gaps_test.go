@@ -6,14 +6,15 @@ import (
 )
 
 // Gaps lane: key:* producer. Seed key naam registry identity
-// se map hote hain; passive-sources/findomain-sources ka koi
-// registry identity nahi, wo named producer-missing rahenge.
+// se map hote hain; passive-sources ka koi registry identity
+// nahi, wo named producer-missing rahega. NEXT116:
+// findomain-sources env-presence producer ban gaya.
 // Signal me sirf presence, kabhi key value nahi.
 func TestMultiflowKeySignals(t *testing.T) {
 	resolve := func(id string) bool {
 		return id == "pdcp" || id == "censys_pat" || id == "shodan"
 	}
-	present := multiflowSeedKeyPresent(resolve)
+	present := multiflowSeedKeyPresentWithEnv(resolve, func(string) string { return "" })
 	for _, want := range []string{"pdcp", "censys", "shodan", "uncover"} {
 		if !present[want] {
 			t.Errorf("key %s present hona chahiye (map %v)", want, present)
@@ -36,10 +37,10 @@ func TestMultiflowKeySignals(t *testing.T) {
 		t.Fatalf("key:pdcp dono target par chahiye: %v", kinds)
 	}
 	if multiflowProducerMissingKinds["key:*"] {
-		t.Fatal("key:* blanket producer-missing ab jhooth hai; sirf passive/findomain named rahen")
+		t.Fatal("key:* blanket producer-missing ab jhooth hai; sirf passive named rahe")
 	}
 	if !multiflowProducerMissingKinds["key:passive-sources"] ||
-		!multiflowProducerMissingKinds["key:findomain-sources"] {
-		t.Fatal("passive-sources/findomain-sources named producer-missing rahen")
+		multiflowProducerMissingKinds["key:findomain-sources"] {
+		t.Fatal("passive-sources named producer-missing, findomain NEXT116 producer wala")
 	}
 }

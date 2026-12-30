@@ -146,16 +146,26 @@ func RunCRLFDeepOpts(c *core.Client, inv discovery.Inventory, scope *core.Scope,
 	sent := 0
 	baseFail := 0
 	n := 0
+	cells := newCellTrack(opts, "crlf-deep", "crlf", &sent) // NEXT124 cell ledger
+	refs := make([]cellRef, len(points))
+	for i, p := range points {
+		refs[i] = cellRef{p.target, p.param, p.kind}
+	}
 	for i, pt := range points {
 		if opts.Cancelled() {
+			cells.finish()
+			cells.remaining(refs[i:], "cancelled: hunt stop/watchdog before this point was probed")
 			skips = append(skips, deepCancelSkip("crlf-deep"))
 			return out, stats, skips
 		}
 		if sent >= deepCap {
 			stats.Capped = true
+			cells.finish()
+			cells.remaining(refs[i:], fmt.Sprintf("budget-cap: crlf-deep cap %d reached before this point was probed", deepCap))
 			skips = append(skips, fmt.Sprintf("crlf-deep: cap reached (%d) — remaining points not probed", deepCap))
 			return out, stats, skips
 		}
+		cells.begin(pt.target, pt.param, pt.kind)
 		headerName := fmt.Sprintf("X-Shikari7x7-%d", i)
 		headerValue := fmt.Sprintf("shikari7x7-%d", i)
 		// Baseline: the header must not be in the baseline.
@@ -164,22 +174,46 @@ func RunCRLFDeepOpts(c *core.Client, inv discovery.Inventory, scope *core.Scope,
 			baseFail++
 			continue
 		}
+		cells.control(base.Status)
+		emitProfileObservation(opts, pt.target, pt.param, pt.kind, "baseline", base, baselineSignal(base)) // NEXT133, extra request 0
 		if base.Headers.Get(headerName) != "" {
+			cells.degraded("marker header already present in baseline; injection test inconclusive")
 			continue
 		}
 		encodings := crlfDeepEncodings(i)
 		confirmed := false
-		for _, val := range encodings {
+		encTried := 0
+		// NEXT133 adaptive ladder: pool wahi 5 encoding,
+		// volume wahi, kram signal se (challenge par rukna).
+		ladder := NewLadderQueue("crlf", ladderCandidatesFor("crlf", encodings), len(encodings))
+		lsig := baselineSignal(base)
+		for {
 			if confirmed || sent >= deepCap {
 				break
 			}
+			candL, reasonL, okL := ladder.Next(lsig)
+			if !okL {
+				if stopped, why := ladder.Stopped(); stopped {
+					cells.degraded("ladder-stop: " + why)
+				}
+				break
+			}
+			val := candL.Text
 			sent++
+			encTried++
 			stats.Probes++
 			t0 := time.Now()
 			res := crlfDeepSend(c, scope, pt, val, approved)
 			sum := sha256.Sum256([]byte(val))
 			proof := fmt.Sprintf("magic:crlf sha256:%s param=%s", hex.EncodeToString(sum[:]), pt.param)
 			emitProbe(t0, "crlf-deep", pt.param, "magic:crlf", "magic", probeURL(injectPoint{target: pt.target, param: pt.param, kind: "query"}, val), res)
+			hit := res != nil && res.Headers.Get(headerName) != ""
+			outSig := deriveLadderSignal(base, res, val)
+			outcome := ladderOutcome(res, hit)
+			emitLadderRung(opts, "crlf-deep", "crlf", pt.target, pt.param, pt.kind, encTried, lsig, candL, reasonL, outcome, outSig)
+			emitProfileObservation(opts, pt.target, pt.param, pt.kind, "probe", res, outSig)
+			ladder.Feedback(candL, outcome)
+			lsig = mergeLadderSignal(lsig, outSig)
 			if res == nil {
 				continue
 			}
@@ -190,6 +224,7 @@ func RunCRLFDeepOpts(c *core.Client, inv discovery.Inventory, scope *core.Scope,
 			// The header NAME appears. Is the VALUE attacker-
 			// controlled (the marker value), or just the name?
 			confirmed = true
+			cells.candidate("header-injection", "injected marker header "+headerName+" present in response, absent in baseline")
 			stats.HeaderHits++
 			valueControlled := got == headerValue || strings.Contains(got, headerValue)
 			if valueControlled {
@@ -220,12 +255,18 @@ func RunCRLFDeepOpts(c *core.Client, inv discovery.Inventory, scope *core.Scope,
 				fmt.Sprintf("%s | %s (%s) | injected header %q = %q, absent in the baseline. %s. Confirm the header is attacker-controlled before reporting.",
 					proof, pt.param, pt.kind, headerName, got, detail)))
 		}
+		if confirmed || encTried == len(encodings) {
+			cells.methodDone("header-injection")
+		}
 		if sent >= deepCap {
 			stats.Capped = true
+			cells.finish()
+			cells.remaining(refs[i+1:], fmt.Sprintf("budget-cap: crlf-deep cap %d reached before this point was probed", deepCap))
 			skips = append(skips, fmt.Sprintf("crlf-deep: cap reached (%d)", deepCap))
 			return out, stats, skips
 		}
 	}
+	cells.finish()
 	if baseFail > 0 {
 		skips = append(skips, baselineFailSkip("crlf-deep", baseFail, len(points)))
 	}

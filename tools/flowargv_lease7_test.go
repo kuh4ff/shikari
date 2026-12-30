@@ -11,8 +11,8 @@ func TestLeaseNext7ArgvRedesigns(t *testing.T) {
 	cases := map[string]string{
 		"shuffledns.f1-resolve-mode":             "shuffledns -d lab.example.test -r staged/resolvers.txt -mode resolve -silent -json -duc -t 1 -retries 1 -wt 1 -sw",
 		"shuffledns.f2-brute-mode-approve-gated": "shuffledns -d lab.example.test -w /dev/stdin -r staged/resolvers.txt -mode bruteforce -silent -json -duc -t 1 -retries 1 -wt 1 -sw",
-		"subjack.f1-dangling-cname-check-on":     "subjack -ssl -t 1 -timeout 10 -o staged/out.json",
-		"subjack.f2-fingerprint-targeted":        "subjack -d lab.example.test -ssl -t 1 -timeout 10 -o staged/out.json",
+		"subjack.f1-dangling-cname-check-on":     "subjack -ssl -t 1 -timeout 10 -o staged/out.json -v",
+		"subjack.f2-fingerprint-targeted":        "subjack -d lab.example.test -ssl -t 1 -timeout 10 -o staged/out.json -v",
 		"SubOver.f1-takeover-check-from-host":    "SubOver -l /dev/stdin -https -t 1 -timeout 10",
 		"SubOver.f2-provider-list-targeted":      "SubOver -l /dev/stdin -https -t 1 -timeout 10",
 	}

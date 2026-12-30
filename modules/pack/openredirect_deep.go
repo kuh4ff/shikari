@@ -135,22 +135,32 @@ func h15DeepPayloads(approved bool) []payloads.Payload {
 // when a Location is off-scope the chain ends there, and that
 // host IS the evidence.
 func followRedirectChain(c *core.Client, scope *core.Scope, startURL string, maxHops int) (chain []string, finalHost string, sent bool, firstStatus int) {
+	chain, finalHost, sent, firstStatus, _ = followRedirectChainLoc(c, scope, startURL, maxHops)
+	return chain, finalHost, sent, firstStatus
+}
+
+// followRedirectChainLoc wahi chain hai, pehle hop ka raw
+// Location bhi deta hai (NEXT135 ladder signal: Location
+// shape hi filter naksha hai). Off-scope host request
+// kabhi nahi, waisa hi.
+func followRedirectChainLoc(c *core.Client, scope *core.Scope, startURL string, maxHops int) (chain []string, finalHost string, sent bool, firstStatus int, firstLocation string) {
 	current := startURL
 	for i := 0; i < maxHops; i++ {
 		res, err := c.GetNoRedirect(current)
 		if err != nil || res == nil {
-			return chain, "", sent, firstStatus
+			return chain, "", sent, firstStatus, firstLocation
 		}
 		if !sent {
 			firstStatus = res.Status // laneN6: first-hop status for the probe event
+			firstLocation = res.Headers.Get("Location")
 		}
 		sent = true
 		if res.Status < 300 || res.Status >= 400 {
-			return chain, "", sent, firstStatus
+			return chain, "", sent, firstStatus, firstLocation
 		}
 		loc := res.Headers.Get("Location")
 		if loc == "" {
-			return chain, "", sent, firstStatus
+			return chain, "", sent, firstStatus, firstLocation
 		}
 		abs := resolveRef(current, loc)
 		chain = append(chain, abs)
@@ -161,68 +171,68 @@ func followRedirectChain(c *core.Client, scope *core.Scope, startURL string, max
 			continue
 		}
 		if !scope.HostAllowed(lu.Hostname()) {
-			return chain, lu.Hostname(), sent, firstStatus
+			return chain, lu.Hostname(), sent, firstStatus, firstLocation
 		}
 		current = abs
 	}
-	return chain, "", sent, firstStatus
+	return chain, "", sent, firstStatus, firstLocation
 }
 
 // h15DeepSend sends one redirect payload to one point and returns
 // the chain + final off-scope host. GET query points go through
 // the probe URL; POST form points send a form-encoded body;
 // POST JSON points send a JSON body with the field set.
-func h15DeepSend(c *core.Client, scope *core.Scope, pt h15DeepPoint, value string, approved bool) (chain []string, finalHost string, sent bool, firstStatus int) {
+func h15DeepSend(c *core.Client, scope *core.Scope, pt h15DeepPoint, value string, approved bool) (chain []string, finalHost string, sent bool, firstStatus int, firstLocation string) {
 	switch pt.kind {
 	case "post-form":
 		body := url.Values{}
 		body.Set(pt.param, value)
 		res, err := c.PostForm(pt.action, body, approved)
 		if err != nil || res == nil {
-			return nil, "", false, 0
+			return nil, "", false, 0, ""
 		}
 		// The POST response itself may be the redirect; follow
 		// the chain from the POST target with the same body.
 		if res.Status >= 300 && res.Status < 400 {
 			loc := res.Headers.Get("Location")
 			if loc == "" {
-				return nil, "", true, res.Status
+				return nil, "", true, res.Status, res.Headers.Get("Location")
 			}
 			abs := resolveRef(pt.action, loc)
 			lu, lerr := url.Parse(abs)
 			if lerr == nil && lu.Host != "" && !scope.HostAllowed(lu.Hostname()) {
-				return []string{abs}, lu.Hostname(), true, res.Status
+				return []string{abs}, lu.Hostname(), true, res.Status, loc
 			}
 			if lerr == nil && lu.Host != "" {
 				ch, fh, _, _ := followRedirectChain(c, scope, abs, H15DeepMaxHops-1)
-				return ch, fh, true, res.Status
+				return ch, fh, true, res.Status, loc
 			}
 			ch, fh, _, _ := followRedirectChain(c, scope, abs, H15DeepMaxHops-1)
-			return ch, fh, true, res.Status
+			return ch, fh, true, res.Status, loc
 		}
-		return nil, "", true, res.Status
+		return nil, "", true, res.Status, res.Headers.Get("Location")
 	case "post-json":
 		b, _ := json.Marshal(map[string]string{pt.param: value})
 		res, err := c.PostJSON(pt.action, b, approved)
 		if err != nil || res == nil {
-			return nil, "", false, 0
+			return nil, "", false, 0, ""
 		}
 		if res.Status >= 300 && res.Status < 400 {
 			loc := res.Headers.Get("Location")
 			if loc == "" {
-				return nil, "", true, res.Status
+				return nil, "", true, res.Status, res.Headers.Get("Location")
 			}
 			abs := resolveRef(pt.action, loc)
 			lu, lerr := url.Parse(abs)
 			if lerr == nil && lu.Host != "" && !scope.HostAllowed(lu.Hostname()) {
-				return []string{abs}, lu.Hostname(), true, res.Status
+				return []string{abs}, lu.Hostname(), true, res.Status, loc
 			}
 			ch, fh, _, _ := followRedirectChain(c, scope, abs, H15DeepMaxHops-1)
-			return ch, fh, true, res.Status
+			return ch, fh, true, res.Status, loc
 		}
-		return nil, "", true, res.Status
+		return nil, "", true, res.Status, res.Headers.Get("Location")
 	default: // "query"
-		return followRedirectChain(c, scope, probeURL(injectPoint{target: pt.target, param: pt.param, kind: "query"}, value), H15DeepMaxHops)
+		return followRedirectChainLoc(c, scope, probeURL(injectPoint{target: pt.target, param: pt.param, kind: "query"}, value), H15DeepMaxHops)
 	}
 }
 
@@ -268,21 +278,55 @@ func RunOpenRedirectDeepOpts(c *core.Client, inv discovery.Inventory, scope *cor
 	sent := 0
 	blocked := 0
 	n := 0
-	for _, pt := range points {
+	cells := newCellTrack(opts, "openredirect-deep", "open-redirect", &sent) // NEXT124 cell ledger
+	refs := make([]cellRef, len(points))
+	for i, p := range points {
+		refs[i] = cellRef{p.target, p.param, p.kind}
+	}
+	for pi, pt := range points {
 		if opts.Cancelled() {
+			cells.finish()
+			cells.remaining(refs[pi:], "cancelled: hunt stop/watchdog before this point was probed")
 			skips = append(skips, deepCancelSkip("open-redirect-deep"))
 			return out, stats, skips
 		}
 		// Baseline: the same point with a benign value. If the
 		// baseline ALSO redirects off-scope, the redirect is
 		// static (not param-driven) and the point is skipped.
-		_, baseHost, _, _ := h15DeepSend(c, scope, pt, BaselineMarker, approved)
+		cells.begin(pt.target, pt.param, pt.kind)
+		_, baseHost, _, baseStatus, baseLoc := h15DeepSend(c, scope, pt, BaselineMarker, approved)
 		if baseHost != "" {
+			cells.degraded("baseline with benign value already redirects off-scope to " + baseHost + "; redirect is static, param-driven test inconclusive")
 			continue
 		}
-		for _, p := range payloadsList {
+		cells.control(baseStatus)
+		payloadsTried, payloadsAnswered := 0, 0
+		// NEXT135 adaptive ladder: wahi 12 magic value, kram
+		// Location-shape signal se; volume cap pool size hi.
+		values := make([]string, 0, len(payloadsList))
+		byValue := map[string]int{}
+		for i, p := range payloadsList {
+			v := openRedirectURLValue(p.Text)
+			values = append(values, v)
+			if _, ok := byValue[v]; !ok {
+				byValue[v] = i
+			}
+		}
+		ladder := NewLadderQueue("open-redirect", openRedirectLadderCandidates(values), len(values))
+		lsig := redirectLadderSignal(BaselineMarker, baseLoc, baseStatus, "")
+		for {
+			candL, reasonL, okL := ladder.Next(lsig)
+			if !okL {
+				if stopped, why := ladder.Stopped(); stopped {
+					cells.degraded("ladder-stop: " + why)
+				}
+				break
+			}
+			p := payloadsList[byValue[candL.Text]]
 			if sent >= deepCap {
 				stats.Capped = true
+				cells.finish()
+				cells.remaining(refs[pi+1:], fmt.Sprintf("budget-cap: openredirect-deep cap %d reached before this point was probed", deepCap))
 				skips = append(skips, fmt.Sprintf("openredirect-deep: cap reached (%d) — remaining points not probed", deepCap))
 				return out, stats, skips
 			}
@@ -291,24 +335,36 @@ func RunOpenRedirectDeepOpts(c *core.Client, inv discovery.Inventory, scope *cor
 				continue
 			}
 			t0 := time.Now()
-			chain, finalHost, wasSent, firstStatus := h15DeepSend(c, scope, pt, val, approved)
+			chain, finalHost, wasSent, firstStatus, firstLoc := h15DeepSend(c, scope, pt, val, approved)
 			if !wasSent {
 				// Lane L: circuit-blocked/transport-failed send
 				// is not a sent probe; count and journal only
 				// confirmed sends, name the blocked surface.
 				blocked++
+				ladder.Feedback(candL, "clean")
 				continue
 			}
 			sent++
+			payloadsTried++
 			stats.Probes++
 			// Emit one probe event per sent payload (the chain
 			// is the evidence; the event carries the first
 			// hop's URL).
 			ref, enc := probeEventRef(p)
 			emitProbeSent(t0, "h15-deep", pt.param, ref, enc, probeURL(injectPoint{target: pt.target, param: pt.param, kind: "query"}, val), firstStatus)
+			payloadsAnswered++
+			outSig := redirectLadderSignal(val, firstLoc, firstStatus, finalHost)
+			outcome := "clean"
+			if finalHost != "" {
+				outcome = "candidate"
+			}
+			emitLadderRung(opts, "open-redirect-deep", "open-redirect", pt.target, pt.param, pt.kind, payloadsTried, lsig, candL, reasonL, outcome, outSig)
+			ladder.Feedback(candL, outcome)
+			lsig = mergeLadderSignal(lsig, outSig)
 			if finalHost == "" {
 				continue
 			}
+			cells.candidate("redirect-chain", "param value drives redirect chain to off-scope host "+finalHost+"; baseline does not redirect off-scope")
 			n++
 			sum := sha256.Sum256([]byte(val))
 			proof := fmt.Sprintf("magic:open-redirect sha256:%s param=%s", hex.EncodeToString(sum[:]), pt.param)
@@ -330,7 +386,11 @@ func RunOpenRedirectDeepOpts(c *core.Client, inv discovery.Inventory, scope *cor
 				fmt.Sprintf("%s | %s (%s) | payload %s | chain %d hop(s) to off-scope host %s. Baseline does not redirect off-scope. Confirm the redirect is attacker-controlled before reporting.",
 					proof, pt.param, pt.kind, val, len(chain), finalHost)))
 		}
+		if payloadsTried == len(payloadsList) && payloadsAnswered > 0 {
+			cells.methodDone("redirect-chain")
+		}
 	}
+	cells.finish()
 	if blocked > 0 {
 		skips = append(skips, baselineFailSkip("openredirect-deep", blocked, len(points)))
 	}

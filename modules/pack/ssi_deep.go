@@ -124,43 +124,86 @@ func RunSSIDeepOpts(c *core.Client, inv discovery.Inventory, scope *core.Scope, 
 	sent := 0
 	baseFail := 0
 	n := 0
-	for _, pt := range points {
+	// NEXT124 cell ledger: one cell per point, closed by the
+	// tracker on the next point / finish / early return.
+	cells := newCellTrack(opts, "ssi-deep", "ssi", &sent)
+	refs := make([]cellRef, len(points))
+	for i, p := range points {
+		refs[i] = cellRef{p.target, p.param, p.kind}
+	}
+	for pi, pt := range points {
 		if opts.Cancelled() {
+			cells.finish()
+			cells.remaining(refs[pi:], "cancelled: hunt stop/watchdog before this point was probed")
 			skips = append(skips, deepCancelSkip("ssi-deep"))
 			return out, stats, skips
 		}
 		if sent >= deepCap {
 			stats.Capped = true
+			cells.finish()
+			cells.remaining(refs[pi:], fmt.Sprintf("budget-cap: ssi-deep cap %d reached before this point was probed", deepCap))
 			skips = append(skips, fmt.Sprintf("ssi-deep: cap reached (%d) — remaining points not probed", deepCap))
 			return out, stats, skips
 		}
+		cells.begin(pt.target, pt.param, pt.kind)
 		base := ssiDeepSend(c, scope, pt, BaselineMarker, approved)
 		if base == nil {
 			baseFail++
 			continue
 		}
+		cells.control(base.Status)
+		emitProfileObservation(opts, pt.target, pt.param, pt.kind, "baseline", base, baselineSignal(base)) // NEXT132 charan B
 		confirmed := false
 		candURL := pt.target
 		if pt.kind == "query" {
 			candURL = probeURL(injectPoint{target: pt.target, param: pt.param, kind: "query"}, "[PAYLOAD]")
 		}
+		varsTried := 0
+		echoTexts := make([]string, 0, len(echoVars))
 		for _, v := range echoVars {
+			echoTexts = append(echoTexts, fmt.Sprintf(`<!--#echo var="%s" -->`, v))
+		}
+		ladder := NewLadderQueue("ssi", ladderCandidatesFor("ssi", echoTexts), len(echoTexts))
+		lsig := baselineSignal(base)
+		for {
 			if confirmed || sent >= deepCap {
 				break
 			}
-			val := fmt.Sprintf(`<!--#echo var="%s" -->`, v)
+			candL, reasonL, okL := ladder.Next(lsig)
+			if !okL {
+				if stopped, why := ladder.Stopped(); stopped {
+					cells.degraded("ladder-stop: " + why)
+				}
+				break
+			}
+			val := candL.Text
+			v := ""
+			for _, ev := range echoVars {
+				if strings.Contains(val, ev) {
+					v = ev
+				}
+			}
 			sent++
+			varsTried++
 			stats.Probes++
 			t0 := time.Now()
 			res := ssiDeepSend(c, scope, pt, val, approved)
 			sum := sha256.Sum256([]byte(val))
 			proof := fmt.Sprintf("magic:ssi sha256:%s param=%s", hex.EncodeToString(sum[:]), pt.param)
 			emitProbe(t0, "ssi-deep", pt.param, "magic:ssi", "magic", probeURL(injectPoint{target: pt.target, param: pt.param, kind: "query"}, val), res)
+			hit := res != nil && a05inj.DetectSSI(res.Body, base.Body)
+			outSig := deriveLadderSignal(base, res, val)
+			outcome := ladderOutcome(res, hit)
+			emitLadderRung(opts, "ssi-deep", "ssi", pt.target, pt.param, pt.kind, varsTried, lsig, candL, reasonL, outcome, outSig)
+			emitProfileObservation(opts, pt.target, pt.param, pt.kind, "probe", res, outSig)
+			ladder.Feedback(candL, outcome)
+			lsig = mergeLadderSignal(lsig, outSig)
 			if res == nil {
 				continue
 			}
-			if a05inj.DetectSSI(res.Body, base.Body) {
+			if hit {
 				confirmed = true
+				cells.candidate("echo-directive", "inert SSI echo directive var="+v+" evaluated server-side (literal directive absent, date value present that baseline does not show)")
 				stats.EchoHits++
 				n++
 				out = append(out, cand(mkID("SSI", n), "inj_ssi",
@@ -170,12 +213,18 @@ func RunSSIDeepOpts(c *core.Client, inv discovery.Inventory, scope *core.Scope, 
 						proof, pt.param, pt.kind, v)))
 			}
 		}
+		if confirmed || varsTried == len(echoVars) {
+			cells.methodDone("echo-directive")
+		}
 		if sent >= deepCap {
 			stats.Capped = true
+			cells.finish()
+			cells.remaining(refs[pi+1:], fmt.Sprintf("budget-cap: ssi-deep cap %d reached before this point was probed", deepCap))
 			skips = append(skips, fmt.Sprintf("ssi-deep: cap reached (%d)", deepCap))
 			return out, stats, skips
 		}
 	}
+	cells.finish()
 	if baseFail > 0 {
 		skips = append(skips, baselineFailSkip("ssi-deep", baseFail, len(points)))
 	}

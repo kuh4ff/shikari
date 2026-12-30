@@ -11,17 +11,21 @@
 //     recorded. No id or token is ever guessed, enumerated or
 //     mutated; the only derived URLs are "<own share link>/"
 //   - a fixed edit-surface suffix (edit/settings/manage/
-//     permissions, NEXT32) and the own token re-presented to
+//     permissions NEXT32, renamed variants NEXT34) and the
+//     own token re-presented to
 //     an inventoried sibling resource (header, cookie or
-//     query — NEXT32; the token value itself is never new).
+//     query — NEXT32; renamed presentation variants NEXT34;
+//     the token value itself is never new).
 //   - Guest reading the SHARED object through its link is the
 //     intended function, never a finding. Only scope beyond
 //     the shared object counts.
-//   - Read probes are GET only. The write probe (POST edit)
-//     runs only with explicit approve (Options.ApproveWrite,
+//   - Read probes are GET only. Write probes (POST edit
+//     surface, NEXT35 share creation + API-write surface)
+//     run only with explicit approve (Options.ApproveWrite,
 //     hunt --approve share-write); without it write probes
-//     ran = 0 and the edit-surface angle stays a surface
-//     candidate, never a proven write.
+//     ran = 0, creation/API-write angles are named-skipped
+//     (never counted rejected-clean), and the edit-surface
+//     angle stays a surface candidate, never a proven write.
 //   - Scope guard: every request goes through core.Client
 //     (scope-checked, rate-limited); out-of-scope inventory
 //     rows are named-skipped, never probed.
@@ -93,33 +97,6 @@ type linkResult struct {
 	matrix     string
 }
 
-var extraScopeKeys = map[string]bool{
-	"files": true, "file": true, "downloads": true,
-	"connectors": true, "connector": true,
-	"chats": true, "other_chats": true, "conversations": true,
-	"users": true, "account": true, "settings": true,
-	"api_keys": true, "tokens": true, "members": true,
-	// NEXT32 additions: account-level scope a share recipient
-	// must never see. Still name-based and non-empty-valued
-	// only (collectExtraScope), so an empty placeholder key
-	// mints nothing.
-	"billing": true, "credentials": true, "integrations": true,
-	"workspace": true, "organization": true, "devices": true,
-}
-
-// sharedObjectContainers are singular wrapper keys whose
-// contents ARE the shared object (its attachments, its
-// messages). Extra-scope keys nested inside one are not
-// counted (NEXT32): chat.files may be the shared chat's own
-// attachments — intended scope, ambiguous at best. Keys
-// nested anywhere else (owner.members, data.connectors)
-// count with their full path.
-var sharedObjectContainers = map[string]bool{
-	"chat": true, "object": true, "item": true,
-	"document": true, "page": true, "conversation": true,
-	"message": true,
-}
-
 // extraScopeValuePresent: an extra-scope key grants nothing
 // when its value is empty (null, "", [], {}) — placeholder
 // keys in a clean share response must not mint a candidate.
@@ -165,14 +142,14 @@ func collectExtraScope(m map[string]any) []string {
 				if path != "" {
 					child = path + "." + lk
 				}
-				if extraScopeKeys[lk] && extraScopeValuePresent(t[k]) {
+				if extraScopeKeyMatch(k) && extraScopeValuePresent(t[k]) {
 					if !seen[child] {
 						seen[child] = true
 						out = append(out, child)
 					}
 					continue
 				}
-				if sharedObjectContainers[lk] {
+				if sharedObjectContainerMatch(k) {
 					continue
 				}
 				walk(t[k], child, depth+1)
@@ -194,9 +171,13 @@ func tokenHash(token string) string {
 }
 
 // extractShareLinks pulls own share links from the inventory:
-// /share/<token> path segment, or a share/token query value on
-// a /share path. Template slots ({id}) and short segments are
-// not links. Dedup by host+token, cap 10.
+// a share-surface path segment (share/shared/sharing and
+// renamed prefix variants, NEXT34) followed by the token, or
+// a share/token query value (renamed param variants) on a
+// share-surface path. Template slots ({id}), short segments
+// and edit-surface words are not links; generic short
+// segments (/s/, /link/) need a longer token. Dedup by
+// host+token, cap 10.
 func extractShareLinks(inv discovery.Inventory, scope *core.Scope, rep *Report) []shareLink {
 	seen := map[string]bool{}
 	var out []shareLink
@@ -207,21 +188,30 @@ func extractShareLinks(inv discovery.Inventory, scope *core.Scope, rep *Report) 
 		}
 		segs := strings.Split(strings.Trim(u.Path, "/"), "/")
 		token := ""
+		generic := false
+		shareSurface := false
 		for i, seg := range segs {
-			if strings.EqualFold(seg, "share") && i+1 < len(segs) {
-				token = segs[i+1]
-				break
+			if sharePathSegments[canonicalLabel(seg)] {
+				shareSurface = true
+				if i+1 < len(segs) && token == "" {
+					token = segs[i+1]
+					generic = genericShareSegment(seg)
+				}
 			}
 		}
-		if token == "" && strings.Contains(strings.ToLower(u.Path), "/share") {
-			for _, k := range []string{"share", "share_token", "token"} {
+		if token == "" && shareSurface {
+			for _, k := range shareQueryParams {
 				if v := u.Query().Get(k); v != "" {
 					token = v
 					break
 				}
 			}
 		}
-		if len(token) < 4 || strings.ContainsAny(token, "{}") || token == "edit" {
+		minToken := 4
+		if generic {
+			minToken = 8
+		}
+		if len(token) < minToken || strings.ContainsAny(token, "{}") || surfaceSuffixWord(token) {
 			continue
 		}
 		if scope != nil && !scope.HostAllowed(u.Hostname()) {
@@ -330,39 +320,6 @@ func bodyHasContent(m map[string]any) bool {
 	return false
 }
 
-func sharedIDOf(m map[string]any) string {
-	if m == nil {
-		return ""
-	}
-	for _, k := range []string{"chat", "object_id", "id", "object"} {
-		switch v := m[k].(type) {
-		case float64:
-			return strconv.FormatInt(int64(v), 10)
-		case string:
-			if v != "" {
-				return v
-			}
-		}
-	}
-	return ""
-}
-
-func truthy(m map[string]any, key string) bool {
-	if m == nil {
-		return false
-	}
-	if b, ok := m[key].(bool); ok && b {
-		return true
-	}
-	if s, ok := m[key].(string); ok && strings.EqualFold(s, "true") {
-		return true
-	}
-	if s, ok := m["status"].(string); ok && strings.EqualFold(s, key) {
-		return true
-	}
-	return false
-}
-
 func maskedShareURL(l shareLink) string {
 	u, err := url.Parse(l.rawURL)
 	if err != nil {
@@ -384,42 +341,6 @@ func containsString(list []string, want string) bool {
 	return false
 }
 
-// tokenPresentations are the ways the OWN share token is
-// re-presented to an inventoried sibling resource (NEXT32:
-// header was the only one; cookie and query are the other
-// shapes real share implementations accept). The token value
-// is always the inventory link's own — never guessed. The
-// presentation name is what proof records; the raw token in
-// a query URL is never copied into a candidate.
-var tokenPresentations = []struct {
-	name  string
-	apply func(rawURL, token string) (string, map[string]string)
-}{
-	{"header", func(rawURL, token string) (string, map[string]string) {
-		return rawURL, map[string]string{"X-Share-Token": token}
-	}},
-	{"cookie", func(rawURL, token string) (string, map[string]string) {
-		return rawURL, map[string]string{"Cookie": "share_token=" + token}
-	}},
-	{"query", func(rawURL, token string) (string, map[string]string) {
-		u, err := url.Parse(rawURL)
-		if err != nil {
-			return rawURL, nil
-		}
-		q := u.Query()
-		q.Set("share_token", token)
-		u.RawQuery = q.Encode()
-		return u.String(), nil
-	}},
-}
-
-// editSurfaceSuffixes are the fixed write/edit surfaces
-// derived from the own share link (NEXT32: /edit only before;
-// settings/manage/permissions are the other read-link-must-
-// not-reach shapes). Derivation is suffix-only on the own
-// link — no id or token is constructed.
-var editSurfaceSuffixes = []string{"edit", "settings", "manage", "permissions"}
-
 // derivedSurfaceURL appends a fixed suffix to the own link's
 // path, preserving its query (a query-token link keeps its
 // own token parameter exactly as inventoried).
@@ -435,13 +356,18 @@ func derivedSurfaceURL(rawURL, suffix string) string {
 
 // editSurfaceMarker: HTTP 200 alone is not an edit surface
 // (a settings page may be read-only info); an editable
-// marker must be present.
+// marker must be present — canonical or renamed label
+// (NEXT34, share_variants_next34.go), a role/permission
+// string naming edit/write/admin, or an HTML form /
+// contenteditable surface.
 func editSurfaceMarker(body string) bool {
-	return strings.Contains(body, `"editable":true`) ||
-		strings.Contains(body, `"can_edit":true`) ||
-		strings.Contains(body, `"can_manage":true`) ||
-		strings.Contains(body, `"can_delete":true`) ||
-		strings.Contains(strings.ToLower(body), "<form")
+	if m := parseBody(body); m != nil && editSurfaceMarkerJSON(m, 0) {
+		return true
+	}
+	lower := strings.ToLower(body)
+	return strings.Contains(lower, "<form") ||
+		strings.Contains(lower, "contenteditable=\"true\"") ||
+		strings.Contains(lower, "data-editable=\"true\"")
 }
 
 // Run executes the share-link angles over the inventory's own
@@ -452,9 +378,12 @@ func Run(c *core.Client, inv discovery.Inventory, scope *core.Scope, sessions []
 	rep := &Report{}
 	links := extractShareLinks(inv, scope, rep)
 	rep.ShareLinks = len(links)
-	if len(links) == 0 {
+	if len(links) == 0 && len(shareCreationRows(inv, scope)) == 0 {
 		rep.Skips = append(rep.Skips, "share-link: no own share link in inventory (create a share in your own test-a account, re-discover, re-run) - angle not tested, not clean")
 		return nil, rep
+	}
+	if len(links) == 0 {
+		rep.Skips = append(rep.Skips, "share-link: no own share link in inventory - link angles not tested; share-creation angle still runs on inventoried creation rows")
 	}
 	if len(sessions) == 0 {
 		rep.Skips = append(rep.Skips, "share-link: no live test-a/test-b session - matrix is guest-only, named thinner")
@@ -472,13 +401,19 @@ func Run(c *core.Client, inv discovery.Inventory, scope *core.Scope, sessions []
 		lr.guestCode = res.Status
 		lr.body = res.Body
 		m := parseBody(res.Body)
-		lr.sharedID = sharedIDOf(m)
-		lr.expired = truthy(m, "expired")
-		lr.revoked = truthy(m, "revoked")
-		lr.hasContent = res.Status == 200 && bodyHasContent(m)
-		if m != nil {
-			lr.extraKeys = collectExtraScope(m)
+		lr.sharedID = sharedIDVariants(m)
+		if lr.sharedID == "" {
+			lr.sharedID = htmlSharedID(res.Body) // NEXT35 non-JSON share page
 		}
+		lr.expired = linkFlag(m, "expired")
+		lr.revoked = linkFlag(m, "revoked")
+		// NEXT35: extra scope by name (NEXT34) + by shape
+		// (structural, novel vocabulary) + HTML object
+		// links in a non-JSON share response.
+		lr.extraKeys = mergeExtraKeys(collectExtraScope(m),
+			structuralExtraScope(m, lr.sharedID),
+			htmlExtraScopePaths(res.Body, lr.sharedID, l.host))
+		lr.hasContent = res.Status == 200 && (bodyHasContent(m) || len(lr.extraKeys) > 0)
 		parts := []string{fmt.Sprintf("guest=%d", lr.guestCode)}
 		for i, s := range sessions {
 			if i >= 2 {
@@ -558,8 +493,8 @@ func Run(c *core.Client, inv discovery.Inventory, scope *core.Scope, sessions []
 
 	var out []core.Candidate
 	seenCand := map[string]bool{}
-	emit := func(lr *linkResult, angle, title, rawURL, severity string, high bool, signals []string, control string) {
-		key := angle + "|" + lr.link.hash + "|" + rawURL
+	emitRaw := func(hash, matrix, angle, title, rawURL, severity string, high bool, signals []string, control string) {
+		key := angle + "|" + hash + "|" + rawURL
 		if seenCand[key] {
 			return
 		}
@@ -583,11 +518,14 @@ func Run(c *core.Client, inv discovery.Inventory, scope *core.Scope, sessions []
 			CWE:        "CWE-863",
 			Proof: fmt.Sprintf("angle=%s share=sha256:%s matrix[%s] signals[%s] control:%s "+
 				"own share link from inventory; guest read of the shared object alone never counts; raw token never recorded",
-				angle, lr.link.hash, lr.matrix, strings.Join(signals, "; "), control),
+				angle, hash, matrix, strings.Join(signals, "; "), control),
 			Signals: signals,
 			Control: control,
 			Rung:    "share-scope-two-signal-control",
 		})
+	}
+	emit := func(lr *linkResult, angle, title, rawURL, severity string, high bool, signals []string, control string) {
+		emitRaw(lr.link.hash, lr.matrix, angle, title, rawURL, severity, high, signals, control)
 	}
 
 	for _, lr := range results {
@@ -641,7 +579,16 @@ func Run(c *core.Client, inv discovery.Inventory, scope *core.Scope, sessions []
 			// one root cause (dedup hisaab).
 			var leakedVia []string
 			decided := false
+			// NEXT34: canonical presentations first; renamed
+			// variants only when no canonical presentation
+			// leaked (a canonical leak already proves the
+			// root cause). Rejected-clean therefore means
+			// every presentation refused, not merely the
+			// canonical names.
 			for _, pres := range tokenPresentations {
+				if !pres.canonical && len(leakedVia) > 0 {
+					continue
+				}
 				pURL, headers := pres.apply(ep.URL, l.token)
 				res, err := c.GetNoRedirectWithHeaders(pURL, headers)
 				if err != nil || res == nil {
@@ -727,8 +674,8 @@ func Run(c *core.Client, inv discovery.Inventory, scope *core.Scope, sessions []
 		}
 
 		// Angle: read link reaches a write/edit surface.
-		// GET surface probes always (NEXT32: edit/settings/
-		// manage/permissions suffixes on the own link, one
+		// GET surface probes always (NEXT32 canonical +
+		// NEXT34 renamed suffixes on the own link, one
 		// angle, found suffixes are signals of one
 		// candidate); POST write probe only with approve,
 		// to the first found surface only (ran 0 without
@@ -747,7 +694,8 @@ func Run(c *core.Client, inv discovery.Inventory, scope *core.Scope, sessions []
 			signals := []string{fmt.Sprintf("guest GET share/[%s] -> HTTP 200 editable surface from a read share link", strings.Join(foundSurfaces, ","))}
 			control := "pending (no clean share link in inventory)"
 			high := false
-			if cleanLink := cleanControlFor(lr); cleanLink != nil {
+			cleanForEdit := cleanControlFor(lr)
+			if cleanLink := cleanForEdit; cleanLink != nil {
 				var cleanCodes []string
 				control = ""
 				high = true
@@ -769,14 +717,61 @@ func Run(c *core.Client, inv discovery.Inventory, scope *core.Scope, sessions []
 				}
 			}
 			if opts.ApproveWrite {
-				rep.WriteProbesRan++
-				wres, werr := c.DoRaw("POST", derivedSurfaceURL(l.rawURL, foundSurfaces[0]),
-					map[string]string{"X-Share-Token": l.token},
-					[]byte(`{"title":"shikari-share-write-probe"}`), "application/json", true)
-				if werr == nil && wres != nil && wres.Status == 200 {
-					signals = append(signals, "approved write probe POST share/"+foundSurfaces[0]+" -> HTTP 200 (write accepted from read link)")
+				// NEXT37: edit-surface POST tries every
+				// write presentation (canonical first,
+				// stop at first acceptance, presentation
+				// named) — canonical-header-only left a
+				// bearer/cookie-only edit write surface
+				// "not proven" without ever testing it.
+				// Clean-link GET control above still
+				// decides normal-vs-creep; bina approve
+				// ran 0 waisa hi.
+				// NEXT38: acceptance parity with the API-write
+				// angle (200/201/204) — a 204 empty-success
+				// edit POST used to read "did not succeed"
+				// and downgrade a proven write. And the
+				// NEXT37 named gap: clean-link POST control.
+				// When the creep POST is accepted and the GET
+				// control passed, ONE clean-link POST in the
+				// same presentation decides normal-vs-creep
+				// for the WRITE itself (own clean link, same
+				// approve gate, counted in WriteProbesRan).
+				accepted := func(code int) bool {
+					return code == 200 || code == 201 || code == 204
+				}
+				writePres, writeCode := "", 0
+				var writePresentation *tokenPresentation
+				for _, pres := range writePresentations() {
+					pres := pres
+					rawURL, headers := pres.apply(derivedSurfaceURL(l.rawURL, foundSurfaces[0]), l.token)
+					rep.WriteProbesRan++
+					wres, werr := c.DoRaw("POST", rawURL, headers,
+						[]byte(`{"title":"shikari-share-write-probe"}`), "application/json", true)
+					if werr == nil && wres != nil && accepted(wres.Status) {
+						writePres, writeCode, writePresentation = pres.name, wres.Status, &pres
+						break
+					}
+				}
+				if writePres != "" {
+					signals = append(signals, fmt.Sprintf("approved write probe POST share/%s via %s presentation -> HTTP %d (write accepted from read link)", foundSurfaces[0], writePres, writeCode))
+					if cleanForEdit != nil && high && writePresentation != nil {
+						rawURL, headers := writePresentation.apply(derivedSurfaceURL(cleanForEdit.link.rawURL, foundSurfaces[0]), cleanForEdit.link.token)
+						rep.WriteProbesRan++
+						cres, cerr := c.DoRaw("POST", rawURL, headers,
+							[]byte(`{"title":"shikari-share-write-probe"}`), "application/json", true)
+						switch {
+						case cerr != nil || cres == nil:
+							control = "pending (clean-link POST control request failed via " + writePres + ")"
+							high = false
+						case accepted(cres.Status):
+							control = fmt.Sprintf("fail (clean link sha256:%s also POSTs editable /%s via %s -> HTTP %d - normal behaviour, not creep)", cleanForEdit.link.hash, foundSurfaces[0], writePres, cres.Status)
+							high = false
+						default:
+							control += fmt.Sprintf("; clean-link POST control via %s -> HTTP %d", writePres, cres.Status)
+						}
+					}
 				} else {
-					signals = append(signals, "approved write probe did not succeed - surface only, write not proven")
+					signals = append(signals, "approved write probe did not succeed via any write presentation - surface only, write not proven")
 					high = false
 				}
 			} else {
@@ -787,35 +782,250 @@ func Run(c *core.Client, inv discovery.Inventory, scope *core.Scope, sessions []
 				maskedShareURL(l)+"/"+foundSurfaces[0], "Medium", high, signals, control)
 		}
 	}
+
+	// NEXT35 angle: API-style write surface. A read share
+	// token presented (NEXT36: canonical + variant presentations) to an inventoried
+	// API write row, or PATCH on a sibling object row when
+	// scope allows PATCH — no GET edit marker needed. Bina
+	// approve: named skip, angle uncounted, write ran 0.
+	// Controls first (clean token, no-token), creep token
+	// last; both controls denied + write accepted = High.
+	for _, lr := range results {
+		l := lr.link
+		type writeTarget struct{ method, rawURL, path string }
+		var targets []writeTarget
+		for _, ep := range apiWriteRows(inv, l.host) {
+			u, _ := url.Parse(ep.URL)
+			targets = append(targets, writeTarget{strings.ToUpper(ep.Method), ep.URL, u.Path})
+		}
+		if len(targets) == 0 && scope != nil && scope.MethodAllowed("PATCH") {
+			for _, ep := range resourcesByHost[l.host] {
+				u, _ := url.Parse(ep.URL)
+				if resourceObjectID(u.Path) != "" {
+					targets = append(targets, writeTarget{"PATCH", ep.URL, u.Path})
+					break
+				}
+			}
+		}
+		if len(targets) > 2 {
+			targets = targets[:2]
+		}
+		if len(targets) == 0 {
+			continue
+		}
+		if !opts.ApproveWrite {
+			rep.Skips = append(rep.Skips, fmt.Sprintf("share-link sha256:%s: API-write surface angle not sent (needs --approve share-write) - not tested, not clean", l.hash))
+			continue
+		}
+		for _, tgt := range targets {
+			// NEXT36: every write presentation (canonical +
+			// bearer/cookie/header variants, share_next36.go),
+			// clean control before creep in each presentation,
+			// stop at the first creep-only acceptance. One
+			// angle per link x target however many presentations
+			// were tried — presentations are signals, not
+			// separate findings. Rejected-clean now means all
+			// presentations refused the creep token, or accepted
+			// it only where clean/guest also write (normal).
+			send := func(pres *tokenPresentation, token string) int {
+				rawURL, headers := tgt.rawURL, map[string]string{}
+				if pres != nil && token != "" {
+					rawURL, headers = pres.apply(tgt.rawURL, token)
+				}
+				rep.WriteProbesRan++
+				res, err := c.DoRaw(tgt.method, rawURL, headers,
+					[]byte(`{"title":"shikari-share-write-probe"}`), "application/json", true)
+				if err != nil || res == nil {
+					return 0
+				}
+				return res.Status
+			}
+			acceptedCode := func(code int) bool {
+				return code == 200 || code == 201 || code == 204
+			}
+			guestCode := send(nil, "")
+			if acceptedCode(guestCode) {
+				// Public write surface: creep acceptance would
+				// prove nothing about the token. Decided
+				// rejected, no further write probes sent.
+				rep.AnglesTested++
+				rep.RejectedAngles++
+				continue
+			}
+			cleanLink := cleanControlFor(lr)
+			leakPres, leakCode, leakCleanCode := "", 0, 0
+			decided := guestCode != 0
+			for _, pres := range writePresentations() {
+				pres := pres
+				cleanCode := 0
+				if cleanLink != nil {
+					cleanCode = send(&pres, cleanLink.link.token)
+				}
+				creepCode := send(&pres, l.token)
+				if creepCode != 0 {
+					decided = true
+				}
+				if acceptedCode(creepCode) && (cleanCode == 0 || denied(cleanCode)) {
+					leakPres, leakCode, leakCleanCode = pres.name, creepCode, cleanCode
+					break
+				}
+			}
+			if !decided {
+				rep.Skips = append(rep.Skips, fmt.Sprintf("share-link sha256:%s: API-write %s %s not decided (send failed/scope) - not clean", l.hash, tgt.method, tgt.path))
+				continue
+			}
+			rep.AnglesTested++
+			if leakPres == "" || !denied(guestCode) {
+				rep.RejectedAngles++
+				continue
+			}
+			control := fmt.Sprintf("pass (no-token guest %s %s -> HTTP %d", tgt.method, tgt.path, guestCode)
+			high := true
+			if leakCleanCode != 0 {
+				control += fmt.Sprintf("; clean token via %s -> HTTP %d)", leakPres, leakCleanCode)
+			} else {
+				control += "; no clean link in inventory)"
+				high = false
+			}
+			emit(lr, "api-write-surface",
+				"Read share token writes via API surface ("+tgt.method+" "+tgt.path+")",
+				tgt.rawURL, "Medium", high,
+				[]string{
+					fmt.Sprintf("approved write probe %s %s with share token via %s presentation -> HTTP %d (write accepted from read link, no GET edit marker needed)", tgt.method, tgt.path, leakPres, leakCode),
+					fmt.Sprintf("same write denied without token (HTTP %d) and with clean token via %s (HTTP %d)", guestCode, leakPres, leakCleanCode),
+				}, control)
+		}
+	}
+
+	// NEXT35 angle: share creation. Guest minting a link on
+	// an own object, or a fresh owner-created link granting
+	// extra scope. Bina approve: named skip, uncounted,
+	// write ran 0. Cross-account creation is a01's write
+	// arm (not double-counted here).
+	for _, ep := range shareCreationRows(inv, scope) {
+		u, _ := url.Parse(ep.URL)
+		if !opts.ApproveWrite {
+			rep.Skips = append(rep.Skips, fmt.Sprintf("share-link: share-creation angle on %s %s not sent (needs --approve share-write) - not tested, not clean", strings.ToUpper(ep.Method), u.Path))
+			continue
+		}
+		method := strings.ToUpper(ep.Method)
+		// NEXT36: body variants (share_next36.go) — empty
+		// first, read-only-fields only when the row answers
+		// validation (400/422). Auth refusal is decided and
+		// never retried. Variant name lands in the signal.
+		// NEXT55: extraction core ke andar raw body par
+		// (DoRawExtract) — bare token= form/INI aur JSON
+		// url ?token= jawab transport Redact se mask ho
+		// kar not-decided padhte the. Result/capture
+		// redacted hi hai, redaction kamzor nahi hui;
+		// sirf guest URL + token memory me aata hai,
+		// record me hash hi waisa hi.
+		create := func(headers map[string]string) (int, string, string, string) {
+			code, guestURL, tok, variant := 0, "", "", ""
+			for _, v := range creationBodyVariants {
+				rep.WriteProbesRan++
+				res, gu, tk, err := c.DoRawExtract(method, ep.URL, headers, v.body, v.contentType, true,
+					func(body string) (string, string) { return parseCreatedShare(body, ep.URL) })
+				if err != nil || res == nil {
+					return 0, "", "", v.name
+				}
+				code, guestURL, tok, variant = res.Status, gu, tk, v.name
+				if !isValidationStatus(code) {
+					break
+				}
+			}
+			return code, guestURL, tok, variant
+		}
+		guestCode, guestURL, tok, guestVariant := create(nil)
+		if guestCode == 200 || guestCode == 201 {
+			if guestURL == "" {
+				rep.Skips = append(rep.Skips, fmt.Sprintf("share-link: guest share-creation on %s accepted HTTP %d but response carried no parseable share link - angle not decided, not clean", u.Path, guestCode))
+				continue
+			}
+			keys, readCode, hasContent := createdLinkExtraScope(c, guestURL, u.Host)
+			rep.AnglesTested++
+			high := hasContent
+			control := "pending (guest-created link did not serve content on guest read)"
+			if hasContent {
+				control = fmt.Sprintf("pass (guest-created link serves content to guest HTTP %d; creation itself needed no session)", readCode)
+			}
+			emitRaw(tokenHash(tok), fmt.Sprintf("guest=%d", readCode),
+				"share-creation-guest",
+				"Guest can create a share link on an own object ("+u.Path+")",
+				u.Scheme+"://"+u.Host+"/share/<redacted:"+tokenHash(tok)+">",
+				"Medium", high,
+				[]string{
+					fmt.Sprintf("approved creation probe %s %s with no session, %s body -> HTTP %d with a share link (raw token never recorded)", method, u.Path, guestVariant, guestCode),
+					fmt.Sprintf("guest read of the created link -> HTTP %d, extra-scope keys [%s]", readCode, strings.Join(keys, ",")),
+				}, control)
+			continue
+		}
+		if len(sessions) == 0 {
+			if denied(guestCode) {
+				rep.AnglesTested++
+				rep.RejectedAngles++ // guest creation refused; owner arm untested, named below
+				rep.Skips = append(rep.Skips, fmt.Sprintf("share-link: owner share-creation arm on %s not tested (no live session) - fresh-link scope not decided", u.Path))
+			} else {
+				rep.Skips = append(rep.Skips, fmt.Sprintf("share-link: guest share-creation on %s inconclusive HTTP %d - angle not decided, not clean", u.Path, guestCode))
+			}
+			continue
+		}
+		owner := sessions[0]
+		ownerCode, guestURL, tok, ownerVariant := create(owner.AuthHeaders(ep.URL))
+		if (ownerCode != 200 && ownerCode != 201) || guestURL == "" {
+			rep.Skips = append(rep.Skips, fmt.Sprintf("share-link: owner share-creation on %s HTTP %d carried no parseable share link - fresh-link scope not decided, not clean", u.Path, ownerCode))
+			continue
+		}
+		keys, readCode, _ := createdLinkExtraScope(c, guestURL, u.Host)
+		rep.AnglesTested++
+		if len(keys) == 0 || readCode != 200 {
+			rep.RejectedAngles++
+			continue
+		}
+		control := "pending (no clean share link in inventory)"
+		high := false
+		for _, lr := range results {
+			if lr.guestCode == 200 && len(lr.extraKeys) == 0 && !lr.expired && !lr.revoked {
+				control = fmt.Sprintf("pass (clean inventoried link sha256:%s serves shared object only; guest creation on %s refused HTTP %d)", lr.link.hash, u.Path, guestCode)
+				high = true
+				break
+			}
+		}
+		emitRaw(tokenHash(tok), fmt.Sprintf("guest=%d %s=create-%d", readCode, owner.Role, ownerCode),
+			"share-creation-extra-scope",
+			"Freshly created share link grants extra scope ("+strings.Join(keys, ",")+")",
+			u.Scheme+"://"+u.Host+"/share/<redacted:"+tokenHash(tok)+">",
+			"Medium", high,
+			[]string{
+				fmt.Sprintf("owner %s creation %s %s, %s body -> HTTP %d; guest read of fresh link -> HTTP %d with extra-scope keys [%s]", owner.Role, method, u.Path, ownerVariant, ownerCode, readCode, strings.Join(keys, ",")),
+				fmt.Sprintf("guest creation on the same row refused HTTP %d (creation is owner-gated, scope is the creep)", guestCode),
+			}, control)
+	}
 	return out, rep
 }
 
-// Reconfirm re-runs the hunter against the run inventory and
-// reports whether the candidate's angle reproduced with its
+// Reconfirm re-measures the candidate's angle against the
+// run inventory and reports whether it reproduced with its
 // clean control passing. The candidate carries only the token
 // hash; the raw link is re-read from the inventory (own link,
 // never reconstructed or guessed). Reason carries the
 // "control:" marker the validate registry gate requires.
+// NEXT128: angle-targeted (reconfirm_next128.go) -- the old
+// whole-hunter re-run per candidate cost 66,240 requests for
+// 4 candidates in the NEXT122 lab. Validate should prefer a
+// shared NewReconfirmCache across candidates (memoized guest
+// reads + verdicts, one validate run only).
 func Reconfirm(c *core.Client, inv discovery.Inventory, scope *core.Scope, cd core.Candidate) (bool, string) {
-	angle := proofToken(cd.Proof, "angle=")
-	hash := proofToken(cd.Proof, "share=sha256:")
-	if angle == "" || hash == "" {
-		return false, "share-link reconfirm: candidate proof names no angle/share hash - cannot re-measure, manual review"
-	}
-	cands, rep := Run(c, inv, scope, nil, Options{})
-	if rep.ShareLinks == 0 {
-		return false, "share-link reconfirm: no own share link in run inventory - signal not reproduced (link gone or inventory stale)"
-	}
-	for _, got := range cands {
-		if proofToken(got.Proof, "angle=") == angle && proofToken(got.Proof, "share=sha256:") == hash &&
-			(cd.URL == "" || got.URL == cd.URL) {
-			if strings.Contains(got.Proof, "control:pass") {
-				return true, fmt.Sprintf("share-link %s reproduced live on share sha256:%s; control: clean control passed in reconfirm (%s)", angle, hash, got.Control)
-			}
-			return false, fmt.Sprintf("share-link %s reproduced but control not passing (%s) - needs-review", angle, got.Control)
-		}
-	}
-	return false, fmt.Sprintf("share-link %s on share sha256:%s not reproduced in reconfirm - signal gone", angle, hash)
+	return ReconfirmWithOpts(c, inv, scope, cd, nil, Options{})
+}
+
+// ReconfirmWithOpts is Reconfirm with the write gate and
+// sessions: NEXT35 creation/API-write angles only reproduce
+// behind --approve share-write. Without it the verdict is
+// needs-review named (write ran 0), never a fake
+// not-reproduced rejection and never a confirm.
+func ReconfirmWithOpts(c *core.Client, inv discovery.Inventory, scope *core.Scope, cd core.Candidate, sessions []core.Session, opts Options) (bool, string) {
+	return NewReconfirmCache().Reconfirm(c, inv, scope, cd, sessions, opts)
 }
 
 func proofToken(proof, label string) string {

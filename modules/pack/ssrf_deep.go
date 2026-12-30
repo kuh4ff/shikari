@@ -258,19 +258,29 @@ func RunSSRFDeepOpts(c *core.Client, inv discovery.Inventory, scope *core.Scope,
 	// only an OAST callback can confirm it).
 	sent := 0
 	n := 0
-	for _, sink := range sinks {
+	cells := newCellTrack(opts, "ssrf-deep", "ssrf", &sent) // NEXT124 cell ledger
+	refs := make([]cellRef, len(sinks))
+	for i, sk := range sinks {
+		refs[i] = cellRef{sk.target, sk.param, sk.kind}
+	}
+	for pi, sink := range sinks {
 		if opts.Cancelled() {
+			cells.finish()
+			cells.remaining(refs[pi:], "cancelled: hunt stop/watchdog before this sink was probed")
 			skips = append(skips, deepCancelSkip("ssrf-deep"))
 			return out, stats, skips
 		}
 		if sent >= deepCap {
 			stats.Capped = true
+			cells.finish()
+			cells.remaining(refs[pi:], fmt.Sprintf("budget-cap: ssrf-deep cap %d reached before this sink was probed", deepCap))
 			skips = append(skips, fmt.Sprintf("ssrf-deep: cap reached (%d) - remaining sinks not probed", deepCap))
 			return out, stats, skips
 		}
 		// Baseline for the "Example Domain" detector: the same
 		// sink with a benign value. POST sinks use a benign
 		// marker value so the baseline is comparable.
+		cells.begin(sink.target, sink.param, sink.kind)
 		var base *core.Result
 		if sink.kind == "query" {
 			b, err := c.GetNoRedirect(probeURL(injectPoint{target: sink.target, param: sink.param, kind: "query"}, BaselineMarker))
@@ -289,6 +299,9 @@ func RunSSRFDeepOpts(c *core.Client, inv discovery.Inventory, scope *core.Scope,
 		// markers). Deny skips the sink; Deny+stop stops the
 		// runner. The card carries the first marker's value so
 		// its sha256 is a real payload that will be sent.
+		if base != nil {
+			cells.control(base.Status)
+		}
 		markers := ssrfDeepMarkers(oastURL, oastOK, sink.param)
 		sinkGate := gate.DecisionAllowOnce
 		if len(markers) > 0 {
@@ -303,10 +316,14 @@ func RunSSRFDeepOpts(c *core.Client, inv discovery.Inventory, scope *core.Scope,
 			sinkGate = consultGate(opts, card)
 		}
 		if sinkGate == gate.DecisionDeny {
+			cells.notTested("approve-gate: ssrf probe gate denied for this sink; no marker sent")
 			skips = append(skips, "ssrf-deep: sink "+sink.target+" ("+sink.param+"): "+GateDeniedReason)
 			continue
 		}
 		if sinkGate == gate.DecisionDenyStop {
+			cells.notTested("approve-gate: gate stopped the runner at this sink; no marker sent")
+			cells.finish()
+			cells.remaining(refs[pi+1:], "approve-gate: gate stopped the runner before this sink was probed")
 			skips = append(skips, "ssrf-deep: "+GateStoppedReason)
 			return out, stats, skips
 		}
@@ -318,16 +335,34 @@ func RunSSRFDeepOpts(c *core.Client, inv discovery.Inventory, scope *core.Scope,
 		// encodings bypass different filters) but only until
 		// the sink is proven.
 		confirmed := false
-		for _, m := range markers {
+		markersTried, markersAnswered := 0, 0
+		// NEXT135 adaptive ladder: wahi 8 marker variant, kram
+		// response signal se (url-validation/echo-only);
+		// volume cap pool size hi, internal probing kabhi nahi.
+		ladder := NewLadderQueue("ssrf", ssrfLadderCandidates(markers), len(markers))
+		lsig := baselineSignal(base)
+		emitProfileObservation(opts, sink.target, sink.param, sink.kind, "baseline", base, lsig)
+		for {
+			candL, reasonL, okL := ladder.Next(lsig)
+			if !okL {
+				if stopped, why := ladder.Stopped(); stopped {
+					cells.degraded("ladder-stop: " + why)
+				}
+				break
+			}
+			m := markers[candL.Index]
 			if confirmed {
 				break
 			}
 			if sent >= deepCap {
 				stats.Capped = true
+				cells.finish()
+				cells.remaining(refs[pi+1:], fmt.Sprintf("budget-cap: ssrf-deep cap %d reached before this sink was probed", deepCap))
 				skips = append(skips, fmt.Sprintf("ssrf-deep: cap reached (%d) — remaining sinks not probed", deepCap))
 				return out, stats, skips
 			}
 			sent++
+			markersTried++
 			stats.Probes++
 			if m.token != "" {
 				_ = oast.AppendRecord(scope.OASTHome, oast.Record{Token: m.token, Class: "ssrf",
@@ -336,9 +371,15 @@ func RunSSRFDeepOpts(c *core.Client, inv discovery.Inventory, scope *core.Scope,
 			t0 := time.Now()
 			res := ssrfDeepSend(c, scope, sink, m.value, approved)
 			emitProbe(t0, "ssrf-deep", sink.param, m.ref, m.enc, sink.target, res)
+			outSig := ssrfLadderSignal(base, res, m)
 			if res == nil {
+				emitLadderRung(opts, "ssrf-deep", "ssrf", sink.target, sink.param, sink.kind, markersTried, lsig, candL, reasonL, "transport", outSig)
+				ladder.Feedback(candL, "clean")
+				lsig = mergeLadderSignal(lsig, outSig)
 				continue
 			}
+			markersAnswered++
+			emitProfileObservation(opts, sink.target, sink.param, sink.kind, "probe", res, outSig)
 			// Evidence, strongest first. A redirect to the
 			// marker host is NOT evidence: it is an open
 			// redirect (H15's territory).
@@ -375,9 +416,16 @@ func RunSSRFDeepOpts(c *core.Client, inv discovery.Inventory, scope *core.Scope,
 				}
 			}
 			if evidence == "" {
+				outcome := ladderOutcome(res, false)
+				emitLadderRung(opts, "ssrf-deep", "ssrf", sink.target, sink.param, sink.kind, markersTried, lsig, candL, reasonL, outcome, outSig)
+				ladder.Feedback(candL, outcome)
+				lsig = mergeLadderSignal(lsig, outSig)
 				continue
 			}
+			emitLadderRung(opts, "ssrf-deep", "ssrf", sink.target, sink.param, sink.kind, markersTried, lsig, candL, reasonL, "candidate", outSig)
+			ladder.Feedback(candL, "candidate")
 			confirmed = true
+			cells.candidate("marker-fetch", evidence)
 			n++
 			candURL := sink.target
 			if sink.kind == "query" {
@@ -389,7 +437,11 @@ func RunSSRFDeepOpts(c *core.Client, inv discovery.Inventory, scope *core.Scope,
 				fmt.Sprintf("%s | sink %s (%s) | marker <redacted> | %s. status %d. Confirm with a fresh token (validate re-probes) before reporting.",
 					m.proof, sink.param, sink.kind, evidence, res.Status)))
 		}
+		if confirmed || (markersTried == len(markers) && markersAnswered > 0) {
+			cells.methodDone("marker-fetch")
+		}
 	}
+	cells.finish()
 	return out, stats, skips
 }
 

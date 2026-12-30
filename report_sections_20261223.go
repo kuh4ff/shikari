@@ -84,6 +84,9 @@ type uncertainRowSummary struct {
 	B       string `json:"b_role"`
 	Control string `json:"control"`
 	Reason  string `json:"reason"`
+	// NEXT38: own object id on body-id rows — two uncertain
+	// own objects on one URL are distinct named rows.
+	ObjectID string `json:"object_id,omitempty"`
 }
 
 type authIDORSummary struct {
@@ -267,6 +270,7 @@ func loadMultiflowSummary(runDir string) multiflowSummary {
 	var data []byte
 	for _, cand := range []string{
 		filepath.Join(runDir, "multiflow-jobs.jsonl"),
+		filepath.Join(runDir, "journal", "multiflow-jobs.jsonl"),
 		filepath.Join(runDir, "discovery", "multiflow-jobs.jsonl"),
 	} {
 		if b, err := os.ReadFile(cand); err == nil && len(b) > 0 {
@@ -316,7 +320,8 @@ func loadMultiflowSummary(runDir string) multiflowSummary {
 }
 
 // manualCensus is the live seed census (post-delete:
-// 38 flows / 26 tools, runnable 18, task-card 20). Derived,
+// 37 flows / 25 tools, runnable 17, task-card 20;
+// NEXT124 re-gin). Derived,
 // never hardcoded, so a future seed change recounts itself.
 func manualCensus() manualSummary {
 	entries := tools.ManualPanelEntries(tools.SeedFlowRegistry())
@@ -453,15 +458,19 @@ func reportSectionsMD(m *bundleModel) string {
 			fmt.Fprintf(&b, "- IDOR swap (hunt auto-use of stored sessions, own objects only): extracted %d candidate endpoint(s), tested %d, leaked %d distinct endpoint(s). Selection: %s. Leaked = candidate evidence for validate, payable 0 claimed until confirmed.\n",
 				au.Extracted, au.Tested, au.Leaked, redactBundleText(au.Selection))
 			if au.Uncertain > 0 || len(au.UncertainRows) > 0 {
-				fmt.Fprintf(&b, "- IDOR uncertain: %d distinct method+URL row(s), %d named pair row(s) - uncertain is NOT a candidate and NOT clean; each row below carries its reason (204/empty-body status alone never leaks).\n",
+				fmt.Fprintf(&b, "- IDOR uncertain: %d distinct method+URL(+own-object) row(s), %d named pair row(s) - uncertain is NOT a candidate and NOT clean; each row below carries its reason (204/empty-body status alone never leaks).\n",
 					au.Uncertain, len(au.UncertainRows))
 				for i, row := range au.UncertainRows {
 					if i >= 20 {
 						fmt.Fprintf(&b, "- IDOR uncertain: +%d more named row(s) in idor-report.json (uncertain_rows).\n", len(au.UncertainRows)-20)
 						break
 					}
-					fmt.Fprintf(&b, "- IDOR uncertain (named, not candidate): %s %s pair %s->%s control=%s reason: %s\n",
-						row.Method, redactBundleText(row.URL), row.A, row.B, row.Control, redactBundleText(row.Reason))
+					object := ""
+					if row.ObjectID != "" {
+						object = " object=" + row.ObjectID
+					}
+					fmt.Fprintf(&b, "- IDOR uncertain (named, not candidate): %s %s pair %s->%s control=%s%s reason: %s\n",
+						row.Method, redactBundleText(row.URL), row.A, row.B, row.Control, object, redactBundleText(row.Reason))
 				}
 			}
 			if len(au.SkippedExpired) > 0 {

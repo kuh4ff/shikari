@@ -140,6 +140,22 @@ func multiflowReconSignals(f multiflowFacts) []multiflow.Signal {
 			}
 		}
 	}
+	// NEXT118: inventory target with real endpoints is a
+	// live host even before the store carries it -- same
+	// evidence rule multiflowSignals already applies for
+	// host.live. Without this the recon producer never
+	// minted host.resolved on a fresh hunt (store is
+	// written at hunt-end), so alterx/gotator/httpx
+	// live-fingerprint stayed not-triggered while
+	// host.live fired. Absence still mints nothing:
+	// no endpoints, no row.
+	if root != "" {
+		if nonStatic, _, _ := f.Inv.EndpointCounts(); nonStatic > 0 {
+			rh := get(root)
+			rh.host.Live = true
+			rh.host.InScope = true
+		}
+	}
 	sort.Strings(order)
 
 	if root != "" {

@@ -77,7 +77,7 @@ func TestNext32ApplicabilityGatesSeeded(t *testing.T) {
 		"nmap.f5-os-guess":                 "port.open,ip.dedicated",
 		// Correctness gates inside the generic set.
 		"nmap.f2-top-ports-fallback":            "host.resolved",
-		"cewl.f1-target-derived-wordlist-from":  "host.live",
+		"cewl.f1-target-derived-wordlist-from":  "host.live,yield.thin",
 		"cewl.f2-depth-bounded-spider-wordlist": "host.live",
 		"cewl.f3-email-person-extraction-osint": "host.live",
 		"unew.f1-canonical-dedup":               "url.corpus",
@@ -129,8 +129,8 @@ func TestNext32ApplicabilityGatesSeeded(t *testing.T) {
 			t.Errorf("census missing producer for %s", kind)
 		}
 	}
-	if len(seen) != 68 {
-		t.Errorf("census kinds=%d, want 68 distinct (NEXT32 nayi kind 0)", len(seen))
+	if len(seen) != 74 {
+		t.Errorf("census kinds=%d, want 74 (NEXT167 file.staged:json-artifact nayi kind) distinct (NEXT32 nayi kind 0)", len(seen))
 	}
 }
 
@@ -139,30 +139,13 @@ func TestNext32ApplicabilityGatesSeeded(t *testing.T) {
 // one of these must move it out of this map with its
 // producer + FP control named.
 var next32GenericOnlyNA = map[string]string{
-	"assetfinder":  "passive producer, scope.root sahi; related-roots f2 scope-decision queue hand-off hai, scope.multi-root gate ulta hoga",
-	"cewl":         "live-base spider, host.live correctness gate NEXT32; f2 auth own-session gate pehle se",
-	"cloudlist":    "provider key gate pehle se hai (NEXT33: own-account auth web-session block tha, hataya); diff-vs-recon host.resolved generic hai",
-	"corsy":        "any live endpoint can carry CORS headers, surface.api/session gate non-API/unauth CORS miss karta",
-	"feroxbuster":  "approve:payloads + calibration hi sach hai; tech.known extension daava title/argv me hai hi nahi, gate fake hoga; f3 resume own-run state hai",
-	"findomain":    "passive producer, scope.root sahi; f2 monitoring-diff ko prior-run baseline chahiye jo store facts me hai hi nahi (first-seen field nahi)",
-	"getJS":        "JS producer, js.bundle gate chicken-egg (page-URL correctness gate NEXT31)",
-	"jq":           "internal glue over session files; session-bundle signal hamesha-true hoga, invent karna census gaming hai",
-	"massdns":      "manual backend for shuffledns/puredns (candidate-list correctness gate NEXT31); manual flow gate gaming hoga",
-	"ncat":         "approve:replay banner / manual listener, port.open sahi; service-unknown absence-signal hai, oast.ready gate ulta hoga",
-	"pdtm":         "manual setup lane; manual flow gate gaming hoga",
-	"s3enum":       "keyword bucket enumeration producer, scope.root sahi (cloud-enum f1 precedent); bucket/cloud-proof gate coverage ghataata, fallback nahi",
-	"sigsubs":      "passive producer, scope.root sahi; f2 time-boxed operator choice hai, estate fact nahi",
-	"subEX":        "passive producer, scope.root sahi; f2 engine-block failure-state hai, producer fact nahi",
-	"theharvester": "passive producer / manual superseded, scope.root sahi",
-	"traceroute":   "manual diagnostic, host.resolved sahi; manual flow gate gaming hoga",
-	"uncover":      "passive producer + key gate pehle se; asn-query flow catalog me hai hi nahi",
-	"unew":         "local dedup glue, url.corpus correctness gate NEXT32; corpus se specific fact banta nahi",
-	"urlcrazy":     "brand typosquat producer, scope.root sahi",
-	"urlfinder":    "passive producer, scope.root sahi; f2 archive-down failure-state hai, producer fact nahi",
-	"uro":          "manual superseded routing record; manual flow gate gaming hoga",
-	"waybackurls":  "archive producer, scope.root sahi (f2 exact-host/f4 corpus correctness NEXT31/NEXT29)",
-	"wget":         "manual diagnostic / superseded mirror; manual flow gate gaming hoga",
-	"whois":        "passive producer, scope.root sahi; sibling lead scope queue hand-off hai, multi-root gate ulta hoga",
+	"pdtm":       "manual setup lane; manual flow gate gaming hoga",
+	"traceroute": "manual diagnostic, host.resolved sahi; manual flow gate gaming hoga",
+	"unew":       "local dedup glue, url.corpus correctness gate NEXT32; corpus se specific fact banta nahi",
+	"urlcrazy":   "brand typosquat producer, scope.root sahi",
+	"uro":        "manual superseded routing record; manual flow gate gaming hoga",
+	"wget":       "manual diagnostic / superseded mirror; manual flow gate gaming hoga",
+	"whois":      "passive producer, scope.root sahi; sibling lead scope queue hand-off hai, multi-root gate ulta hoga",
 }
 
 func TestNext32CensusGenericOnlyNA(t *testing.T) {
@@ -191,8 +174,8 @@ func TestNext32CensusGenericOnlyNA(t *testing.T) {
 	if rows != 406 || len(toolsSeen) != 152 {
 		t.Fatalf("seed census rows=%d tools=%d, want 406/152", rows, len(toolsSeen))
 	}
-	if len(specific) != 128 {
-		t.Fatalf("specific=%d, want 128 distinct", len(specific))
+	if len(specific) != 145 {
+		t.Fatalf("specific=%d, want 145 distinct (NEXT119 P3/P4 teen)", len(specific))
 	}
 	var genericOnly []string
 	for tool := range toolsSeen {
@@ -201,8 +184,8 @@ func TestNext32CensusGenericOnlyNA(t *testing.T) {
 		}
 	}
 	sort.Strings(genericOnly)
-	if len(genericOnly) != 24 {
-		t.Fatalf("generic-only=%d %v, want 24", len(genericOnly), genericOnly)
+	if len(genericOnly) != 7 {
+		t.Fatalf("generic-only=%d %v, want 7 (NEXT167 jq specific flip)", len(genericOnly), genericOnly)
 	}
 	for _, tool := range genericOnly {
 		if next32GenericOnlyNA[tool] == "" {
@@ -251,7 +234,6 @@ func TestNext32SelectFlowsBothSides(t *testing.T) {
 	for _, id := range []string{"gau.f1-apex-archive-sweep",
 		"gf.f2-custom-pattern-target-specific",
 		"nmap.f2-top-ports-fallback",
-		"cewl.f1-target-derived-wordlist-from",
 		"unew.f1-canonical-dedup"} {
 		if !d[id].Selected {
 			t.Errorf("fallback/correctness %s not selected: %+v", id, d[id])
@@ -282,9 +264,11 @@ func TestNext32SelectFlowsBothSides(t *testing.T) {
 	}
 	full["endpoint.param:any"] = 0.9
 	full["ip.dedicated"] = 0.9
+	full["yield.thin"] = 0.9
 	d = decide(full, approve)
 	for _, id := range []string{"gau.f3-param-collapsed-corpus",
-		"gf.f1-pattern-class-routing-over", "nmap.f5-os-guess"} {
+		"gf.f1-pattern-class-routing-over", "nmap.f5-os-guess",
+		"cewl.f1-target-derived-wordlist-from"} {
 		if !d[id].Selected {
 			t.Errorf("%s with surface not selected: %+v", id, d[id])
 		}
