@@ -652,17 +652,28 @@ func (m *LiveModel) runCommand(name string, args []string) tea.Cmd {
 // helpLines is the `?` help view: every key, mouse action,
 // command and button, in one place. No binding is hidden.
 func helpLines() []string {
+	// NEXT151: the `:` command list is generated from the
+	// registry itself, so help and dispatch cannot drift
+	// (help used to name only a subset of the 36 commands).
+	colon := make([]string, 0, len(paletteCommands()))
+	for _, c := range paletteCommands() {
+		colon = append(colon, ":"+c.name)
+	}
 	return []string{
 		"keys:",
+		"  ? — show this help dialog (esc closes it)",
 		"  enter — open the selected row (hunter / tool / finding)",
 		"  esc — back one level (inspector → table)",
 		"  ↑↓ — move the selection in the focused panel",
 		"  tab / shift+tab — next / previous panel",
 		"  1-4 — jump to a panel (1 log, 2 hunters, 3 findings, 4 brain)",
 		"  j — jump mode: press a letter to jump to a section",
-		"  : — command mode (:hunter H13, :tool nuclei, :finding ID, :help, :keys, :phases, :flow, :payloads, :waf, :stuck, :scope, :proxy, :target, :endpoints, :ai, :tools, :manual, :sessions, :oast, :report)",
+		"  : — command mode (" + strings.Join(colon, ", ") + "; e.g. :hunter H13, :tool nuclei, :finding ID, :keys <identity>)",
 		"  k — open the Keys screen (:keys, :keys <identity> to land on a row)",
-		"  ctrl+p — command palette (type to filter, enter to run)",
+		"  ctrl+p / ctrl+k — command palette (type to filter, enter to run)",
+		"  ctrl+x then k/p/h — leader: keys / palette / help (any other key cancels, named)",
+		"  f — cycle verbose stream filter chips (all/hunter/tool/errors/429)",
+		"  left/right — move button focus inside a dialog (enter activates only the focused button)",
 		"  v — toggle verbose (full event stream)",
 		"  M — toggle log centre raw / markdown view (raw is the evidence default)",
 		"  g / G — log top / back to live (follow)",

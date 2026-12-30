@@ -1408,8 +1408,8 @@ def testssl_profile():
             "starttls-on": ["--starttls", "smtp"],
         }),
     ]
-    return mk("testssl", "testssl", "crypto", "web", "pipelines", "",
-              ["testssl", "{base_url}"], dims,
+    return mk("testssl", "testssl.sh", "crypto", "web", "pipelines", "",
+              ["testssl.sh", "{base_url}"], dims,
               notes="checks x timing x validation x severity-filter (S150) x output x starttls = 4x2x3x2x2x2 = 192. Severity/output have no fragment (C2 renders --severity / --jsonfile).")
 
 

@@ -28,7 +28,6 @@ func TestLaneI1Convert34SeedFlip(t *testing.T) {
 	fixtureOnly := []string{
 
 		"fping.f2-in-scope-ip-list",
-		"massdns.f1-bulk-dns-resolution-backend",
 		"mitmproxy.f2-scripted-replay-of-captured", "p0f.f1-passive-os-fingerprint-from",
 		"socat.f2-tls-connect-diagnostic-single",
 		"tcpdump.f1-staged-pcap-filter-extract",
@@ -44,8 +43,8 @@ func TestLaneI1Convert34SeedFlip(t *testing.T) {
 			toolOf[f.ID] = set.Tool
 		}
 	}
-	if len(live) != 14 || len(fixtureOnly) != 10 {
-		t.Fatalf("distinct live=%d fixture=%d want 14/10 (delete-catalog: gdb live + 8 fixture deleted)", len(live), len(fixtureOnly))
+	if len(live) != 14 || len(fixtureOnly) != 9 {
+		t.Fatalf("distinct live=%d fixture=%d want 14/9 (NEXT116 massdns approve:dns conversion, fixture-only se bahar)", len(live), len(fixtureOnly))
 	}
 	for id, gate := range live {
 		f, ok := byID[id]

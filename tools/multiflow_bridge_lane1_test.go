@@ -30,11 +30,11 @@ func TestBridgeCensusDistinctCounts(t *testing.T) {
 	if c.Bridge != 391 || len(bridge) != 391 || c.ExistingSeeded+c.Bridge != c.SeededFlows {
 		t.Fatalf("bridge = %d, want 391 and 52+391=443", c.Bridge)
 	}
-	if c.Manual != 38 || c.NonManual != 353 || c.Manual+c.NonManual != c.Bridge {
-		t.Fatalf("manual/non-manual = %d/%d, want 38/353", c.Manual, c.NonManual)
+	if c.Manual != 37 || c.NonManual != 354 || c.Manual+c.NonManual != c.Bridge {
+		t.Fatalf("manual/non-manual = %d/%d, want 37/354 (NEXT116 massdns conversion)", c.Manual, c.NonManual)
 	}
-	if c.ByGate["auto"] != 244 || c.ByGate["manual"] != 38 {
-		t.Fatalf("gate split auto/manual = %d/%d, want 244/38 (approve rest 109)", c.ByGate["auto"], c.ByGate["manual"])
+	if c.ByGate["auto"] != 244 || c.ByGate["manual"] != 37 {
+		t.Fatalf("gate split auto/manual = %d/%d, want 244/37 (approve rest 110)", c.ByGate["auto"], c.ByGate["manual"])
 	}
 	approve := 0
 	for gate, n := range c.ByGate {
@@ -42,8 +42,8 @@ func TestBridgeCensusDistinctCounts(t *testing.T) {
 			approve += n
 		}
 	}
-	if approve != 109 {
-		t.Fatalf("approve bridge flows = %d, want 109", approve)
+	if approve != 110 {
+		t.Fatalf("approve bridge flows = %d, want 110", approve)
 	}
 	// Every census map must sum to the bridge total: no bucket
 	// silently drops a flow.
@@ -121,8 +121,8 @@ func TestBridgeManualAllTaskCards(t *testing.T) {
 			t.Fatalf("manual %q trigger = %v, want [scope.root] hunt-start card", v.FlowID, v.TriggerKinds)
 		}
 	}
-	if manual != 38 {
-		t.Fatalf("manual bridge variants = %d, want 38", manual)
+	if manual != 37 {
+		t.Fatalf("manual bridge variants = %d, want 37", manual)
 	}
 	// Worklist proof on the real bridge table: seed one root,
 	// every manual flow gets exactly one task-card record and
@@ -140,8 +140,8 @@ func TestBridgeManualAllTaskCards(t *testing.T) {
 		t.Errorf("manual job reached runner: %s", job.FlowID)
 		return multiflow.Result{}
 	})
-	if got := w.Summary()[multiflow.StateTaskCard]; got != 38 {
-		t.Fatalf("task-card records = %d, want 38 (summary %v)", got, w.Summary())
+	if got := w.Summary()[multiflow.StateTaskCard]; got != 37 {
+		t.Fatalf("task-card records = %d, want 37 (summary %v)", got, w.Summary())
 	}
 }
 
@@ -195,8 +195,8 @@ func TestBridgeArgvCensusSumsAndNamesGaps(t *testing.T) {
 	if c.Total != 391 || c.Built+gaps != 391 {
 		t.Fatalf("argv census total %d built %d gaps %d, want 391 = built+gaps", c.Total, c.Built, gaps)
 	}
-	if c.Gaps["manual"] != 38 {
-		t.Fatalf("manual argv gap = %d, want 38 (manual never builds)", c.Gaps["manual"])
+	if c.Gaps["manual"] != 37 {
+		t.Fatalf("manual argv gap = %d, want 37 (manual never builds)", c.Gaps["manual"])
 	}
 	if c.BuiltVerified+c.BuiltUnverified != c.Built {
 		t.Fatalf("verified split does not sum to built")

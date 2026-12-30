@@ -50,7 +50,7 @@ func Final60Screens() []FinalFrame {
 		{3, 2, "Setup dashboard", b, "laneA setup dashboard + setup-state gates"},
 		{4, 3, "Setup wizard", b, "native wizard via host dispatch"},
 		{5, 41, "Setup detail Chrome", b, "laneA Chrome detail + setup-state"},
-		{6, 42, "Setup detail CA/MITM", b, "laneA CA detail + setup-state (typed INSTALL)"},
+		{6, 42, "Setup detail CA/MITM", b, "laneA CA detail + setup-state (confirm install/yes/y any case or --confirm)"},
 		{7, 43, "Setup detail OAST", b, "laneA OAST detail + setup-state"},
 		{8, 44, "Setup detail WSL", b, "laneA WSL detail + setup-state"},
 		{9, 45, "Setup detail tools", b, "laneA tools detail + setup-state/graph"},
@@ -519,8 +519,31 @@ func BuildLane2Data(base string) Lane2Data {
 	_ = st.Load()
 	keyRows := BuildKeyRows(st, nil, time.Now())
 	var sessRows []sessionRow
+	sameAccount := false
 	if stored, err := sessions.NewStore(sessions.DefaultPath(abs)).Load(); err == nil {
 		sessRows = buildSessionRows(stored, nil)
+		// Distinct-principal hard fail re-check (NEXT187):
+		// SameAccount was never set in the shell snapshot,
+		// so frames 22-24/27 could show a same-account
+		// stored pair as ready. Compare the stored
+		// test-a/test-b auth material here (hashes only,
+		// values never leave sessions.SameAccount).
+		var pairA, pairB *sessions.Session
+		for i := range stored {
+			switch stored[i].Role {
+			case "test-a":
+				if pairA == nil {
+					pairA = &stored[i]
+				}
+			case "test-b":
+				if pairB == nil {
+					pairB = &stored[i]
+				}
+			}
+		}
+		if pairA != nil && pairB != nil {
+			sameAccount = sessions.SameAccount(*pairA, *pairB)
+		}
 	}
 	// Hunt-flow lane: graphs/flows/funnel/coverage/chain tabs
 	// read the latest session run dir's real backend artifacts
@@ -591,11 +614,12 @@ func BuildLane2Data(base string) Lane2Data {
 			BaseURLSet: os.Getenv(ai.EnvBaseURL) != "",
 			KeySet:     os.Getenv(ai.EnvAPIKey) != "",
 		},
-		Sessions: sessRows,
-		Target:   target,
-		Palette:  PaletteEntries(DefaultKeymap()),
-		Graph:    graph,
-		Book:     book,
-		Targets:  targets,
+		Sessions:    sessRows,
+		SameAccount: sameAccount,
+		Target:      target,
+		Palette:     annotateShellPalette(PaletteEntries(DefaultKeymap()), abs, len(entries)),
+		Graph:       graph,
+		Book:        book,
+		Targets:     targets,
 	}
 }

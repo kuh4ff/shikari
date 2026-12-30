@@ -42,19 +42,21 @@ func newTestPanel(t *testing.T) *ManualPanel {
 
 func TestManualPanelListSearchFilterLaneA(t *testing.T) {
 	p := newTestPanel(t)
-	// Post-delete census: 38 flows / 26 tools.
-	if len(p.entries) != 38 {
-		t.Fatalf("entries = %d, want 38", len(p.entries))
+	// Census: 37 flows / 25 tools (NEXT116 massdns ke baad;
+	// tools pin waisa hi, NEXT134 freeze me ye stale 38/26
+	// pin sach par laya gaya -- entries gin kar 37).
+	if len(p.entries) != 37 {
+		t.Fatalf("entries = %d, want 37", len(p.entries))
 	}
 	view := stripANSI(p.View(116, 40))
-	if !strings.Contains(view, "38") || !strings.Contains(view, "26") {
+	if !strings.Contains(view, "37") || !strings.Contains(view, "25") {
 		t.Fatalf("list header missing counts:\n%s", view)
 	}
 	// Search narrows.
 	p.Update(key("/"))
 	typeText(p, "metasploit")
 	p.Update(key("enter"))
-	if len(p.visible()) == 0 || len(p.visible()) >= 38 {
+	if len(p.visible()) == 0 || len(p.visible()) >= 37 {
 		t.Fatalf("search visible = %d", len(p.visible()))
 	}
 	for _, e := range p.visible() {
@@ -66,7 +68,7 @@ func TestManualPanelListSearchFilterLaneA(t *testing.T) {
 	p2 := newTestPanel(t)
 	p2.Update(key("f"))
 	vis := p2.visible()
-	if len(vis) == 0 || len(vis) >= 38 {
+	if len(vis) == 0 || len(vis) >= 37 {
 		t.Fatalf("reason filter visible = %d", len(vis))
 	}
 	for _, e := range vis {

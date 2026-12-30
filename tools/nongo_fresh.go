@@ -174,6 +174,11 @@ var kaliSourceAptPackages = map[string]bool{
 	"jadx": true, "zaproxy": true, "burpsuite": true, "sslyze": true,
 	"commix": true, "xsser": true, "lbd": true, "urlcrazy": true,
 	"massdns": true, "cloud-enum": true,
+	// john/nikto: Ubuntu stock builds fail the capability
+	// probe (john without jumbo formats, nikto 2.1.5 without
+	// json -Format); Kali builds are the ones the seeded
+	// argv needs (tools152 run3 verify-fail both).
+	"john": true, "nikto": true,
 }
 
 // IsKaliSourceAptPackage reports whether pkg is in the named
@@ -233,13 +238,22 @@ func isChecksumsAssetName(name string) bool {
 		"checksums.txt", "checksums", "checksum.txt":
 		return true
 	}
-	if strings.Contains(n, "checksums") && strings.HasSuffix(n, ".txt") {
+	// NEXT38 naming sach: pehle "sha256-notes.txt" ya
+	// "mychecksums-backup.txt" bhi checksums file ban
+	// jata tha aur release order me pehle aakar asal
+	// checksums.txt ko hara deta tha -- phir entry na
+	// milne par install unverified ho jata tha. Ab
+	// sirf known shape: <something>_checksums.txt /
+	// <something>-checksums.txt (goreleaser project
+	// prefix) ya sha256sum(s) naam. Per-asset sidecar
+	// waisa hi.
+	if strings.HasSuffix(base, "_checksums.txt") ||
+		strings.HasSuffix(base, "-checksums.txt") ||
+		strings.HasSuffix(base, "_checksum.txt") ||
+		strings.HasSuffix(base, "-checksum.txt") {
 		return true
 	}
 	if strings.HasSuffix(n, ".sha256") || strings.HasSuffix(n, ".sha256sum") {
-		return true
-	}
-	if strings.Contains(n, "sha256") && strings.HasSuffix(n, ".txt") {
 		return true
 	}
 	return false

@@ -417,7 +417,7 @@ var CanonicalSetupGates = []struct{ ID, Name, Consequence string }{
 	{"ca", "Intercept CA trust + proxy MITM", "proxy cannot MITM in-scope HTTPS in your browser"},
 	{"oast", "OAST collaborator", "blind findings stay needs-review; SSRF ceiling stays Medium"},
 	{"wsl", "WSL for linux-only tools", "linux-only catalog tools cannot run on this machine"},
-	{"tools", "Recon tool pack", "missing tools skip honestly per hunter; installed ones run"},
+	{"tools", "Recon tool pack", "missing tools skip honestly per hunter; present = on disk, not run-verified"},
 }
 
 func gateLabel(g SetupGate) (HonestLabel, string) {
@@ -951,6 +951,13 @@ type Lane2Data struct {
 	// by the alt-screen re-entry, so luna.edit / lane-A
 	// guidance clicks looked dead (NEXT19 live).
 	InitialNote string
+	// MouseOff mirrors the model's live mouse toggle into
+	// lane-A builders (NEXT182): frame 58 / guidance rows
+	// must not claim clickability while View withholds
+	// MouseMode. State() overwrites it from the model on
+	// every render; snapshot builders leave it false (mouse
+	// on is the shell default).
+	MouseOff bool
 }
 
 type Lane2Model struct {
@@ -1034,7 +1041,9 @@ func (m Lane2Model) State() ShellState {
 	case "targets":
 		st = MultiTargetState(m.Data.Targets, m.TargetTab)
 	case "lanea":
-		st = LaneAState(m.Data, m.LaneAFrame, m.LaneATab, m.Sel, m.Query)
+		data := m.Data
+		data.MouseOff = m.mouseOff
+		st = LaneAState(data, m.LaneAFrame, m.LaneATab, m.Sel, m.Query)
 	default:
 		st = StartMenuState(m.Data.Start)
 	}

@@ -18,10 +18,14 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"io"
+	"math"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
+	"sync"
 )
 
 // FlowGate classes. Approve gates carry a class suffix:
@@ -30,6 +34,335 @@ const (
 	FlowGateAuto   = "auto"
 	FlowGateManual = "manual"
 )
+
+// validApproveGate reports whether gate is approve:<class>
+// with the validator's class charset ([a-z0-9-], non-empty).
+// NEXT36: decideFlow aur bridge dono pehle sirf
+// "approve:" prefix dekhte the, baaki har gate (typo
+// "approve", "auto-typo", "") chupke se auto ban jata tha
+// -- approve typo ka matlab bina approval run. Validator
+// JSON load par reject karta hai, par seed registry code
+// se banta hai aur SelectFlows/BridgeVariants registry
+// seedha lete hain, isliye dono side ab fail-closed hain.
+func validApproveGate(gate string) bool {
+	if !strings.HasPrefix(gate, "approve:") {
+		return false
+	}
+	class := strings.TrimPrefix(gate, "approve:")
+	if class == "" {
+		return false
+	}
+	for _, r := range class {
+		if (r < 'a' || r > 'z') && (r < '0' || r > '9') && r != '-' {
+			return false
+		}
+	}
+	return true
+}
+
+// approveContractGap names why an approve:<class> flow breaks
+// the validator's approve contract (bounded max_requests or
+// offline, plus an evidence control), or "" when it holds.
+// NEXT37: validator JSON load par reject karta tha, par seed
+// registry code se banta hai aur SelectFlows/BridgeVariants/
+// BuildFlowArgv registry seedha lete hain -- unbounded ya
+// control-bina approve flow approval milte hi select/mint/
+// build ho jata tha. Teeno side ab fail-closed hain; approval
+// contract ki kami ko cure nahi karta. Seed me aisa flow 0
+// hai (test-pin), census asar 0.
+func approveContractGap(f ToolFlow) string {
+	if !validApproveGate(f.Gate) {
+		return ""
+	}
+	if f.Budget.MaxRequests <= 0 && !f.Budget.Offline {
+		return "unbounded"
+	}
+	if strings.TrimSpace(f.Evidence.Control) == "" {
+		return "no-control"
+	}
+	return ""
+}
+
+// flowBudgetGap names a negative declared budget bound, or
+// "" when every bound is >= 0. NEXT39: validator JSON load
+// par negative bound reject karta tha, par seed registry
+// code se banta hai aur runtime har side use alag-alag
+// ignore karta tha -- decideFlow me negative MaxRequests/
+// TimeoutS score ko inflate kar deta tha (cost negative,
+// probe me score 201), bridge MaxJobs default 20 par gir
+// jata tha aur DeriveFlowBudget declared ceiling ko
+// estimate se badal deta tha. Ek hi sach: negative bound
+// wala flow named blocked hai har side, approval use cure
+// nahi karta. Seed me negative 0 hai (test-pin).
+func flowBudgetGap(f ToolFlow) string {
+	switch {
+	case f.Budget.MaxRequests < 0:
+		return "max-requests-negative"
+	case f.Budget.MaxTargets < 0:
+		return "max-targets-negative"
+	case f.Budget.TimeoutS < 0:
+		return "timeout-negative"
+	case f.Budget.ParallelismCap < 0:
+		return "parallelism-negative"
+	// NEXT44 ceiling runtime parity: NEXT43 budget
+	// ceiling sirf validator par tha -- seed registry
+	// code se banta hai aur Select/Derive/Validate/
+	// Parse/Bridge 1e9 budget ko selected/derived
+	// kar dete the (probe: score -2.6M ke saath
+	// selected, timeout 1e9 derived). Wahi ceiling
+	// ab ek hi helper me hai, har runtime side
+	// fail-closed hai. Seed max req 65535/timeout
+	// 1800/par 2/targets 5 hai, census asar 0.
+	case f.Budget.MaxRequests > 10000000:
+		return "max-requests-unbounded"
+	case f.Budget.MaxTargets > 1000000:
+		return "max-targets-unbounded"
+	case f.Budget.TimeoutS > 604800:
+		return "timeout-unbounded"
+	case f.Budget.ParallelismCap > 1024:
+		return "parallelism-unbounded"
+	}
+	return ""
+}
+
+// validConsumer reports whether consumer is one of the
+// validator's kinds: asset-store | evidence |
+// candidate:<class> | hunter:<id> | none:<reason> (suffix
+// non-blank). NEXT38: consumer typo ("assetstore",
+// "candidate:", "") pehle ledger me select ho jata tha,
+// bridge me Produces nil ban jata tha aur argv/parse bhi
+// chal jata tha -- output kahin nahi jata tha, par run
+// coverage me ginna jata tha. Validator JSON load par
+// reject karta hai, seed registry code se banta hai.
+func validConsumer(consumer string) bool {
+	switch {
+	case consumer == "asset-store" || consumer == "evidence":
+		return true
+	case strings.HasPrefix(consumer, "candidate:"):
+		return strings.TrimSpace(strings.TrimPrefix(consumer, "candidate:")) != ""
+	case strings.HasPrefix(consumer, "hunter:"):
+		return strings.TrimSpace(strings.TrimPrefix(consumer, "hunter:")) != ""
+	case strings.HasPrefix(consumer, "none:"):
+		return strings.TrimSpace(strings.TrimPrefix(consumer, "none:")) != ""
+	}
+	return false
+}
+
+// flowShapeGap names a phase/consumer/platform shape typo
+// on a NON-manual flow, or "" when the shape holds.
+// platform "" means "not known at this call site" (argv/
+// parser side, jahan set nahi milta) aur valid bhi hai
+// (validator ka "" = unspecified), isliye platform check
+// sirf tab hota hai jab caller asal set platform de --
+// uske liye platformKnown alag se aata hai. Phase manual
+// + gate non-manual bhi shape jhooth hai: task-card phase
+// auto argv nahi ban sakta. NEXT37 ne ye class named
+// candidate chhodi thi; NEXT38 ledger+bridge+argv+parser
+// chaaro side fail-closed hai. Seed me shape gap 0 hai
+// (test-pin), census asar 0.
+func flowShapeGap(f ToolFlow, platform string, platformKnown bool) (string, string) {
+	if !validFlowPhases[f.Phase] {
+		return "phase-invalid", "phase " + f.Phase +
+			" invalid (discover|hunt|validate|report|offline|manual only)"
+	}
+	if f.Phase == "manual" && f.Gate != FlowGateManual {
+		return "phase-invalid", "phase manual with gate " + f.Gate +
+			" (manual phase is a task card, never auto argv)"
+	}
+	// NEXT45 phase/budget parity: phase offline par
+	// Budget.Offline false validate/select clean tha
+	// (probe) -- DeriveFlowBudget phase ko offline
+	// padhta tha, approveContractGap budget ko, dono
+	// sach ek saath nahi. Seed phase-offline 64 flow
+	// sab offline=true hain (probe), census asar 0.
+	if f.Phase == "offline" && !f.Budget.Offline {
+		return "phase-invalid", "phase offline without offline budget (phase/budget ek hi sach)"
+	}
+	// NEXT45 title ceiling: 10000-char title validate
+	// clean tha (probe) -- journal/report splice
+	// bloat hai. Seed title max 90 hai (probe),
+	// ceiling usse kahin upar hai.
+	if len(f.Title) > 512 {
+		return "title-invalid", "title exceeds 512 chars (journal splice bloat)"
+	}
+	// NEXT48 registry runtime parity agla roop:
+	// validator-only sach runtime par fail-open tha
+	// (probe sab select clean) -- title/control/
+	// manual_reason control-char (newline splice),
+	// manual_reason non-manual gate par,
+	// manual.taskCard auto gate par, secret+raw
+	// record, superseded_by khud par, aur flow id
+	// suffix "bad id" shape. Seed sab valid hai
+	// (probe 0 bad, census asar 0). Title-empty/
+	// builder/parser-unknown select-side hai
+	// (decideFlow), parser minimal-fixture sach
+	// waisa hi rehta hai.
+	for _, txt := range []string{f.Title, f.ManualReason, f.Evidence.Control} {
+		for _, r := range txt {
+			if r < 0x20 || r == 0x7f {
+				return "title-invalid", "title/manual_reason/control carries a control character (journal splice)"
+			}
+		}
+	}
+	if f.Gate != FlowGateManual && f.ManualReason != "" {
+		return "gate-invalid", "manual_reason on non-manual gate " + f.Gate
+	}
+	if f.ArgvBuilder == "manual.taskCard" && f.Gate != FlowGateManual {
+		return "gate-invalid", "manual.taskCard builder requires manual gate, got " + f.Gate
+	}
+	if f.Evidence.SecretHandling != "" && f.Evidence.SecretHandling != "none" &&
+		f.Evidence.Record == "raw" {
+		return "evidence-invalid", "secret-bearing flow may not record raw"
+	}
+	if f.SupersededBy != "" && f.SupersededBy == f.ID {
+		return "superseded-invalid", "superseded_by itself"
+	}
+	if i := strings.Index(f.ID, "."); i >= 0 &&
+		!flowIDSuffixRe.MatchString(f.ID[i+1:]) {
+		return "id-invalid", "flow id " + f.ID +
+			" suffix must match [a-z0-9][a-z0-9_-]*"
+	}
+	// Duplicate precondition yahan nahi hai: NEXT38
+	// sach me runtime score dedup + validator reject
+	// dono pin hain (dup selected, score barabar) --
+	// pehle bada targeted set usi pin par fail hua,
+	// dup roop waisa rakha, chhupa nahi.
+	if !validConsumer(f.Consumer) {
+		return "consumer-invalid", "consumer " + f.Consumer +
+			" invalid (asset-store|evidence|candidate:<class>|hunter:<id>|none:<reason> only)"
+	}
+	// NEXT47 registry runtime parity: validator-only
+	// sach runtime par fail-open tha (probe sab select
+	// clean) -- consumer class "../evil", signal
+	// "../evil"/"Host.Live", auth/record/secret/
+	// rate_class enum typo aur control 10000-char.
+	// Seed registry code se banta hai, isliye wahi
+	// validator sach flowShapeGap me hai: select/
+	// argv/parser/audit chaaro fail-closed, census
+	// asar 0 (seed sab valid, test-pin).
+	for _, pfx := range []string{"candidate:", "hunter:", "none:"} {
+		if strings.HasPrefix(f.Consumer, pfx) &&
+			!flowConsumerClassRe.MatchString(strings.TrimPrefix(f.Consumer, pfx)) {
+			return "consumer-invalid", "consumer " + f.Consumer +
+				" class must match [A-Za-z0-9][A-Za-z0-9_-]*"
+		}
+	}
+	if len(f.Evidence.Control) > 256 || len(f.ManualReason) > 256 {
+		return "evidence-invalid", "evidence control/manual_reason exceeds 256 chars (journal splice bloat)"
+	}
+	// Auth typo yahan nahi hai: NEXT35/36 sach me wo
+	// blocked:no-session:<typo> + bridge session
+	// ExtraGate se pehle se fail-closed hai, reason
+	// pin waisa hi rehta hai.
+	switch f.Evidence.Record {
+	case "", "counts", "hash-only", "username-only", "raw":
+	default:
+		return "evidence-invalid", "evidence record " + f.Evidence.Record + " invalid"
+	}
+	switch f.Evidence.SecretHandling {
+	case "", "none", "never-record", "hash-only", "vault-only":
+	default:
+		return "evidence-invalid", "secret_handling " + f.Evidence.SecretHandling + " invalid"
+	}
+	switch f.Budget.RateClass {
+	case "", "active", "passive", "credential", "bruteforce":
+	default:
+		return "rate-class-invalid", "rate_class " + f.Budget.RateClass + " invalid"
+	}
+	for _, group := range [][]string{f.Preconditions.Signals,
+		f.Preconditions.Tech, f.Preconditions.ParamClass,
+		f.Preconditions.Inputs, f.Preconditions.Keys} {
+		for _, e := range group {
+			// Blank entry NEXT36 signal-absent pin
+			// hai, waisa hi rehta hai.
+			if strings.TrimSpace(e) != "" && !flowSignalRe.MatchString(e) {
+				return "signal-invalid", "precondition entry " + e +
+					" is not a signal shape (never matches a producer signal)"
+			}
+		}
+	}
+	// NEXT46 registry parity: rate_class credential/
+	// bruteforce gate auto ke saath validate/select
+	// clean tha (probe dono) -- credential kaam bina
+	// approve chal jata tha, rate cap 1 hona approval
+	// nahi hai. Seed credential sirf hydra
+	// approve:bruteforce par hai (probe), bruteforce
+	// rate_class seed me 0 hai. Manual task card
+	// waisa hi sach hai (run nahi hota).
+	if (f.Budget.RateClass == "credential" ||
+		f.Budget.RateClass == "bruteforce") &&
+		f.Gate != FlowGateManual && !validApproveGate(f.Gate) {
+		return "gate-invalid", "rate_class " + f.Budget.RateClass +
+			" requires approve gate, got " + f.Gate + " (credential work bina approve kabhi nahi)"
+	}
+	// NEXT46: consumer none live phase (hunt/discover)
+	// gate auto ke saath select ho jata tha (probe) --
+	// output kahin nahi jata, par live run coverage
+	// me ginna jata tha. Seed none non-manual sirf
+	// gpg offline infrastructure hai (probe); offline/
+	// manual none waisa hi sach hai.
+	if strings.HasPrefix(f.Consumer, "none:") &&
+		f.Gate != FlowGateManual && f.Phase != "offline" &&
+		!f.Budget.Offline {
+		return "consumer-invalid", "consumer " + f.Consumer +
+			" on live phase " + f.Phase + " (output nowhere, live run jhooth hai)"
+	}
+	if platformKnown && !validFlowPlatforms[platform] {
+		return "platform-invalid", "platform " + platform +
+			" invalid (wsl|either|native only)"
+	}
+	return "", ""
+}
+
+// flowGateGap is the execution-side gate check shared by
+// BuildFlowArgv, ValidateFlowArgv and DangerousFlowArgvCheck
+// (manual handled by each caller, detail wording differs).
+// NEXT37: NEXT36 ne ledger+bridge gate-typo band kiya tha,
+// par teeno execution check sirf "approve:" prefix dekhte
+// the -- gate "approve" (bina class) / "auto-typo" / ""
+// argv build/validate/exec teeno me auto ban jata tha, aur
+// nuclei.shard par intrusive-etags exclusion aur
+// trufflehog.scan par --no-verification bhi Gate==auto par
+// hai, isliye typo intrusive/verification argv bhi khol
+// deta tha. Approve-contract bhi yahi fail-closed hai.
+// Returns (kind, detail), both "" when the gate holds.
+func flowGateGap(f ToolFlow, approvals map[string]bool) (string, string) {
+	if f.Gate != FlowGateAuto && !validApproveGate(f.Gate) {
+		return "gate-invalid", "gate " + f.Gate +
+			" invalid (auto/approve:<class>/manual only)"
+	}
+	// NEXT38 shape parity: phase/consumer typo execution
+	// side bhi fail-closed hai (ledger/bridge parity).
+	if kind, detail := flowShapeGap(f, "", false); kind != "" {
+		return kind, detail
+	}
+	if gap := approveContractGap(f); gap != "" {
+		return "approve-contract", "approve flow breaks contract: " + gap
+	}
+	if gap := flowBudgetGap(f); gap != "" {
+		return "budget-invalid", "declared budget bound negative: " + gap
+	}
+	if validApproveGate(f.Gate) {
+		class := strings.TrimPrefix(f.Gate, "approve:")
+		if !approvals[class] {
+			return "approve-required", "approve:" + class + " not granted"
+		}
+	}
+	return "", ""
+}
+
+// validConfidence reports whether a confidence value (signal
+// confidence or MinConfidence threshold) is inside the
+// declared 0..1 contract. NEXT37: NaN threshold decideFlow
+// me chupke se disable ho jata tha (conf < NaN hamesha
+// false) aur NaN signal confidence MinConfidence 0.8 ko bhi
+// pass kar deta tha; negative/>1 values bhi waisa hi
+// fail-open the. Validator threshold range check karta hai,
+// par signal values producer se aati hain aur registry code
+// se banta hai, isliye ledger dono side fail-closed hai.
+func validConfidence(v float64) bool {
+	return !math.IsNaN(v) && v >= 0 && v <= 1
+}
 
 // ManualReasonEnum is the closed set for gate=manual. A free-text
 // suffix after ":" is allowed; the enum head keeps reasons
@@ -206,11 +539,53 @@ func RoutingEnforce() bool {
 // Unknown fields (argv, shell, template, ...) are rejected, so a
 // definition file cannot smuggle flags into a builder.
 func LoadFlowRegistryJSON(data []byte) (*FlowRegistry, error) {
+	// NEXT41 loader sach (catalog parity): BOM wala
+	// document load nahi hota tha, duplicate key last-
+	// wins chupke se gir jata tha, aur null/empty-sets
+	// document khaali registry ban jata tha bina naam ke
+	// (probe teeno).
+	data = stripJSONBOM(data)
+	if err := checkDuplicateJSONKeys(data); err != nil {
+		return nil, fmt.Errorf("flow registry: %w", err)
+	}
 	dec := json.NewDecoder(bytes.NewReader(data))
 	dec.DisallowUnknownFields()
 	var reg FlowRegistry
 	if err := dec.Decode(&reg); err != nil {
 		return nil, fmt.Errorf("flow registry: %w", err)
+	}
+	// NEXT37: pehle document ke baad ka trailing data chupke
+	// se ignore ho jata tha -- dusra document/garbage load
+	// me dikhta hi nahi tha. Strict loader ka matlab hai
+	// pura input ek hi document ho.
+	var extra any
+	if err := dec.Decode(&extra); err != io.EOF {
+		return nil, fmt.Errorf("flow registry: trailing data after document")
+	}
+	if len(reg.Sets) == 0 {
+		return nil, fmt.Errorf("flow registry: no sets declared (null/empty document is broken, not a valid registry)")
+	}
+	// NEXT42 loader parity: dir loader empty-tool set
+	// NEXT41 se reject karta tha, JSON document wala
+	// empty/duplicate (case-insensitive) tool set load
+	// ho jata tha (probe teeno) -- validator baad me
+	// pakadta tha, loader sach aadha tha.
+	seenTool := map[string]bool{}
+	for _, set := range reg.Sets {
+		if strings.TrimSpace(set.Tool) == "" {
+			return nil, fmt.Errorf("flow registry: set with empty tool")
+		}
+		// NEXT43 loader parity: zero-flow set JSON/dir
+		// loader se load ho jata tha (probe), validator
+		// baad me pakadta tha -- NEXT42 empty-tool
+		// wala hi aadha sach. Loader par named reject.
+		if len(set.Flows) == 0 {
+			return nil, fmt.Errorf("flow registry: tool %q declares zero flows", set.Tool)
+		}
+		if seenTool[strings.ToLower(set.Tool)] {
+			return nil, fmt.Errorf("flow registry: duplicate tool set %q", set.Tool)
+		}
+		seenTool[strings.ToLower(set.Tool)] = true
 	}
 	return &reg, nil
 }
@@ -227,15 +602,27 @@ func LoadFlowRegistryDir(dir string) (*FlowRegistry, error) {
 	}
 	var names []string
 	for _, e := range entries {
-		if !e.IsDir() && strings.HasSuffix(e.Name(), ".json") {
+		// NEXT41: .JSON (Windows-authored) chupke se
+		// ignore ho jata tha aur khaali dir khaali
+		// registry deta tha (probe) -- missing dir
+		// error tha, khaali dir silent tha.
+		if !e.IsDir() && strings.HasSuffix(strings.ToLower(e.Name()), ".json") {
 			names = append(names, e.Name())
 		}
 	}
+	if len(names) == 0 {
+		return nil, fmt.Errorf("flow registry dir %s: no .json flow files (empty registry dir is broken, not a valid registry)", dir)
+	}
 	sort.Strings(names)
 	reg := &FlowRegistry{}
+	seenTool := map[string]string{}
 	for _, name := range names {
 		data, err := os.ReadFile(filepath.Join(dir, name))
 		if err != nil {
+			return nil, fmt.Errorf("flow registry %s: %w", name, err)
+		}
+		data = stripJSONBOM(data)
+		if err := checkDuplicateJSONKeys(data); err != nil {
 			return nil, fmt.Errorf("flow registry %s: %w", name, err)
 		}
 		dec := json.NewDecoder(bytes.NewReader(data))
@@ -244,10 +631,33 @@ func LoadFlowRegistryDir(dir string) (*FlowRegistry, error) {
 		if err := dec.Decode(&set); err != nil {
 			return nil, fmt.Errorf("flow registry %s: %w", name, err)
 		}
+		var extra any
+		if err := dec.Decode(&extra); err != io.EOF {
+			return nil, fmt.Errorf("flow registry %s: trailing data after document", name)
+		}
+		if strings.TrimSpace(set.Tool) == "" {
+			return nil, fmt.Errorf("flow registry %s: set with empty tool", name)
+		}
+		if len(set.Flows) == 0 {
+			return nil, fmt.Errorf("flow registry %s: tool %q declares zero flows", name, set.Tool)
+		}
+		// NEXT42: do file ek hi tool (case-insensitive)
+		// declare karein to dusra set chupke se jud
+		// jata tha (JSON loader wala hi sach).
+		if prev, dup := seenTool[strings.ToLower(set.Tool)]; dup {
+			return nil, fmt.Errorf("flow registry %s: duplicate tool set %q (already in %s)", name, set.Tool, prev)
+		}
+		seenTool[strings.ToLower(set.Tool)] = name
 		reg.Sets = append(reg.Sets, set)
 	}
 	return reg, nil
 }
+
+var (
+	flowIDSuffixRe      = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]*$`)
+	flowConsumerClassRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]*$`)
+	flowSignalRe        = regexp.MustCompile(`^[a-z0-9]+(?:[.:_-][a-z0-9]+)*$`)
+)
 
 var validFlowPhases = map[string]bool{
 	"discover": true, "hunt": true, "validate": true,
@@ -256,6 +666,29 @@ var validFlowPhases = map[string]bool{
 
 var validFlowPlatforms = map[string]bool{
 	"": true, "wsl": true, "either": true, "native": true,
+}
+
+// versionFloorInvalid is the shared exact-token
+// sach for validator + select (NEXT53): khaali
+// floor sach hai, warna catalog version wala hi
+// shape hai -- single token, <=64, float naam
+// nahi, .. / trailing dot-dash / slash-query-
+// fragment-userinfo wala junk nahi (probe sab
+// pehle pass+selected the).
+func versionFloorInvalid(floor string) bool {
+	if floor == "" {
+		return false
+	}
+	// NEXT54 floor shape parity agla roop:
+	// adjacent-separator junk ("v1--2"/"v1++2"/
+	// "v1.-2"/"v1-.2"/"v1.+2"/"v1+.2"/"v1.2+")
+	// validator pass + select selected the
+	// (probe sab) -- catalog version wala
+	// shared exact-token helper hi sach hai.
+	return strings.ContainsAny(floor, " \t\r\n") ||
+		len(floor) > 64 ||
+		floatVersionNames[strings.ToLower(floor)] ||
+		exactVersionTokenInvalid(floor)
 }
 
 // ValidateFlowRegistry enforces the loader contract. catalog may
@@ -273,15 +706,40 @@ func ValidateFlowRegistry(reg *FlowRegistry, catalog map[string]bool) error {
 		if set.Tool == "" {
 			return fmt.Errorf("flow registry: set with empty tool")
 		}
-		if toolsSeen[set.Tool] {
+		// NEXT41: duplicate tool set case-insensitive
+		// bhi hai -- dir loader me Nuclei.json/nuclei.json
+		// Windows par ek file hai, catalog naam wala
+		// NEXT40 sach registry par bhi.
+		if toolsSeen[strings.ToLower(set.Tool)] {
 			return fmt.Errorf("flow registry: duplicate tool set %q", set.Tool)
 		}
-		toolsSeen[set.Tool] = true
+		toolsSeen[strings.ToLower(set.Tool)] = true
 		if catalog != nil && !catalog[set.Tool] {
 			return fmt.Errorf("flow registry: tool %q not in catalog", set.Tool)
 		}
 		if !validFlowPlatforms[set.Platform] {
 			return fmt.Errorf("flow registry: %s platform %q invalid", set.Tool, set.Platform)
+		}
+		// NEXT44: version_floor bina jaanch load ho
+		// jata tha -- whitespace/control wala floor
+		// journal/version tulna me splice jhooth hai.
+		// Seed me version_floor khaali hai (probe).
+		if strings.ContainsAny(set.VersionFloor, " \t\r\n") {
+			return fmt.Errorf("flow registry: %s version_floor %q must be a single token", set.Tool, set.VersionFloor)
+		}
+		// NEXT46: version_floor 10000-char aur "latest"
+		// float dono load ho jate the (probe) -- journal
+		// splice bloat aur floor ka matlab hi khatm.
+		// Seed version_floor khaali hai (probe).
+		// NEXT53 floor shape parity: "v1..2"/"v1."/
+		// "v1-"/"../evil"/"v1/2"/"v1?x=1"/"v1#x"/
+		// "v1@x"/"v1:x"/"-v1" validator pass +
+		// select selected the (probe sab) --
+		// catalog version wala exact-token sach
+		// floor par adhoora tha. Bina-digit token
+		// policy named baki waisa hi hai.
+		if versionFloorInvalid(set.VersionFloor) {
+			return fmt.Errorf("flow registry: %s version_floor %q must be an exact version token (<=64 chars, never a float name)", set.Tool, set.VersionFloor)
 		}
 		if len(set.Flows) == 0 {
 			return fmt.Errorf("flow registry: tool %q declares zero flows", set.Tool)
@@ -291,6 +749,26 @@ func ValidateFlowRegistry(reg *FlowRegistry, catalog map[string]bool) error {
 				return err
 			}
 			flowIDs[f.ID] = true
+		}
+	}
+	// NEXT41 superseded cycle: a->b->a pehle pass ho jata
+	// tha (sirf self-check tha, probe) -- routing record
+	// gol ghumta tha, koi asal successor nahi.
+	superseded := map[string]string{}
+	for _, set := range reg.Sets {
+		for _, f := range set.Flows {
+			if f.SupersededBy != "" {
+				superseded[f.ID] = f.SupersededBy
+			}
+		}
+	}
+	for id := range superseded {
+		seenChain := map[string]bool{}
+		for cur := id; superseded[cur] != ""; cur = superseded[cur] {
+			if seenChain[cur] {
+				return fmt.Errorf("flow registry: %s superseded_by cycle via %q", id, cur)
+			}
+			seenChain[cur] = true
 		}
 	}
 	// superseded_by resolution needs the full id set first.
@@ -312,6 +790,27 @@ func ValidateFlowRegistry(reg *FlowRegistry, catalog map[string]bool) error {
 				continue
 			}
 			return fmt.Errorf("flow registry: %s superseded_by %q does not resolve", f.ID, f.SupersededBy)
+		}
+	}
+	// NEXT45 pairing sach dusra pass: core builder /
+	// dedicated parser dusre tool ke flow par validate
+	// clean tha (probe dono, runtime BuildFlowArgv/
+	// ParseFlowOutput wala hi sach). Seed sach: core
+	// builder apne tool par (sirf interactsh.watch
+	// interactsh-client par), dedicated parser ek hi
+	// tool par, parseLaneN4 multi-tool hai (probe).
+	for _, set := range reg.Sets {
+		for _, f := range set.Flows {
+			if coreArgvBuilders[f.ArgvBuilder] &&
+				!strings.HasPrefix(f.ArgvBuilder, strings.ToLower(set.Tool)+".") &&
+				!(f.ArgvBuilder == "interactsh.watch" &&
+					strings.ToLower(set.Tool) == "interactsh-client") {
+				return fmt.Errorf("flow registry: %s core argv_builder %q is not tool %q's builder", f.ID, f.ArgvBuilder, set.Tool)
+			}
+			if want, dedicated := dedicatedParserTool[f.Parser]; dedicated &&
+				!strings.EqualFold(set.Tool, want) {
+				return fmt.Errorf("flow registry: %s dedicated parser %q is tool %q's parser, not %q's", f.ID, f.Parser, want, set.Tool)
+			}
 		}
 	}
 	return nil
@@ -338,6 +837,33 @@ func validateFlow(tool string, f ToolFlow, seen map[string]bool) error {
 	if f.Budget.MaxRequests < 0 || f.Budget.MaxTargets < 0 || f.Budget.TimeoutS < 0 || f.Budget.ParallelismCap < 0 {
 		return fmt.Errorf("flow registry: %s budget has a negative bound", f.ID)
 	}
+	// NEXT43 shape/budget sach: flow id suffix me
+	// space/newline, title/control me newline,
+	// consumer class me "../" aur budget 1e9 sab
+	// validate clean the (probe) -- journal splice
+	// aur approve "bounded" ka jhooth. Seed sach
+	// probe: id suffix sab [a-z0-9_-], title control
+	// 0, budget max req 65535/timeout 1800/par 2/
+	// targets 5. Ceiling seed se kahin upar hai,
+	// sirf unbounded-roop rukta hai.
+	if suffix := strings.TrimPrefix(f.ID, tool+"."); suffix == "" ||
+		!flowIDSuffixRe.MatchString(suffix) {
+		return fmt.Errorf("flow registry: flow id %q suffix must match [a-z0-9][a-z0-9_-]*", f.ID)
+	}
+	for _, txt := range []struct{ name, val string }{
+		{"title", f.Title}, {"manual_reason", f.ManualReason},
+		{"evidence control", f.Evidence.Control},
+	} {
+		for _, r := range txt.val {
+			if r < 0x20 || r == 0x7f {
+				return fmt.Errorf("flow registry: %s %s carries a control character", f.ID, txt.name)
+			}
+		}
+	}
+	if f.Budget.MaxRequests > 10000000 || f.Budget.MaxTargets > 1000000 ||
+		f.Budget.TimeoutS > 604800 || f.Budget.ParallelismCap > 1024 {
+		return fmt.Errorf("flow registry: %s budget bound is unbounded in effect (req<=10M targets<=1M timeout<=7d par<=1024)", f.ID)
+	}
 	if f.SupersededBy == f.ID {
 		return fmt.Errorf("flow registry: %s superseded_by itself", f.ID)
 	}
@@ -358,6 +884,32 @@ func validateFlow(tool string, f ToolFlow, seen map[string]bool) error {
 	if !RegisteredParsers[f.Parser] {
 		return fmt.Errorf("flow registry: %s parser %q not registered", f.ID, f.Parser)
 	}
+	// NEXT45 pairing sach ValidateFlowRegistry ke
+	// dusre pass me hai (neeche), taaki cycle/
+	// whitespace/duplicate jaisi specific wajah pehle
+	// aaye, pairing uske baad.
+	// NEXT45 title/control ceiling validator par bhi
+	// hai (flowShapeGap title wala hi sach; seed
+	// title max 90, control max 44, probe).
+	if len(f.Title) > 512 || len(f.Evidence.Control) > 256 {
+		return fmt.Errorf("flow registry: %s title/control exceeds ceiling (title<=512 control<=256, journal splice bloat)", f.ID)
+	}
+	// NEXT46: manual_reason 10000-char validate clean
+	// tha (probe) -- title/control wala hi journal
+	// splice sach. Seed manual_reason max 61 hai
+	// (probe), ceiling 256 hai.
+	if len(f.ManualReason) > 256 {
+		return fmt.Errorf("flow registry: %s manual_reason exceeds ceiling (<=256, journal splice bloat)", f.ID)
+	}
+	// NEXT46 rate-class/consumer-none parity validator
+	// par bhi hai (flowShapeGap runtime wala hi sach).
+	if kind, detail := flowShapeGap(f, "", false); kind == "gate-invalid" ||
+		(kind == "consumer-invalid" && strings.HasPrefix(f.Consumer, "none:")) {
+		return fmt.Errorf("flow registry: %s %s", f.ID, detail)
+	}
+	if f.Phase == "offline" && !f.Budget.Offline {
+		return fmt.Errorf("flow registry: %s phase offline requires offline budget (phase/budget ek hi sach)", f.ID)
+	}
 	// Exactly one consumer; none requires a named reason.
 	if f.Consumer == "" {
 		return fmt.Errorf("flow registry: %s declares no consumer", f.ID)
@@ -367,13 +919,110 @@ func validateFlow(tool string, f ToolFlow, seen map[string]bool) error {
 			return fmt.Errorf("flow registry: %s consumer none requires a reason (none:<reason>)", f.ID)
 		}
 	}
-	switch {
-	case f.Consumer == "asset-store" || f.Consumer == "evidence":
-	case strings.HasPrefix(f.Consumer, "candidate:") && strings.TrimSpace(strings.TrimPrefix(f.Consumer, "candidate:")) != "":
-	case strings.HasPrefix(f.Consumer, "hunter:") && strings.TrimSpace(strings.TrimPrefix(f.Consumer, "hunter:")) != "":
-	case strings.HasPrefix(f.Consumer, "none:"):
-	default:
+	if !validConsumer(f.Consumer) {
 		return fmt.Errorf("flow registry: %s consumer %q kind invalid (asset-store|evidence|candidate:<class>|hunter:<id>|none:<reason>)", f.ID, f.Consumer)
+	}
+	// NEXT43 consumer class sach: "candidate:../evil"
+	// aur "candidate:Bad Class" validate clean the
+	// (probe) -- class routing key/path jhooth banta
+	// tha. Seed class sab [A-Za-z0-9][A-Za-z0-9_-]*
+	// hain (hunter:H01 samet, probe).
+	// NEXT44: none: class par shape check hi nahi tha
+	// -- "none:../evil"/"none:Bad Class" validate
+	// clean the (probe). Seed none class sab
+	// [a-z-] tukde hain (manual-only, superseded...),
+	// wahi consumer-class shape hai.
+	for _, pfx := range []string{"candidate:", "hunter:", "none:"} {
+		if strings.HasPrefix(f.Consumer, pfx) &&
+			!flowConsumerClassRe.MatchString(strings.TrimPrefix(f.Consumer, pfx)) {
+			return fmt.Errorf("flow registry: %s consumer %q class must match [A-Za-z0-9][A-Za-z0-9_-]*", f.ID, f.Consumer)
+		}
+	}
+	// NEXT38: phase manual + gate non-manual shape jhooth
+	// validator par bhi reject hai (runtime parity
+	// flowShapeGap). Ulta (manual gate, discover phase)
+	// sach hai: task card kisi bhi phase ka ho sakta hai.
+	if f.Phase == "manual" && f.Gate != FlowGateManual {
+		return fmt.Errorf("flow registry: %s phase manual requires manual gate, got %q", f.ID, f.Gate)
+	}
+	// NEXT38: evidence/rate-class enum typo pehle chupke se
+	// pass ho jata tha -- Record "raw-typo" ya
+	// SecretHandling "never-record-typo" journal contract
+	// ko naam se alag kar deta tha, RateClass typo budget
+	// derivation me rate 1 par girta tha par registry sach
+	// nahi kehta tha. Closed enum, seed values pin.
+	switch f.Evidence.Record {
+	case "", "counts", "hash-only", "username-only", "raw":
+	default:
+		return fmt.Errorf("flow registry: %s evidence record %q invalid", f.ID, f.Evidence.Record)
+	}
+	switch f.Evidence.SecretHandling {
+	case "", "none", "never-record", "hash-only", "vault-only":
+	default:
+		return fmt.Errorf("flow registry: %s secret_handling %q invalid", f.ID, f.Evidence.SecretHandling)
+	}
+	switch f.Budget.RateClass {
+	case "", "active", "passive", "credential", "bruteforce":
+	default:
+		return fmt.Errorf("flow registry: %s rate_class %q invalid", f.ID, f.Budget.RateClass)
+	}
+	// NEXT38: blank/duplicate precondition entry validator
+	// par reject hai. Runtime dono side fail-closed tha
+	// (blank) ya score double-count karta tha (duplicate
+	// signal confidence do baar ginna jata tha).
+	for _, group := range []struct {
+		name    string
+		entries []string
+	}{
+		{"signals", f.Preconditions.Signals},
+		{"tech", f.Preconditions.Tech},
+		{"param_class", f.Preconditions.ParamClass},
+		{"inputs", f.Preconditions.Inputs},
+		{"keys", f.Preconditions.Keys},
+	} {
+		seen := map[string]bool{}
+		for _, e := range group.entries {
+			if strings.TrimSpace(e) == "" {
+				return fmt.Errorf("flow registry: %s %s has a blank entry", f.ID, group.name)
+			}
+			// NEXT41: "host.live " (trailing space)
+			// producer signal se kabhi match hi nahi
+			// hota tha -- flow hamesha signal-absent,
+			// wajah naam me dikhti nahi thi (probe).
+			if e != strings.TrimSpace(e) || strings.ContainsAny(e, " \t\n\r") {
+				return fmt.Errorf("flow registry: %s %s entry %q has whitespace (never matches a producer signal)", f.ID, group.name, e)
+			}
+			// NEXT42: "Host.Live" uppercase entry bhi
+			// producer signal se kabhi match nahi hota
+			// (seed precondition entry sab lowercase
+			// hain, probe) -- whitespace wala hi sach,
+			// flow bina wajah signal-absent dikhta tha.
+			if e != strings.ToLower(e) {
+				return fmt.Errorf("flow registry: %s %s entry %q has uppercase (never matches a producer signal)", f.ID, group.name, e)
+			}
+			// NEXT43 signal shape sach: "host..live",
+			// ".host.live", "host/live" validate
+			// clean the (probe) -- producer signal
+			// se kabhi match nahi, flow bina wajah
+			// signal-absent. Seed signal sab
+			// dot/colon/hyphen/underscore jude
+			// lowercase tukde hain (probe:
+			// endpoint.param:id, file.staged:apk).
+			// NEXT44: tech/param_class/inputs entry par
+			// shape check hi nahi tha -- "../evil"
+			// validate clean tha (probe dono) aur
+			// producer signal (tech:<v>/input:<v>) se
+			// kabhi match nahi hota tha. Seed me teeno
+			// group khaali hain (probe), signal wala
+			// hi shape sach hai.
+			if !flowSignalRe.MatchString(e) {
+				return fmt.Errorf("flow registry: %s %s entry %q is not a signal shape ([a-z0-9] tukde, dot/colon/hyphen/underscore jude)", f.ID, group.name, e)
+			}
+			if seen[e] {
+				return fmt.Errorf("flow registry: %s %s duplicate entry %q", f.ID, group.name, e)
+			}
+			seen[e] = true
+		}
 	}
 	switch {
 	case f.Gate == FlowGateAuto:
@@ -391,7 +1040,11 @@ func validateFlow(tool string, f ToolFlow, seen map[string]bool) error {
 		if f.Budget.MaxRequests <= 0 && !f.Budget.Offline {
 			return fmt.Errorf("flow registry: %s approve gate requires bounded max_requests or offline", f.ID)
 		}
-		if f.Evidence.Control == "" {
+		// NEXT44: control " " (sirf space) validator
+		// pass kar deta tha par runtime approveContractGap
+		// use no-control kehta tha (probe) -- ek hi sach:
+		// blank control control nahi hai.
+		if strings.TrimSpace(f.Evidence.Control) == "" {
 			return fmt.Errorf("flow registry: %s approve gate requires an evidence control", f.ID)
 		}
 	default:
@@ -400,7 +1053,7 @@ func validateFlow(tool string, f ToolFlow, seen map[string]bool) error {
 	if f.Evidence.SecretHandling != "" && f.Evidence.SecretHandling != "none" && f.Evidence.Record == "raw" {
 		return fmt.Errorf("flow registry: %s secret-bearing flow may not record raw", f.ID)
 	}
-	if f.Preconditions.MinConfidence < 0 || f.Preconditions.MinConfidence > 1 {
+	if !validConfidence(f.Preconditions.MinConfidence) {
 		return fmt.Errorf("flow registry: %s min_confidence out of range", f.ID)
 	}
 	return nil
@@ -450,12 +1103,152 @@ func consumerValue(consumer string) float64 {
 // flows only; it never creates eligibility. Manual flows are
 // never selected (task cards, not executions). Approve flows
 // select only when their class was approved for this hunt.
+// catalogToolNameSet is the cached lowercase catalog
+// tool-name set for select-side pairing parity
+// (NEXT49, SelectFlows sach). Catalog load fail par
+// khaali set hai -- pairing check nahi lagta, baaki
+// select sach waisa hi rehta hai.
+var catalogToolNameSet = sync.OnceValue(func() map[string]bool {
+	out := map[string]bool{}
+	if cat, err := DefaultCatalog(); err == nil {
+		for _, tool := range cat.Tools {
+			out[strings.ToLower(tool.Name)] = true
+			// NEXT51: exact naam bhi set me hai
+			// (subEX/getJS mixed-case sach), taaki
+			// superseded_by case-variant ("DNSX")
+			// validator wala hi reject ho, select
+			// lower-set se pass na ho (probe).
+			out[tool.Name] = true
+		}
+	}
+	return out
+})
+
+// catalogExactToolNameSet is exact-case catalog
+// names (NEXT51 superseded/tool parity upar).
+var catalogExactToolNameSet = sync.OnceValue(func() map[string]bool {
+	out := map[string]bool{}
+	if cat, err := DefaultCatalog(); err == nil {
+		for _, tool := range cat.Tools {
+			out[tool.Name] = true
+		}
+	}
+	return out
+})
+
 func SelectFlows(reg *FlowRegistry, signals FlowSignals, opts SelectOptions) []FlowDecision {
 	var out []FlowDecision
+	// NEXT40 nil/dup parity: nil registry panic karta
+	// tha (bridge/audit nil-safe the), duplicate flow
+	// id dono select ho jate the (validator reject
+	// karta hai, seed code se banta hai). Pehla sach,
+	// dusra named skipped.
+	if reg == nil {
+		return out
+	}
+	seenID := map[string]bool{}
+	// NEXT49 registry runtime parity agla roop:
+	// validator-only sach select par fail-open tha
+	// (probe sab selected) -- duplicate tool set,
+	// version_floor float/whitespace, flow id
+	// tool-prefix mismatch, core builder dusre
+	// tool ka, dedicated parser dusre tool ka,
+	// superseded_by dotted-unresolved aur
+	// superseded cycle. Seed sab valid hai
+	// (validator pass, census asar 0).
+	// NEXT50 registry parity agla roop:
+	// superseded_by bare unresolved naam
+	// ("nope-tool") aur empty tool set
+	// (".f1") select ho jate the (probe
+	// dono) -- validator dono reject karta
+	// hai. Bare naam ab embedded catalog
+	// set se verify hai (seed bare sab
+	// catalog tool hain: dnsx/gitleaks/
+	// katana/unfurl, probe); native-dedup
+	// validator wala hi exempt hai.
+	flowIDs := map[string]bool{}
+	superseded := map[string]string{}
 	for _, set := range reg.Sets {
 		for _, f := range set.Flows {
+			flowIDs[f.ID] = true
+			if f.SupersededBy != "" {
+				superseded[f.ID] = f.SupersededBy
+			}
+		}
+	}
+	cycleID := map[string]bool{}
+	for id := range superseded {
+		seenChain := map[string]bool{}
+		for cur := id; superseded[cur] != ""; cur = superseded[cur] {
+			if seenChain[cur] {
+				cycleID[id] = true
+				break
+			}
+			seenChain[cur] = true
+		}
+	}
+	seenTool := map[string]bool{}
+	catalogTools := catalogToolNameSet()
+	catalogExact := catalogExactToolNameSet()
+	for _, set := range reg.Sets {
+		dupTool := seenTool[strings.ToLower(set.Tool)]
+		seenTool[strings.ToLower(set.Tool)] = true
+		floorGap := versionFloorInvalid(set.VersionFloor)
+		for _, f := range set.Flows {
 			d := FlowDecision{Tool: set.Tool, Flow: f}
-			d.Selected, d.Score, d.Reason = decideFlow(f, signals, opts)
+			switch {
+			case set.Tool == "":
+				d.Reason = "skipped:tool-invalid:" + f.ID
+			// NEXT51 registry parity agla roop:
+			// tool " httpx" (space) aur "HTTPX"
+			// (case-variant) validator catalog
+			// exact par reject karta tha par
+			// select selected kar deta tha
+			// (probe dono). Catalog tool ka
+			// trim/lower roop catalog me ho par
+			// exact naam na ho to named blocked;
+			// non-catalog fixture tool ("x")
+			// NEXT39 pin waisa hi sach hai.
+			case catalogTools[strings.ToLower(strings.TrimSpace(set.Tool))] &&
+				!catalogExact[set.Tool]:
+				d.Reason = "skipped:tool-invalid:" + f.ID
+			case seenID[f.ID]:
+				d.Reason = "skipped:duplicate-flow-id:" + f.ID
+			case dupTool:
+				d.Reason = "skipped:duplicate-tool-set:" + set.Tool
+			case floorGap:
+				d.Reason = "skipped:version-floor-invalid:" + set.Tool
+			case !strings.HasPrefix(f.ID, set.Tool+"."):
+				d.Reason = "skipped:id-invalid:" + f.ID
+			// Pairing sirf asal catalog tool par
+			// hai: minimal fixture tool "x" par
+			// httpx builder identity hi sach hai
+			// (NEXT39/40 pin), asal registry set
+			// catalog tool hi hota hai. Non-
+			// catalog tool pairing named baki hai,
+			// execution side argv0/parser fail-
+			// closed waisa hi hai.
+			case catalogTools[strings.ToLower(set.Tool)] &&
+				coreArgvBuilders[f.ArgvBuilder] &&
+				!strings.HasPrefix(f.ArgvBuilder, strings.ToLower(set.Tool)+".") &&
+				!(f.ArgvBuilder == "interactsh.watch" &&
+					strings.ToLower(set.Tool) == "interactsh-client"):
+				d.Reason = "skipped:builder-invalid:" + f.ID
+			case catalogTools[strings.ToLower(set.Tool)] && func() bool {
+				want, dedicated := dedicatedParserTool[f.Parser]
+				return dedicated && !strings.EqualFold(set.Tool, want)
+			}():
+				d.Reason = "skipped:parser-invalid:" + f.ID
+			case cycleID[f.ID] ||
+				(f.SupersededBy != "" &&
+					f.SupersededBy != "native-dedup" &&
+					!flowIDs[f.SupersededBy] &&
+					!catalogExact[f.SupersededBy]):
+				d.Reason = "skipped:superseded-invalid:" + f.ID
+			default:
+				d.Selected, d.Score, d.Reason = decideFlow(f, set.Platform, signals, opts)
+			}
+			seenID[f.ID] = true
 			out = append(out, d)
 		}
 	}
@@ -471,15 +1264,111 @@ func SelectFlows(reg *FlowRegistry, signals FlowSignals, opts SelectOptions) []F
 	return out
 }
 
-func decideFlow(f ToolFlow, signals FlowSignals, opts SelectOptions) (bool, float64, string) {
+func decideFlow(f ToolFlow, platform string, signals FlowSignals, opts SelectOptions) (bool, float64, string) {
 	if f.Gate == FlowGateManual {
+		// NEXT47: manual_reason 10000-char select
+		// reason me splice ho jata tha (probe) --
+		// validator ceiling wala hi sach.
+		if len(f.ManualReason) > 256 {
+			return false, 0, "skipped:manual-reason-invalid:" + f.ID
+		}
+		// NEXT49: manual_reason enum-bahar
+		// ("bogus-reason") select reason me
+		// skipped:manual:bogus-reason splice ho
+		// jata tha (probe) -- validator closed
+		// enum wala hi sach, journal ginna
+		// jhooth banta tha.
+		if head := strings.SplitN(f.ManualReason, ":", 2)[0]; !ManualReasonEnum[head] {
+			return false, 0, "skipped:manual-reason-invalid:" + f.ID
+		}
 		return false, 0, "skipped:manual:" + f.ManualReason
 	}
+	// NEXT36 gate fail-closed: auto/approve:<class> ke
+	// alawa har gate named blocked hai, auto nahi.
+	if f.Gate != FlowGateAuto && !validApproveGate(f.Gate) {
+		return false, 0, "skipped:gate-invalid:" + f.Gate
+	}
+	// NEXT48 select parity: title-empty aur
+	// unregistered builder/parser validator reject
+	// karta tha par SelectFlows selected kar deta
+	// tha (probe teeno) -- run coverage me ginna
+	// jata tha, argv/parser kabhi banta hi nahi.
+	// Parser side unknown-parser status pin waisa
+	// hi hai (no-parser-yet), ye sirf select hai.
+	if strings.TrimSpace(f.Title) == "" {
+		return false, 0, "skipped:title-invalid:" + f.ID
+	}
+	if !RegisteredArgvBuilders[f.ArgvBuilder] {
+		return false, 0, "skipped:builder-invalid:" + f.ID
+	}
+	if !RegisteredParsers[f.Parser] {
+		return false, 0, "skipped:parser-invalid:" + f.ID
+	}
+	// NEXT38 shape parity: phase/consumer/platform typo
+	// ledger me bhi named blocked hai, selected nahi
+	// (output kahin nahi jata tha, coverage ginna jata tha).
+	if kind, _ := flowShapeGap(f, platform, true); kind != "" {
+		return false, 0, "skipped:" + kind + ":" +
+			map[string]string{"phase-invalid": f.Phase,
+				"consumer-invalid":   f.Consumer,
+				"title-invalid":      f.ID,
+				"gate-invalid":       f.Gate,
+				"evidence-invalid":   f.ID,
+				"auth-invalid":       f.Preconditions.Auth,
+				"rate-class-invalid": f.Budget.RateClass,
+				"signal-invalid":     f.ID,
+				"superseded-invalid": f.ID,
+				"id-invalid":         f.ID,
+				"platform-invalid":   platform}[kind]
+	}
+	// NEXT37 approve-contract fail-closed: unbounded ya
+	// control-bina approve flow approval ke saath bhi select
+	// nahi hota (validator wala contract, runtime parity).
+	if gap := approveContractGap(f); gap != "" {
+		return false, 0, "skipped:approve-contract:" + gap
+	}
+	if gap := flowBudgetGap(f); gap != "" {
+		return false, 0, "skipped:budget-invalid:" + gap
+	}
+	// NEXT37: invalid MinConfidence (NaN/negative/>1) named
+	// blocked hai, chupke se disabled threshold nahi.
+	if !validConfidence(f.Preconditions.MinConfidence) {
+		return false, 0, "skipped:signal-low-confidence:invalid-threshold"
+	}
+	// NEXT36: MinConfidence declared par signal ek bhi
+	// nahi -- threshold kabhi verify nahi ho sakta, ledger
+	// pehle select kar deta tha jabki bridge confidence
+	// kind par blocked rehta tha. Dono side fail-closed.
+	if f.Preconditions.MinConfidence > 0 &&
+		len(f.Preconditions.Signals) == 0 {
+		return false, 0, "skipped:signal-low-confidence:none-declared"
+	}
 	confSum, confN := 0.0, 0
+	seenSig := map[string]bool{}
 	for _, sig := range f.Preconditions.Signals {
+		// NEXT38: duplicate signal ek hi sach hai; do
+		// baar ginne se score/confidence double-count
+		// hota tha (validator ab reject bhi karta hai).
+		if seenSig[sig] {
+			continue
+		}
+		seenSig[sig] = true
 		conf, ok := signals[sig]
-		if !ok {
+		if strings.TrimSpace(sig) == "" || !ok {
+			// NEXT114: key:<name> signal absent matlab key
+			// missing hai, named block wahi purana sach
+			// (cloudlist dohra gate, reason ek hi).
+			if strings.HasPrefix(sig, "key:") {
+				return false, 0, "blocked:key-missing:" +
+					strings.TrimPrefix(sig, "key:")
+			}
 			return false, 0, "skipped:signal-absent:" + sig
+		}
+		// NEXT37: NaN/out-of-range signal confidence
+		// threshold ko pass nahi karta (conf < min NaN par
+		// false hota tha, score bhi inflate hota tha).
+		if !validConfidence(conf) {
+			return false, 0, "skipped:signal-confidence-invalid:" + sig
 		}
 		if conf < f.Preconditions.MinConfidence {
 			return false, 0, "skipped:signal-low-confidence:" + sig
@@ -487,24 +1376,79 @@ func decideFlow(f ToolFlow, signals FlowSignals, opts SelectOptions) (bool, floa
 		confSum += conf
 		confN++
 	}
+	// NEXT38: presence-only precondition (tech/param/
+	// input/key/session) ki confidence bhi valid honi
+	// chahiye -- NaN confidence wala session.own pehle
+	// auth gate pass kar deta tha, jabki Signals side
+	// NEXT37 se fail-closed tha. Producer value jhooth
+	// hai to precondition sach nahi banta.
 	for _, tech := range f.Preconditions.Tech {
-		if _, ok := signals["tech:"+tech]; !ok {
+		conf, ok := signals["tech:"+tech]
+		if strings.TrimSpace(tech) == "" || !ok {
 			return false, 0, "skipped:tech-absent:" + tech
+		}
+		if !validConfidence(conf) {
+			return false, 0, "skipped:tech-confidence-invalid:" + tech
 		}
 	}
 	for _, pc := range f.Preconditions.ParamClass {
-		if _, ok := signals["endpoint.param:"+pc]; !ok {
+		conf, ok := signals["endpoint.param:"+pc]
+		if strings.TrimSpace(pc) == "" || !ok {
 			return false, 0, "skipped:param-class-absent:" + pc
 		}
+		if !validConfidence(conf) {
+			return false, 0, "skipped:param-class-confidence-invalid:" + pc
+		}
 	}
-	if f.Preconditions.Auth != "" && f.Preconditions.Auth != "none" {
-		if _, ok := signals["session.own"]; !ok {
+	// NEXT34: Inputs precondition pehle decideFlow aur bridge
+	// dono ignore karte the -- declared input bina flow
+	// select ho jata tha. Ab fail-closed: input:<name>
+	// signal chahiye (producer abhi koi nahi, seed me
+	// Inputs 0 hai, isliye census par asar 0).
+	for _, in := range f.Preconditions.Inputs {
+		conf, ok := signals["input:"+in]
+		if strings.TrimSpace(in) == "" || !ok {
+			return false, 0, "skipped:input-absent:" + in
+		}
+		if !validConfidence(conf) {
+			return false, 0, "skipped:input-confidence-invalid:" + in
+		}
+	}
+	// NEXT35 auth parity: pehle har auth value session.own
+	// par select ho jata tha, jabki bridge own-account/
+	// test-account ko session:own-account/session:test-account
+	// ExtraGate deta hai jise koi grant hi nahi karta --
+	// ledger selected, bridge hamesha blocked, dono sach
+	// ek saath nahi ho sakte. Ab ledger bhi wahi distinct
+	// signal maangta hai (producer abhi koi nahi, named
+	// blocked sach; seed me auth sirf own-session hai,
+	// census asar 0). Own-session reason waisa hi exact.
+	switch f.Preconditions.Auth {
+	case "", "none":
+	case "own-session":
+		conf, ok := signals["session.own"]
+		if !ok {
 			return false, 0, "blocked:no-session"
+		}
+		if !validConfidence(conf) {
+			return false, 0, "blocked:session-confidence-invalid"
+		}
+	default:
+		conf, ok := signals["session."+f.Preconditions.Auth]
+		if !ok {
+			return false, 0, "blocked:no-session:" + f.Preconditions.Auth
+		}
+		if !validConfidence(conf) {
+			return false, 0, "blocked:session-confidence-invalid:" + f.Preconditions.Auth
 		}
 	}
 	for _, key := range f.Preconditions.Keys {
-		if _, ok := signals["key:"+key]; !ok {
+		conf, ok := signals["key:"+key]
+		if strings.TrimSpace(key) == "" || !ok {
 			return false, 0, "blocked:key-missing:" + key
+		}
+		if !validConfidence(conf) {
+			return false, 0, "blocked:key-confidence-invalid:" + key
 		}
 	}
 	if strings.HasPrefix(f.Gate, "approve:") {
@@ -533,11 +1477,20 @@ func decideFlow(f ToolFlow, signals FlowSignals, opts SelectOptions) (bool, floa
 // seeded tools / catalog tools and seeded flows. A defined flow
 // is never coverage; this only counts definitions.
 func FlowCoverage(reg *FlowRegistry, catalogTotal int) (seededTools, seededFlows, totalTools int) {
-	for _, set := range reg.Sets {
-		seededTools++
-		seededFlows += len(set.Flows)
+	if reg == nil {
+		return 0, 0, catalogTotal
 	}
-	return seededTools, seededFlows, catalogTotal
+	// NEXT40 distinct sach: duplicate set/flow id
+	// headline count nahi badhata.
+	toolsSeen := map[string]bool{}
+	flowsSeen := map[string]bool{}
+	for _, set := range reg.Sets {
+		toolsSeen[set.Tool] = true
+		for _, f := range set.Flows {
+			flowsSeen[f.ID] = true
+		}
+	}
+	return len(toolsSeen), len(flowsSeen), catalogTotal
 }
 
 // HunterArchetypes are the 12 flow archetypes from Lane C. Every

@@ -4,7 +4,7 @@
 // leta hai; poll/tick msgs LiveModel me jaari rehte hain, aur
 // run/import tea.Cmd se UI thread ke bahar hota hai).
 //
-// List: 38 manual flow / 26 tool (post-delete census), search (/), reason filter
+// List: 37 manual flow / 25 tool (NEXT116 massdns census), search (/), reason filter
 // (f cycle), status har row par. Detail window: kya hai, kyun
 // manual, exact steps, scope-bound command, input fields
 // (target/artifact), run (sirf offline/diagnostic), import

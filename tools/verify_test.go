@@ -138,7 +138,19 @@ func TestVerifyMissing(t *testing.T) {
 }
 
 func TestStatusCounts(t *testing.T) {
-	st, err := Status()
+	// Isolated, read-only status: Status() runs the full
+	// auto-repair pass (20-minute budget, network installs for
+	// manifest entries whose binaries vanished), which exceeds
+	// the go test package timeout whenever the real home
+	// manifest has a missing apt tool — the 0.162.14 suite
+	// timed out at 600s inside a Kali apt download this way.
+	// Counting must never repair or touch the real home.
+	dir := t.TempDir()
+	t.Setenv("HOME", dir)
+	t.Setenv("PATH", dir)
+	t.Setenv(BundledDirEnv, filepath.Join(dir, "bin"))
+	t.Setenv(ManifestEnv, filepath.Join(dir, "installed.json"))
+	st, err := StatusOpts(true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -241,7 +253,9 @@ func TestStatusCountsBroken(t *testing.T) {
 	writeProbeBinary(t, bundled, "silenttool", "", 0)
 	writeProbeBinary(t, bundled, "errtool", "cd: can't cd to /usr/share/enum4linux/", 2)
 	plats := `"linux/amd64", "windows/amd64", "darwin/arm64"`
-	cat := `{"version":1,"generated":"test","sources":[],"tools":[
+	// NEXT111: generated "test" stale fixture tha; catalog loader
+	// ab YYYY-MM-DD maangta hai (NEXT60 se FAIL), asal date do.
+	cat := `{"version":1,"generated":"2026-11-22","sources":[],"tools":[
 		{"name":"goodtool","category":"recon","binary":"goodtool","method":"go","package":"example.com/goodtool","platforms":[` + plats + `]},
 		{"name":"silenttool","category":"recon","binary":"silenttool","method":"go","package":"example.com/silenttool","platforms":[` + plats + `]},
 		{"name":"errtool","category":"recon","binary":"errtool","method":"go","package":"example.com/errtool","platforms":[` + plats + `]},

@@ -343,6 +343,77 @@ type DialogFooter struct {
 	Secondary    ButtonRow
 	Keymap       *Keymap
 	HintCommands map[string]CommandID
+	// FocusSecondary is the ONE focus-tracking bit for the
+	// whole footer (NEXT151 gate fix): exactly one row owns
+	// keyboard focus at a time. false = Primary row focused
+	// (the default for credentials/AI/help dialogs), true =
+	// Secondary row focused (the gate dialog's Deny button).
+	// Enter/space activate ONLY the focused row — before
+	// NEXT151 enter went to both rows and Primary won, so
+	// focus-Deny + enter still approved.
+	FocusSecondary bool
+}
+
+// FocusedButton returns the footer's one keyboard-focused
+// button: the focused row's focused button. A footer with an
+// empty Primary row focuses its Secondary row.
+func (f DialogFooter) FocusedButton() (Button, bool) {
+	if f.FocusSecondary || len(f.Primary.Buttons) == 0 {
+		return f.Secondary.FocusedButton()
+	}
+	return f.Primary.FocusedButton()
+}
+
+// focusPos is one enabled button position in combined
+// primary-then-secondary order, for footer navigation.
+type focusPos struct {
+	secondary bool
+	index     int
+}
+
+func (f DialogFooter) focusPositions() []focusPos {
+	var out []focusPos
+	for i, b := range f.Primary.Buttons {
+		if b.State != ButtonDisabled {
+			out = append(out, focusPos{false, i})
+		}
+	}
+	for i, b := range f.Secondary.Buttons {
+		if b.State != ButtonDisabled {
+			out = append(out, focusPos{true, i})
+		}
+	}
+	return out
+}
+
+// setFocusPos moves the one footer focus to pos; the other
+// row's focus clears so exactly one button renders focused.
+func (f *DialogFooter) setFocusPos(pos focusPos) {
+	f.FocusSecondary = pos.secondary
+	if pos.secondary {
+		f.Secondary.Focused = pos.index
+		f.Primary.Focused = -1
+	} else {
+		f.Primary.Focused = pos.index
+		f.Secondary.Focused = -1
+	}
+}
+
+// FocusAction moves the footer focus to the named button
+// (gate default Deny / stage-1 default No). Returns false
+// when no enabled button carries that action.
+func (f *DialogFooter) FocusAction(action string) bool {
+	for _, pos := range f.focusPositions() {
+		row := f.Primary
+		if pos.secondary {
+			row = f.Secondary
+		}
+		if row.Buttons[pos.index].Action == action {
+			f.setFocusPos(pos)
+			return true
+		}
+	}
+	return false
 }
 
 // ResolveHints fills each button's Hint from the keymap via
@@ -368,6 +439,14 @@ func (f *DialogFooter) ResolveHints() {
 // Primary sits left, secondary right, with at least two spaces
 // between them; on a narrow footer the groups simply join.
 func (f DialogFooter) Render(width int) (string, []Rect) {
+	// Exactly one row renders a focused button (NEXT151):
+	// the unfocused row's stored focus is ignored here so a
+	// freshly built footer never shows two focused buttons.
+	if f.FocusSecondary || len(f.Primary.Buttons) == 0 {
+		f.Primary.Focused = -1
+	} else {
+		f.Secondary.Focused = -1
+	}
 	primary, pRects := f.Primary.Render()
 	secondary, sRects := f.Secondary.Render()
 	var line string
@@ -394,28 +473,73 @@ func (f DialogFooter) Render(width int) (string, []Rect) {
 	return line, rects
 }
 
-// Update routes a message to both button groups and returns the
+// Update routes a message to the footer and returns the
 // activated action id ("" when nothing activated).
+//
+// NEXT151: keyboard focus is ONE position across both rows.
+// left/right/tab/shift+tab move that single focus in combined
+// primary-then-secondary order (clamped, no wrap — matching
+// ButtonRow); enter/space activate ONLY the focused row.
+// Before this, enter went to both rows and Primary won, so a
+// user who navigated to Deny and pressed enter still
+// approved. Spinner ticks still reach both rows (animation,
+// never activation).
 func (f DialogFooter) Update(msg tea.Msg) (DialogFooter, string, tea.Cmd) {
+	if m, ok := msg.(tea.KeyPressMsg); ok {
+		switch m.String() {
+		case "right", "tab", "left", "shift+tab":
+			positions := f.focusPositions()
+			if len(positions) == 0 {
+				return f, "", nil
+			}
+			cur := 0
+			for i, pos := range positions {
+				row := f.Primary
+				if pos.secondary {
+					row = f.Secondary
+				}
+				if pos.secondary == f.FocusSecondary && pos.index == row.Focused {
+					cur = i
+					break
+				}
+				if f.FocusSecondary && pos.secondary {
+					cur = i
+				}
+			}
+			next := cur
+			if m.String() == "right" || m.String() == "tab" {
+				if cur+1 < len(positions) {
+					next = cur + 1
+				}
+			} else if cur-1 >= 0 {
+				next = cur - 1
+			}
+			f.setFocusPos(positions[next])
+			return f, "", nil
+		case "enter", " ", "space":
+			if f.FocusSecondary || len(f.Primary.Buttons) == 0 {
+				row, act, cmd := f.Secondary.Update(msg)
+				f.Secondary = row
+				return f, act, cmd
+			}
+			row, act, cmd := f.Primary.Update(msg)
+			f.Primary = row
+			return f, act, cmd
+		}
+		return f, "", nil
+	}
 	var cmds []tea.Cmd
-	activated := ""
-	row, act, cmd := f.Primary.Update(msg)
+	row, _, cmd := f.Primary.Update(msg)
 	f.Primary = row
-	if act != "" {
-		activated = act
-	}
 	if cmd != nil {
 		cmds = append(cmds, cmd)
 	}
-	row, act, cmd = f.Secondary.Update(msg)
+	row, _, cmd = f.Secondary.Update(msg)
 	f.Secondary = row
-	if act != "" && activated == "" {
-		activated = act
-	}
 	if cmd != nil {
 		cmds = append(cmds, cmd)
 	}
-	return f, activated, tea.Batch(cmds...)
+	return f, "", tea.Batch(cmds...)
 }
 
 // DialogLayoutGeometry is the rendered dialog's geometry, for

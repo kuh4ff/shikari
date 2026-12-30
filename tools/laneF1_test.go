@@ -68,7 +68,9 @@ func TestLaneF1NoPipelineBuilders(t *testing.T) {
 		Keyword: "nginx", OutputFile: "out.txt", ScopeHosts: []string{"example.com"},
 	}
 	for _, tool := range []string{"censys", "shodan", "cewl", "exploitdb", "openssl"} {
-		f := ToolFlow{ID: tool + ".f1", Gate: "auto", ArgvBuilder: "recon.osintApi", Parser: "parseHostLines", Consumer: "asset-store"}
+		// NEXT39 fixture sach: Phase khaali tha, NEXT38 shape parity
+		// par ye test pehle se toota tha (phase-invalid).
+		f := ToolFlow{ID: tool + ".f1", Title: "t", Phase: "discover", Gate: "auto", ArgvBuilder: "recon.osintApi", Parser: "parseHostLines", Consumer: "asset-store"}
 		res, err := BuildFlowArgv(tool, f, in)
 		if err != nil {
 			t.Errorf("%s argv build: %v", tool, err)
@@ -86,7 +88,9 @@ func TestLaneF1NoPipelineBuilders(t *testing.T) {
 }
 
 func TestLaneF1Parsers(t *testing.T) {
-	f := ToolFlow{ID: "x8.f1", Gate: "approve:payloads", Parser: "parseX8Lines", Consumer: "candidate:hidden-param"}
+	// NEXT39 fixture sach: approve contract (bounded + control)
+	// parser parity par bhi hai.
+	f := ToolFlow{ID: "x8.f1", Title: "t", Phase: "hunt", Gate: "approve:payloads", Parser: "parseX8Lines", Consumer: "candidate:hidden-param", Budget: FlowBudget{MaxRequests: 100}, Evidence: FlowEvidence{Control: "benign-control"}}
 	res := ParseFlowOutput("x8", f, "param: debug 200 -> 500\nGET https://example.com/ summary\n")
 	if len(res.Records) != 1 || res.Records[0].Value != "debug" {
 		t.Fatalf("x8 standart parse = %+v", res)

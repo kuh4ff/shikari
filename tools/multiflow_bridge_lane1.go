@@ -42,10 +42,19 @@ package tools
 //     own-account/test-account -> "session:own-account" /
 //     "session:test-account", which nothing grants yet, so
 //     those flows block by name instead of running sessionless.
-//   - preconditions Signals+Tech+ParamClass+Keys ->
+//   - preconditions Signals+Tech+ParamClass+Keys+Inputs ->
 //     RequireKinds (all must be seen for the target; AND
 //     semantics of decideFlow, with tech:<t> /
-//     endpoint.param:<pc> / key:<k> spellings), and
+//     endpoint.param:<pc> / key:<k> / input:<name>
+//     spellings). NEXT35: MinConfidence>0 bhi RequireKinds
+//     me "confidence>=<x>" ban kar jata hai -- pehle bridge
+//     presence-only tha, low-confidence signal par bhi job
+//     mint ho jata tha jabki decideFlow wahi flow
+//     signal-low-confidence par rokta tha. Confidence kind
+//     ka producer abhi koi nahi (BridgeSignalGaps named
+//     karega), isliye bridge side fail-closed hai, approve
+//     token se bypass nahi hota. Seed me MinConfidence 0
+//     hai har flow par, census asar 0. Aur
 //     TriggerKinds = the FIRST declared signal only (the
 //     primary input: host.live / endpoint.* in every seeded
 //     two-signal flow). Triggering on every kind would mint
@@ -123,9 +132,15 @@ func bridgeVariantFor(set ToolFlowSet, f ToolFlow, supersedes []string) multiflo
 		TriggerNote: fmt.Sprintf("%s [phase=%s platform=%s consumer=%s]",
 			f.Title, f.Phase, set.Platform, f.Consumer),
 	}
-	if f.Budget.MaxTargets > 0 {
+	// NEXT37: manual task card uncapped hai (neeche wala
+	// comment wahi kehta tha, par MaxTargets>0 wala manual
+	// flow cap ho jata tha -- accounting card gayab).
+	// Seed manual MaxTargets 0 hai, census asar 0.
+	if f.Gate == FlowGateManual {
+		v.MaxJobs = 0
+	} else if f.Budget.MaxTargets > 0 {
 		v.MaxJobs = f.Budget.MaxTargets
-	} else if f.Gate != FlowGateManual {
+	} else {
 		// Default per-flow cap on the hand-tuned tables' scale:
 		// only 2 seeded flows declare MaxTargets, and an
 		// uncapped host.live flow would mint one job per host
@@ -143,16 +158,53 @@ func bridgeVariantFor(set ToolFlowSet, f ToolFlow, supersedes []string) multiflo
 		v.TriggerKinds = []string{"scope.root"}
 		return v
 	}
-	if strings.HasPrefix(f.Gate, "approve:") {
+	// NEXT36 gate/auth fail-closed parity: pehle gate typo
+	// ("approve" bina class, "auto-typo", "") bridge me
+	// Gate "" = auto ban jata tha, aur auth typo par koi
+	// session ExtraGate hi nahi lagta tha (sessionless
+	// run), jabki ledger dono ko blocked rakhta tha.
+	// Validator JSON load par reject karta hai, par seed
+	// registry code se banta hai. Ab invalid gate/auth
+	// ungranted ExtraGate hai -- approve token se bypass
+	// nahi hota, named blocked rehta hai.
+	if validApproveGate(f.Gate) {
 		v.Gate = f.Gate
+		// NEXT37 approve-contract parity: unbounded ya
+		// control-bina approve flow ungranted ExtraGate par
+		// named blocked hai, approve token se bypass nahi.
+		if gap := approveContractGap(f); gap != "" {
+			v.ExtraGates = append(v.ExtraGates, "approve-contract:"+gap)
+		}
+	} else if f.Gate != FlowGateAuto {
+		v.ExtraGates = append(v.ExtraGates, "gate:invalid:"+f.Gate)
+	}
+	// NEXT38 shape parity: phase/consumer/platform typo
+	// bridge me ungranted ExtraGate hai -- pehle aisa flow
+	// mint ho jata tha, Produces nil rehta tha aur output
+	// kahin nahi jata tha, jabki ledger ab blocked hai.
+	// Manual task card upar early-return hai, accounting
+	// card shape typo par bhi gayab nahi hota.
+	if kind, _ := flowShapeGap(f, set.Platform, true); kind != "" {
+		val := map[string]string{"phase-invalid": f.Phase,
+			"consumer-invalid": f.Consumer,
+			"platform-invalid": set.Platform}[kind]
+		v.ExtraGates = append(v.ExtraGates,
+			strings.TrimSuffix(kind, "-invalid")+":invalid:"+val)
+	}
+	// NEXT39 negative-budget parity: negative bound wala
+	// flow bridge me ungranted ExtraGate par named blocked
+	// hai (ledger/argv parity); pehle MaxJobs default 20
+	// par gir kar mint ho jata tha.
+	if gap := flowBudgetGap(f); gap != "" {
+		v.ExtraGates = append(v.ExtraGates, "budget:invalid:"+gap)
 	}
 	switch f.Preconditions.Auth {
+	case "", "none":
 	case "own-session":
 		v.ExtraGates = append(v.ExtraGates, "session:own")
-	case "own-account":
-		v.ExtraGates = append(v.ExtraGates, "session:own-account")
-	case "test-account":
-		v.ExtraGates = append(v.ExtraGates, "session:test-account")
+	default:
+		v.ExtraGates = append(v.ExtraGates,
+			"session:"+f.Preconditions.Auth)
 	}
 	var kinds []string
 	kinds = append(kinds, f.Preconditions.Signals...)
@@ -164,6 +216,32 @@ func bridgeVariantFor(set ToolFlowSet, f ToolFlow, supersedes []string) multiflo
 	}
 	for _, key := range f.Preconditions.Keys {
 		kinds = append(kinds, "key:"+key)
+	}
+	for _, in := range f.Preconditions.Inputs {
+		kinds = append(kinds, "input:"+in)
+	}
+	if !validConfidence(f.Preconditions.MinConfidence) {
+		// NEXT37: invalid threshold named producer-less gap
+		// hai ("confidence>=NaN" jaisa jhootha naam nahi);
+		// ledger bhi invalid-threshold par blocked hai.
+		kinds = append(kinds, "invalid:min-confidence")
+	} else if f.Preconditions.MinConfidence > 0 {
+		kinds = append(kinds,
+			fmt.Sprintf("confidence>=%.2f", f.Preconditions.MinConfidence))
+	}
+	// NEXT36: blank precondition entry pehle dedupStrings
+	// me chupke se gir jata tha -- Signals [""] wala flow
+	// scope.root fallback par mint ho jata tha jabki
+	// ledger signal-absent blocked tha. Ab named invalid
+	// kind producer-less gap hai, flow kabhi mint nahi.
+	for _, group := range [][]string{f.Preconditions.Signals,
+		f.Preconditions.Tech, f.Preconditions.ParamClass,
+		f.Preconditions.Keys, f.Preconditions.Inputs} {
+		for _, entry := range group {
+			if strings.TrimSpace(entry) == "" {
+				kinds = append(kinds, "invalid:empty-precondition")
+			}
+		}
 	}
 	kinds = dedupStrings(kinds)
 	if len(kinds) == 0 {
@@ -233,6 +311,44 @@ func bridgePriority(f ToolFlow) int {
 	return base + int(consumerValue(f.Consumer)*2)
 }
 
+func equalStrings(a, b []string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
+}
+
+func equalStringSets(a, b []string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	seen := map[string]int{}
+	for _, s := range a {
+		seen[s]++
+	}
+	for _, s := range b {
+		seen[s]--
+		if seen[s] < 0 {
+			return false
+		}
+	}
+	return true
+}
+
+func containsString(in []string, want string) bool {
+	for _, s := range in {
+		if s == want {
+			return true
+		}
+	}
+	return false
+}
+
 func dedupStrings(in []string) []string {
 	seen := map[string]bool{}
 	var out []string
@@ -284,7 +400,14 @@ func BridgeVariants(reg *FlowRegistry, existing []multiflow.Variant) ([]multiflo
 			}
 		}
 	}
-	c.SeededTools = len(reg.Sets)
+	// NEXT40 distinct sach: duplicate set SeededTools
+	// nahi badhata (probe: 2 set ek tool, SeededTools
+	// jhootha 2 tha).
+	seededToolSet := map[string]bool{}
+	for _, set := range reg.Sets {
+		seededToolSet[set.Tool] = true
+	}
+	c.SeededTools = len(seededToolSet)
 	c.SeededFlows = len(seeded)
 	for id, n := range seeded {
 		if n > 1 {
@@ -298,11 +421,18 @@ func BridgeVariants(reg *FlowRegistry, existing []multiflow.Variant) ([]multiflo
 	c.ExistingOnly = c.Existing - c.ExistingSeeded
 
 	var out []multiflow.Variant
+	// NEXT40 dup mint band: duplicate flow id par dusra
+	// variant bhi mint ho jata tha (Bridge=2,
+	// SeededFlows=1, census jhooth). Pehla sach, dup
+	// census.Dupes me named rehta hai; Verify ab bhi
+	// duplicate registry ko named error deta hai.
+	minted := map[string]bool{}
 	for _, set := range reg.Sets {
 		for _, f := range set.Flows {
-			if existingIDs[f.ID] {
+			if existingIDs[f.ID] || minted[f.ID] {
 				continue
 			}
+			minted[f.ID] = true
 			v := bridgeVariantFor(set, f, supersedes[f.ID])
 			out = append(out, v)
 			bridgeTools[set.Tool] = true
@@ -319,8 +449,24 @@ func BridgeVariants(reg *FlowRegistry, existing []multiflow.Variant) ([]multiflo
 				continue
 			}
 			c.NonManual++
-			if len(v.ExtraGates) > 0 {
-				c.AuthGated++
+			// NEXT37 census sach: AuthGated sirf session
+			// ExtraGate ginna hai (gate:invalid/
+			// approve-contract auth nahi hai), aur NoSignal
+			// asal me ginna hai -- pehle field kabhi
+			// increment hi nahi hota tha, hamesha jhootha 0.
+			// NoSignal = koi declared precondition kind
+			// nahi, scope.root fallback par mint hone wala.
+			for _, g := range v.ExtraGates {
+				if strings.HasPrefix(g, "session:") {
+					c.AuthGated++
+					break
+				}
+			}
+			p := f.Preconditions
+			if len(p.Signals)+len(p.Tech)+len(p.ParamClass)+
+				len(p.Keys)+len(p.Inputs) == 0 &&
+				p.MinConfidence == 0 {
+				c.NoSignal++
 			}
 			if len(v.RequireKinds) > 1 {
 				c.MultiSignal++
@@ -347,6 +493,8 @@ func VerifyBridgeAccounting(reg *FlowRegistry, existing, bridge []multiflow.Vari
 	}
 	seeded := map[string]ToolFlow{}
 	seededTool := map[string]string{}
+	seededPlatform := map[string]string{}
+	seededSet := map[string]ToolFlowSet{}
 	for _, set := range reg.Sets {
 		for _, f := range set.Flows {
 			if _, dup := seeded[f.ID]; dup {
@@ -354,6 +502,18 @@ func VerifyBridgeAccounting(reg *FlowRegistry, existing, bridge []multiflow.Vari
 			}
 			seeded[f.ID] = f
 			seededTool[f.ID] = set.Tool
+			seededPlatform[f.ID] = set.Platform
+			seededSet[f.ID] = set
+		}
+	}
+	supersedes := map[string][]string{}
+	for _, set := range reg.Sets {
+		for _, f := range set.Flows {
+			if f.SupersededBy != "" {
+				if _, ok := seeded[f.SupersededBy]; ok {
+					supersedes[f.SupersededBy] = append(supersedes[f.SupersededBy], f.ID)
+				}
+			}
 		}
 	}
 	owner := map[string]string{}
@@ -386,17 +546,110 @@ func VerifyBridgeAccounting(reg *FlowRegistry, existing, bridge []multiflow.Vari
 			if v.Gate != "" || len(v.ExtraGates) > 0 {
 				return fmt.Errorf("bridge accounting: manual flow %q carries an unlockable gate", v.FlowID)
 			}
-		case strings.HasPrefix(f.Gate, "approve:"):
+		case validApproveGate(f.Gate):
 			if v.Gate != f.Gate {
 				return fmt.Errorf("bridge accounting: %q gate %q != registry gate %q", v.FlowID, v.Gate, f.Gate)
 			}
 			if v.ManualReason != "" {
 				return fmt.Errorf("bridge accounting: approve flow %q marked manual", v.FlowID)
 			}
-		default: // auto
+		case f.Gate == FlowGateAuto:
 			if v.Gate != "" || v.ManualReason != "" {
 				return fmt.Errorf("bridge accounting: auto flow %q carries gate/manual %q/%q", v.FlowID, v.Gate, v.ManualReason)
 			}
+		default:
+			// NEXT37: invalid gate bridge me ungranted
+			// gate:invalid ExtraGate hai; pehle verify
+			// "approve:" prefix par Gate verbatim maangta
+			// tha (poori table fallback) aur auto-typo par
+			// ExtraGate check hi nahi karta tha. Ab shape
+			// exact verify hota hai.
+			if v.Gate != "" || v.ManualReason != "" ||
+				!containsString(v.ExtraGates, "gate:invalid:"+f.Gate) {
+				return fmt.Errorf("bridge accounting: invalid-gate flow %q gate/manual/extra %q/%q/%v, want ungranted gate:invalid:%s", v.FlowID, v.Gate, v.ManualReason, v.ExtraGates, f.Gate)
+			}
+		}
+		if f.Gate != FlowGateManual {
+			// NEXT37: auth/approve-contract ExtraGate gir
+			// jaye to verify pehle pass ho jata tha --
+			// sessionless/contract-bina mint accounting me
+			// dikhta hi nahi tha. Expected shape exact hai.
+			wantSession := ""
+			switch f.Preconditions.Auth {
+			case "", "none":
+			case "own-session":
+				wantSession = "session:own"
+			default:
+				wantSession = "session:" + f.Preconditions.Auth
+			}
+			for _, g := range v.ExtraGates {
+				if strings.HasPrefix(g, "session:") && g != wantSession {
+					return fmt.Errorf("bridge accounting: %q session gate %q, want %q", v.FlowID, g, wantSession)
+				}
+			}
+			if wantSession != "" && !containsString(v.ExtraGates, wantSession) {
+				return fmt.Errorf("bridge accounting: %q missing session gate %q", v.FlowID, wantSession)
+			}
+			if gap := approveContractGap(f); gap != "" {
+				if !containsString(v.ExtraGates, "approve-contract:"+gap) {
+					return fmt.Errorf("bridge accounting: %q missing approve-contract gate %q", v.FlowID, gap)
+				}
+			} else {
+				for _, g := range v.ExtraGates {
+					if strings.HasPrefix(g, "approve-contract:") {
+						return fmt.Errorf("bridge accounting: %q carries stray approve-contract gate %q", v.FlowID, g)
+					}
+				}
+			}
+			// NEXT38: shape ExtraGate exact verify hai --
+			// gir jaye to shape-typo flow mint accounting
+			// me sach dikhega hi nahi, stray ho to sach
+			// flow bina wajah blocked dikhega.
+			wantShape := ""
+			if kind, _ := flowShapeGap(f, seededPlatform[v.FlowID], true); kind != "" {
+				val := map[string]string{"phase-invalid": f.Phase,
+					"consumer-invalid": f.Consumer,
+					"platform-invalid": seededPlatform[v.FlowID]}[kind]
+				wantShape = strings.TrimSuffix(kind, "-invalid") + ":invalid:" + val
+			}
+			for _, g := range v.ExtraGates {
+				if (strings.HasPrefix(g, "phase:invalid:") ||
+					strings.HasPrefix(g, "consumer:invalid:") ||
+					strings.HasPrefix(g, "platform:invalid:")) && g != wantShape {
+					return fmt.Errorf("bridge accounting: %q shape gate %q, want %q", v.FlowID, g, wantShape)
+				}
+			}
+			if wantShape != "" && !containsString(v.ExtraGates, wantShape) {
+				return fmt.Errorf("bridge accounting: %q missing shape gate %q", v.FlowID, wantShape)
+			}
+		}
+		// NEXT39 verify exact derived shape: pehle
+		// RequireKinds/TriggerKinds/Produces/MaxJobs/
+		// Supersedes tamper verify pass kar deta tha --
+		// key:/input:/confidence kind gira kar variant
+		// scope.root par mint ho sakta tha, Produces
+		// jhootha signal daava kar sakta tha, MaxJobs 0
+		// uncapped ban jata tha, aur accounting sach
+		// dikhta tha. Bridge variant registry se derived
+		// hai; derived shape se farq = accounting jhooth.
+		want := bridgeVariantFor(seededSet[v.FlowID], f, supersedes[v.FlowID])
+		if !equalStrings(v.RequireKinds, want.RequireKinds) {
+			return fmt.Errorf("bridge accounting: %q require kinds %v, want derived %v", v.FlowID, v.RequireKinds, want.RequireKinds)
+		}
+		if !equalStrings(v.TriggerKinds, want.TriggerKinds) {
+			return fmt.Errorf("bridge accounting: %q trigger kinds %v, want derived %v", v.FlowID, v.TriggerKinds, want.TriggerKinds)
+		}
+		if !equalStringSets(v.Produces, want.Produces) {
+			return fmt.Errorf("bridge accounting: %q produces %v, want derived %v", v.FlowID, v.Produces, want.Produces)
+		}
+		if !equalStringSets(v.ExtraGates, want.ExtraGates) {
+			return fmt.Errorf("bridge accounting: %q extra gates %v, want derived %v", v.FlowID, v.ExtraGates, want.ExtraGates)
+		}
+		if !equalStringSets(v.Supersedes, want.Supersedes) {
+			return fmt.Errorf("bridge accounting: %q supersedes %v, want derived %v", v.FlowID, v.Supersedes, want.Supersedes)
+		}
+		if v.MaxJobs != want.MaxJobs {
+			return fmt.Errorf("bridge accounting: %q max jobs %d, want derived %d", v.FlowID, v.MaxJobs, want.MaxJobs)
 		}
 	}
 	for id := range seeded {

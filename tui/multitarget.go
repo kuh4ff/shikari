@@ -81,6 +81,66 @@ func TargetRowsFromSessions(entries []SessionEntry) MultiTargetInput {
 	return in
 }
 
+// targetTabLabel is the honest word for one tab row (NEXT168
+// TUI audit): before this every row rendered [OK] whatever its
+// state — a blocked tab showed green, the exact false-green
+// the lane-2 screens avoid by binding label to state. Blocked
+// is BLOCKED; paused/closed/stored and any unknown state are
+// DEGRADED (not running, not proven); a budget spent past its
+// cap is DEGRADED even while running. Only idle/running/done
+// inside budget earn OK. The reason is named, never implied.
+func targetTabLabel(r TargetTabRow) (HonestLabel, string) {
+	switch r.State {
+	case "blocked":
+		return LabelBlocked, "tab blocked - its hunt is not running"
+	case "paused":
+		return LabelDegraded, "tab paused - not running until resumed"
+	case "closed":
+		return LabelDegraded, "tab closed - frozen to its run dir, resumable, not running"
+	case "stored":
+		return LabelDegraded, "stored session only - no live tab behind these counts"
+	case "idle", "running", "done":
+		if r.BudgetCap > 0 && r.BudgetUsed > r.BudgetCap {
+			return LabelDegraded, "budget spent past its per-target cap"
+		}
+		return LabelOK, ""
+	default:
+		return LabelDegraded, "unknown tab state - not proven running"
+	}
+}
+
+// targetTabLabelFor binds the row label to the source too
+// (NEXT212): the shell's production source is stored
+// sessions only, so a stored done/running row has no live
+// tab behind it — [OK] there claimed a driven tab the
+// partial frame 26 does not have (engine hunts stay
+// sequential). Stored rows cap at DEGRADED with the reason
+// named; a blocked row stays BLOCKED. Open tabs keep the
+// NEXT168 state binding unchanged.
+func targetTabLabelFor(source string, r TargetTabRow) (HonestLabel, string) {
+	lbl, why := targetTabLabel(r)
+	if source != "stored sessions" || lbl == LabelBlocked {
+		return lbl, why
+	}
+	if why == "" {
+		return LabelDegraded, "stored session only - no live tab behind these counts, frame 26 partial"
+	}
+	return LabelDegraded, why + "; stored session only - no live tab behind these counts"
+}
+
+// labelRank orders honest labels worst-last for the header
+// worst-of fold: BLOCKED > DEGRADED > OK.
+func labelRank(l HonestLabel) int {
+	switch l {
+	case LabelBlocked:
+		return 2
+	case LabelDegraded:
+		return 1
+	default:
+		return 0
+	}
+}
+
 // MultiTargetState renders the tabs screen. sel is the active
 // tab index (clamped); tab labels are target hosts.
 func MultiTargetState(in MultiTargetInput, sel int) ShellState {
@@ -90,10 +150,14 @@ func MultiTargetState(in MultiTargetInput, sel int) ShellState {
 			fmt.Sprintf("[%s] no target tabs loaded - start or resume a hunt; isolation state unknown, not empty", LabelBlocked),
 			"per-target: scope, sessions, budget, capture, findings - never shared, counts never merged",
 			"global (shared): per-host rate limiter, OAST inbox routed by token",
+			// NEXT151: PARTIAL seema khaali haalat me bhi screen par sach.
+			"honest limit: engine hunts stay sequential until the event emitter is per-target (frame 26 partial)",
 		}
 		st.InspectorMD = "# Multi-target tabs\n\nNo target is loaded, so nothing " +
 			"here claims a hunt ran. Open a target to get its own tab with its " +
-			"own scope snapshot, sessions, budget, capture store and counts."
+			"own scope snapshot, sessions, budget, capture store and counts. " +
+			"Frame 26 stays **partial**: engine hunts stay sequential until " +
+			"the event emitter is per-target."
 		return st
 	}
 	if sel < 0 {
@@ -116,9 +180,17 @@ func MultiTargetState(in MultiTargetInput, sel int) ShellState {
 	if src == "" {
 		src = "loaded tabs"
 	}
+	// NEXT168: header label is the worst row label, never a
+	// blanket OK — a blocked tab must not render green.
+	headerLabel := LabelOK
+	for _, r := range in.Rows {
+		if lbl, _ := targetTabLabelFor(src, r); labelRank(lbl) > labelRank(headerLabel) {
+			headerLabel = lbl
+		}
+	}
 	st.Rows = append(st.Rows, fmt.Sprintf(
 		"[%s] %d target tab(s) from %s - counts below are per-target distinct, never merged",
-		LabelOK, len(in.Rows), src))
+		headerLabel, len(in.Rows), src))
 	for i, r := range in.Rows {
 		marker := " "
 		if i == sel {
@@ -128,17 +200,33 @@ func MultiTargetState(in MultiTargetInput, sel int) ShellState {
 		if r.BudgetCap > 0 {
 			budget = fmt.Sprintf("budget %d/%d requests", r.BudgetUsed, r.BudgetCap)
 		}
-		st.Rows = append(st.Rows, fmt.Sprintf(
+		lbl, why := targetTabLabelFor(src, r)
+		row := fmt.Sprintf(
 			"%s [%s] %s (%s) candidates %d distinct, confirmed %d distinct, exchanges %d, sessions bound %d, %s",
-			marker, LabelOK, r.Target, r.State, r.Candidates, r.Confirmed,
-			r.Exchanges, r.Sessions, budget))
+			marker, lbl, r.Target, r.State, r.Candidates, r.Confirmed,
+			r.Exchanges, r.Sessions, budget)
+		if why != "" {
+			row += " - " + why
+		}
+		st.Rows = append(st.Rows, row)
+	}
+	// NEXT212: parallel/closing rows bind to the source.
+	// Stored rows have no live tab or driver behind them, so
+	// the open-tab capability text was a plain false claim
+	// on the production screen; both sources name the
+	// sequential partial limit as DEGRADED.
+	parallelRow := "[DEGRADED] parallel driver: one goroutine per tab bound to its TargetCtx, but engine hunts stay sequential until the event emitter is per-target (frame 26 partial); one tab failing never cancels another"
+	closingRow := "[DEGRADED] closing a tab freezes it to its run dir (resumable); nothing is deleted - sequential engine limit above still applies"
+	if src == "stored sessions" {
+		parallelRow = "[DEGRADED] parallel driver is not driving these stored rows - no live tab behind them; engine hunts stay sequential until the event emitter is per-target (frame 26 partial)"
+		closingRow = "[DEGRADED] closing a tab is not wired for stored rows - nothing to close here; stored counts stay on disk, nothing is deleted"
 	}
 	st.Rows = append(st.Rows,
-		"parallel driver: one goroutine per tab bound to its TargetCtx; one tab failing never cancels another",
-		"honest limit: hunt engine event emitter is still process-global, so engine hunts stay sequential until it is per-target",
+		parallelRow,
+		"[DEGRADED] honest limit: hunt engine event emitter is still process-global, so engine hunts stay sequential until it is per-target",
 		"isolation: scope snapshot + sessions + budget + capture + findings are per-target; a session from another target is refused",
 		"shared (global): per-host rate limiter (strictest scope wins), OAST inbox (callback routed only to the minting target)",
-		"closing a tab freezes it to its run dir (resumable); nothing is deleted and other tabs keep running")
+		closingRow)
 	if active.ScopeHash != "" {
 		st.Rows = append(st.Rows, fmt.Sprintf(
 			"active tab %s scope snapshot sha256 %.12s - scope edits need a new snapshot, they never leak into a running tab",
@@ -153,7 +241,10 @@ func MultiTargetState(in MultiTargetInput, sel int) ShellState {
 		"scope snapshot, bound sessions, request budget, capture store and " +
 		"findings. Counts are distinct per target and are never summed across " +
 		"targets. Only the per-host rate limiter and the OAST inbox are global; " +
-		"OAST callbacks route by token to the target that minted it."
+		"OAST callbacks route by token to the target that minted it. " +
+		"Frame 26 stays **partial**: engine hunts stay sequential until " +
+		"the event emitter is per-target, and stored-session rows have " +
+		"no live tab behind them (DEGRADED, never OK)."
 	return st
 }
 

@@ -360,8 +360,8 @@ type LiveModel struct {
 	anim *AnimState
 	// Batch 7 (cred-lane): the paused-confirmation state (§7.7).
 	// gatePaused is set by SetGatePaused and cleared only by a
-	// gate decision (ClearGatePaused, called from the gate card
-	// dialog's onDecide) — never by esc. While paused, the NOW
+	// gate decision (NEXT151: esc itself decides Deny, ctrl+c
+	// DenyStop — neither dismisses undecided). While paused, the NOW
 	// strip freezes with the pause mark and the tail stops
 	// scrolling (applyEvent drops events while paused).
 	gatePaused       bool
@@ -1351,7 +1351,9 @@ func (m *LiveModel) goBack() {
 	case modeHunter, modeTool, modeBrain, modeLog, modeFlow:
 		m.navHome()
 	default:
-		// Already home: Esc does nothing.
+		// Already home: esc is a named note, never silent
+		// (NEXT151 dead/silent audit).
+		m.lastAction = "esc: already at live home — q detach, ctrl+c stop, ? help"
 	}
 }
 
@@ -5022,10 +5024,13 @@ func (m *LiveModel) dispatchKeymap(key string) (tea.Cmd, bool) {
 	case matches(CmdLogTop):
 		m.logViewport.GotoTop()
 		m.logFollow = false
+		// NEXT151 dead/silent fix: clamped g/G named note.
+		m.lastAction = "g: log top (follow off — G back to live)"
 		return nil, true
 	case matches(CmdLogLive):
 		m.logViewport.GotoBottom()
 		m.logFollow = true
+		m.lastAction = "G: log live (following tail)"
 		return nil, true
 	case matches(CmdPanelNext):
 		m.focus = (m.focus + 1) % len(focusSections)
@@ -5077,8 +5082,8 @@ func (m *LiveModel) SetGatePaused(card gate.Card, allowSummary string, onDecide 
 // that just closed is a gate card dialog with a decision, and
 // posts a toast naming the decision. Called on the model Update
 // returns, from every branch where a dialog can close (keys,
-// clicks) — the only place the pause may be cleared, and never
-// by esc (a gate dialog never closes undecided).
+// clicks) — the only place the pause may be cleared. A gate
+// dialog never closes undecided (NEXT151: esc = Deny decision).
 func (m *LiveModel) clearGateIfDecided(closed Dialog) {
 	if !m.gatePaused {
 		return
@@ -5096,7 +5101,7 @@ func (m *LiveModel) clearGateIfDecided(closed Dialog) {
 
 // ClearGatePaused clears the paused state after a gate decision
 // and posts a toast naming the decision. It is called from
-// clearGateIfDecided — never by esc.
+// clearGateIfDecided (esc reaches it as a Deny decision).
 func (m *LiveModel) ClearGatePaused(decision gate.Decision) {
 	m.gatePaused = false
 	m.gateCard = nil

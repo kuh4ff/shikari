@@ -14,8 +14,10 @@ func TestWave9Phase3ChainVizCountsPerArrow(t *testing.T) {
 		Sessions:   2,
 		Approve:    map[string]bool{},
 	})
-	if len(lines) != 23 {
-		t.Fatalf("chain lines %d want 23 (header+22)", len(lines))
+	// NEXT146: PlanBudgetLine production consumer ek line
+	// aur jodta hai (header+22+budget-estimate=24).
+	if len(lines) != 24 {
+		t.Fatalf("chain lines %d want 24 (header+22+budget-estimate)", len(lines))
 	}
 	joined := strings.Join(lines, "\n")
 	if !strings.Contains(joined, "chain.ssrf-cloud") || !strings.Contains(joined, "-[6]->") {

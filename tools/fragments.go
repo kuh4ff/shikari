@@ -81,8 +81,41 @@ func flagKey(tok string) string {
 // ApplyFragments returns base + the strategy's fragments, after
 // the safety filters above. It never mutates base or frags.
 func ApplyFragments(base, frags []string) []string {
+	tool := ""
+	if len(base) > 0 {
+		tool = base[0]
+	}
+	return ApplyFragmentsFor(tool, base, frags)
+}
+
+// ApplyFragmentsFor is ApplyFragments with the tool named
+// explicitly: some runners keep the binary outside the args
+// slice (lt.argv + args), so base[0] is a flag, not the tool --
+// target-last insertion (sslscan/testssl) needs the real name.
+func ApplyFragmentsFor(tool string, base, frags []string) []string {
 	if len(frags) == 0 {
 		return base
+	}
+	// NEXT125 target-last tools: sslscan/testssl require every
+	// option before the target (sslscan prints help, testssl
+	// "Fatal error: URI comes last" -- proven live on the twin).
+	// Hold the trailing target back and re-append it after the
+	// fragments; all other tools keep append behaviour.
+	var heldTarget string
+	targetLastTool := ""
+	if len(base) > 1 {
+		name := tool
+		if i := strings.LastIndexAny(name, `/\`); i >= 0 {
+			name = name[i+1:]
+		}
+		switch strings.ToLower(name) {
+		case "sslscan", "testssl", "testssl.sh":
+			targetLastTool = strings.ToLower(name)
+			if last := base[len(base)-1]; !strings.HasPrefix(last, "-") {
+				heldTarget = last
+				base = base[:len(base)-1]
+			}
+		}
 	}
 	out := append([]string{}, base...)
 	// Work on a copy: the rate guard below rewrites clamped
@@ -135,6 +168,18 @@ func ApplyFragments(base, frags []string) []string {
 			// cover flags absent from base (cariddi -intensive
 			// on apex scope, katana -aff, a bare -rl 150).
 			fk := flagKey(tok)
+			// NEXT125: testssl --starttls fragment against an
+			// https URI target is a wrong pairing (STARTTLS
+			// needs the plain protocol host:port) -- drop the
+			// pair, keep the rest of the audit.
+			if (targetLastTool == "testssl" || targetLastTool == "testssl.sh") &&
+				(fk == "--starttls" || fk == "-t") &&
+				strings.HasPrefix(strings.ToLower(heldTarget), "https://") {
+				if !strings.Contains(tok, "=") && i+1 < len(frags) && !strings.HasPrefix(frags[i+1], "-") {
+					i++
+				}
+				continue
+			}
 			eqVal := ""
 			if j := strings.Index(tok, "="); j >= 0 {
 				eqVal = tok[j+1:]
@@ -282,6 +327,9 @@ func ApplyFragments(base, frags []string) []string {
 			continue
 		}
 		out = append(out, tok)
+	}
+	if heldTarget != "" {
+		out = append(out, heldTarget)
 	}
 	return out
 }

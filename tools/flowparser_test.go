@@ -105,8 +105,83 @@ var flowParserFixtures = map[string]flowFixture{
 	// lane N4 naye tools + metasploit aux (twin-recorded shapes
 	// replace this synthetic multi-marker fixture at twin proof).
 	"parseLaneN4": {
-		input: "SHIKARI_MSF_BEGIN\n[+] example.com engine detected alg none vulnerable payload reflection query field introspection enabled\n[VLN] https://example.com/?q=1\nhttps://example.com/search?q=1\nSHIKARI_MSF_END\n",
+		input: "SHIKARI_MSF_BEGIN\n[+] example.com engine detected alg none vulnerable payload reflection query field introspection enabled\n[!] Found GraphQL at https://example.com/graphql\n[VLN] https://example.com/?q=1\nhttps://example.com/search?q=1\nSHIKARI_MSF_END\n",
 		want:  "example.com", kind: ""},
+	// NEXT114 P1 dedicated
+	"parseGetJSLines": {
+		input: "https://example.com/static/app.js?v=2\nhttps://example.com/style.css\n",
+		want:  "app.js", kind: KindEndpoint},
+	"parseCloudlistJSONL": {
+		input: "{\"provider\":\"aws\",\"service\":\"s3\",\"dns_name\":\"lab-backup.s3.amazonaws.com\",\"public\":true}\n",
+		want:  "lab-backup.s3.amazonaws.com", kind: KindCandidate},
+	"parseCorsyJSON": {
+		input: "{\"https://example.com/api/me\":{\"class\":\"Origin reflected\"}}\n",
+		want:  "Origin reflected", kind: "candidate:cors"},
+	"parseFeroxJSONL": {
+		input: "{\"type\":\"response\",\"url\":\"https://example.com/admin\",\"status\":200,\"content_length\":1234}\n",
+		want:  "https://example.com/admin", kind: "candidate:exposed-path"},
+	"parseS3EnumLines": {
+		input: "lab-backup\nlab-assets\n",
+		want:  "lab-backup", kind: KindCandidate},
+	"parseWhoisLines": {
+		input: "Domain Name: EXAMPLE.COM\nRegistrant Organization: Lab Example Pvt Ltd\n",
+		want:  "Lab Example", kind: KindContext},
+	// NEXT116 P2 dedicated
+	"parseArchiveURLLines": {
+		input: "https://example.com/item?id=3\nhttps://example.com/backup.sql\n",
+		want:  "archived-param", kind: KindEndpoint},
+	"parseMassdns": {
+		input: "www.example.com. A 192.0.2.10\n",
+		want:  "www.example.com", kind: KindHost},
+	"parseCewlWords": {
+		input: "portal\ninvoice\nadmin\n",
+		want:  "target-wordlist", kind: KindContext},
+	"parseAssetfinderLines": {
+		input: "api.example.com\nsibling.other.test\n",
+		want:  "assetfinder-host", kind: KindHost},
+	"parseFindomainLines": {
+		input: "api.example.com\n[FATAL] source failed\n",
+		want:  "findomain-host", kind: KindHost},
+	"parseSigsubsLines": {
+		input: "[ INF ] sources\napi.example.com\n",
+		want:  "sigsubs-host", kind: KindHost},
+	"parseSubEXLines": {
+		input: "api.example.com\n",
+		want:  "search-engine-host", kind: KindHost},
+	// NEXT119 P3/P4 dedicated
+	"parseUncoverJSON": {
+		input: "{\"host\":\"api.example.com\",\"ip\":\"192.0.2.7\",\"port\":8443,\"source\":\"shodan\"}\n",
+		want:  "uncover-host", kind: KindHost},
+	"parseBannerLine": {
+		input: "SSH-2.0-OpenSSH_9.6\n",
+		want:  "service-banner", kind: KindContext},
+	"parseHarvesterJSON": {
+		input: "{\"hosts\":[\"api.example.com:192.0.2.9\"],\"emails\":[\"a@example.com\"]}",
+		want:  "harvester-host", kind: KindHost},
+	// NEXT148 shape-4 dedicated
+	"parseTracerouteHops": {
+		input: "traceroute to 127.0.0.1 (127.0.0.1), 2 hops max\n 1  127.0.0.1  0.037 ms\n",
+		want:  "127.0.0.1", kind: KindHost},
+	"parseUnewLines": {
+		input: "https://example.com/a\nhttps://example.com/a\n",
+		want:  "https://example.com/a", kind: KindCandidate},
+	"parseUrlcrazyLines": {
+		input: "examp1e.com registered\n",
+		want:  "examp1e.com", kind: KindCandidate},
+	"parseWhoisReferral": {
+		input: "Registrant Organization: Lab Example\nReferralServer: whois://whois.example.test\n",
+		want:  "Lab Example", kind: KindContext},
+	// NEXT149 verdict/banner dedicated (asal lab shape)
+	"parseCdncheckVerdict": {
+		input: "{\"input\":\"cdn.twin.lab\",\"ip\":\"\",\"waf\":true,\"waf_name\":\"amazon\"}\n",
+		want:  "amazon", kind: KindHost},
+	"parseSwaksFlow": {
+		input: "<-  220 twin.lab ESMTP SHIKARI-twin (seeded lab)\n<-  250-twin.lab\n<-  250-STARTTLS\n<-  250 AUTH PLAIN LOGIN\n",
+		want:  "twin.lab", kind: KindContext},
+	// NEXT167 jq dedicated
+	"parseJqArtifactRows": {
+		input: "\"api.example.com\"\nnull\n",
+		want:  "jq-artifact-row", kind: KindHost},
 	// manual-import
 	"parseManualImport": {
 		input: "operator note: staged pcap reviewed, 3 http objects extracted\n",
@@ -290,8 +365,11 @@ func TestFlowParserDedupAndApproveGateUnchanged(t *testing.T) {
 	// Approve-gated flows parse fixtures offline; parsing does
 	// not approve execution. Gate string is untouched and the
 	// flow still needs its approve class at selection time.
+	// NEXT39 fixture sach: approve contract bounded bhi
+	// maangta hai, parser parity par bhi.
 	af := ToolFlow{ID: "x.y", Gate: "approve:payloads", Parser: "parseCandidateRows",
-		Consumer: "candidate:xss", Evidence: FlowEvidence{Control: "marker-canary-control"}}
+		Consumer: "candidate:xss", Budget: FlowBudget{MaxRequests: 100},
+		Evidence: FlowEvidence{Control: "marker-canary-control"}}
 	res = ParseFlowOutput("x", af, flowParserFixtures["parseCandidateRows"].input)
 	if res.Status != FlowParseParsed || af.Gate != "approve:payloads" {
 		t.Fatalf("approve fixture parse: %+v gate %q", res, af.Gate)

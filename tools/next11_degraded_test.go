@@ -60,8 +60,13 @@ func TestNext11JSURLLineParser(t *testing.T) {
 		if !ok {
 			t.Fatalf("flow %s missing", id)
 		}
-		if flow.Parser != "parseURLLines" {
-			t.Fatalf("%s parser=%s, want parseURLLines (plain URL lines)", id, flow.Parser)
+		// NEXT114: getJS dedicated parseGetJSLines, subjs waisa hi.
+		wantParser := "parseURLLines"
+		if strings.HasPrefix(id, "getJS.") {
+			wantParser = "parseGetJSLines"
+		}
+		if flow.Parser != wantParser {
+			t.Fatalf("%s parser=%s, want %s (plain URL lines)", id, flow.Parser, wantParser)
 		}
 		// Lab ctrl output shape: bare JS URL lines.
 		res := ParseFlowOutput(tool, flow,

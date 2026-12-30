@@ -11,11 +11,11 @@ func allowExample(host string) bool { return host == "example.com" }
 
 func TestManualPanelCensusLaneA(t *testing.T) {
 	// Combine2 census (post delete-catalog, live gin kar):
-	// 38 manual flows / 26 tools (pre-delete 110/84 the;
+	// 37 manual flows / 25 tools (NEXT116 massdns; pre-delete 110/84 the;
 	// 72 flows deleted tools ke saath gaye).
 	entries := ManualPanelEntries(SeedFlowRegistry())
-	if len(entries) != 38 {
-		t.Fatalf("manual flows = %d, want 38", len(entries))
+	if len(entries) != 37 {
+		t.Fatalf("manual flows = %d, want 37 (NEXT116 massdns)", len(entries))
 	}
 	toolsSeen := map[string]bool{}
 	byReason := map[string]int{}
@@ -26,12 +26,12 @@ func TestManualPanelCensusLaneA(t *testing.T) {
 			t.Fatalf("entry %+v missing class/next-action/steps", e.Flow.ID)
 		}
 	}
-	if len(toolsSeen) != 26 {
-		t.Fatalf("manual tools = %d, want 26", len(toolsSeen))
+	if len(toolsSeen) != 25 {
+		t.Fatalf("manual tools = %d, want 25", len(toolsSeen))
 	}
-	// Exact reason census, distinct flows (sum = 38).
+	// Exact reason census, distinct flows (sum = 37).
 	want := map[string]int{
-		"offline-artifact": 12, "gui-interactive": 6,
+		"offline-artifact": 11, "gui-interactive": 6,
 		"evidence-capture": 5, "exploitation-framework": 4,
 		"raw-socket-admin": 4, "superseded": 4,
 		"internal-network-only": 1, "missing-binary": 1,
@@ -46,8 +46,8 @@ func TestManualPanelCensusLaneA(t *testing.T) {
 			runnable++
 		}
 	}
-	if runnable != 18 {
-		t.Errorf("runnable = %d, want 18 (offline 12 + diagnostic 6)", runnable)
+	if runnable != 17 {
+		t.Errorf("runnable = %d, want 17 (offline 11 + diagnostic 6)", runnable)
 	}
 	for k, v := range want {
 		if byReason[k] != v {
@@ -55,8 +55,8 @@ func TestManualPanelCensusLaneA(t *testing.T) {
 		}
 	}
 	// Filter: reason + search.
-	if got := FilterManualPanel(entries, "", "offline-artifact"); len(got) != 12 {
-		t.Errorf("reason filter = %d, want 12", len(got))
+	if got := FilterManualPanel(entries, "", "offline-artifact"); len(got) != 11 {
+		t.Errorf("reason filter = %d, want 11", len(got))
 	}
 	// Deleted-tool reason/tool panel me nahi bacha.
 	if got := FilterManualPanel(entries, "", "credential-dumping"); len(got) != 0 {

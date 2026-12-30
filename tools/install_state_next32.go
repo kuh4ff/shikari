@@ -97,7 +97,38 @@ func RecordInstallState(name, state, detail, partPath string) error {
 	return os.Rename(tmpName, path)
 }
 
-// LoadInstallState reads the persisted outcomes (nil when none).
+// RecordInstallStarted persists a partial entry BEFORE the
+// first download byte (NEXT33 Lane4 human interrupt): a human
+// Ctrl-C / SIGTERM mid-download used to leave an unnamed .part
+// and no install-state entry at all, so `tools status` printed
+// no partial/resume line. The started entry survives the kill;
+// a finished install overwrites it (installed/failed/partial
+// with the real reason).
+func RecordInstallStarted(name string) error {
+	part, _ := PartialPartFor(name)
+	return RecordInstallState(name, "partial",
+		"install started but did not finish (interrupted or still running); re-run to resume", part)
+}
+
+// RecordInstallFailed persists the failure outcome for a direct
+// install: partial when a resumable .part is on disk, failed
+// otherwise. Detail is proxy-secret-redacted by RecordInstallState.
+func RecordInstallFailed(name string, err error) error {
+	if part, _ := PartialPartFor(name); part != "" {
+		return RecordInstallState(name, "partial", err.Error(), part)
+	}
+	return RecordInstallState(name, "failed", err.Error(), "")
+}
+
+// LoadInstallState reads the persisted outcomes (nil when
+// none). NEXT35 reconcile-on-read: a partial entry written
+// BEFORE the download (NEXT33 started entry, human Ctrl-C)
+// carries an empty/stale part_path — the .part only appears
+// during the download the interrupt killed. Re-derive it
+// from disk here so `tools status` names the real resume
+// file + size instead of an unnamed partial. The file on
+// disk is not rewritten; a finished install overwrites the
+// entry with its real outcome.
 func LoadInstallState() []InstallStateEntry {
 	data, err := os.ReadFile(InstallStatePath())
 	if err != nil {
@@ -106,6 +137,18 @@ func LoadInstallState() []InstallStateEntry {
 	var f installStateFile
 	if json.Unmarshal(data, &f) != nil {
 		return nil
+	}
+	for i := range f.Tools {
+		e := &f.Tools[i]
+		if e.State != "partial" {
+			continue
+		}
+		if part, size := PartialPartFor(e.Name); part != "" {
+			e.PartPath = part
+			if !strings.Contains(e.Detail, part) {
+				e.Detail += fmt.Sprintf(" (%s downloaded, kept at %s; re-run to resume)", HumanBytes(size), part)
+			}
+		}
 	}
 	return f.Tools
 }

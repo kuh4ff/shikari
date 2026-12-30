@@ -4213,13 +4213,13 @@
     },
     {
       "name": "testssl",
-      "binary": "testssl",
+      "binary": "testssl.sh",
       "category": "crypto",
       "class": "web",
       "source": "pipelines",
       "runner": "",
       "base_argv": [
-        "testssl",
+        "testssl.sh",
         "{base_url}"
       ],
       "dimensions": [

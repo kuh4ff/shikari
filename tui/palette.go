@@ -153,6 +153,54 @@ func (m *LiveModel) paletteEntries() []PaletteEntry {
 	return entries
 }
 
+// annotateShellPalette applies the shell's own preconditions
+// to the static registry, mirroring what runShellCommandName
+// actually does with each command (NEXT181): commands that can
+// only run on the live hunt screen are disabled with that
+// reason named — the search/settings/palette screens must not
+// render them [OK] from the static all-enabled list — commands
+// that open a real shell detail frame stay enabled with the
+// live-screen scope named in the description, and refresh /
+// resume bind to the real data-root / stored-session state.
+// Settings entries run keys/mouse/verbose/help, all genuinely
+// shell-runnable, so they stay enabled.
+func annotateShellPalette(entries []PaletteEntry, base string, sessions int) []PaletteEntry {
+	frameOpen := map[string]string{
+		"scope":     " (shell: opens the scope detail frame; the action itself runs on the live hunt screen)",
+		"oast":      " (shell: opens the OAST detail frame; the action itself runs on the live hunt screen)",
+		"export":    " (shell: opens the export detail frame; writing export.json runs on the live hunt screen)",
+		"hunter":    " (shell: opens the hunter detail frame; the inspector itself runs on the live hunt screen)",
+		"tools":     " (shell: opens the tools detail frame; per-tool run/install runs on the live hunt screen)",
+		"install":   " (shell: opens the setup gates; install consent is asked at hunt start on the live hunt screen, nothing downloads here)",
+		"doctor":    " (shell: opens the doctor guidance frame; the full doctor runs outside the shell, not on the live hunt screen either)",
+		"reportgen": " (shell: opens the session book; report generation runs on the live hunt screen after a finished hunt)",
+	}
+	for i := range entries {
+		switch entries[i].RunName {
+		case "validate", "reject", "copy", "stop", "pause",
+			"tool", "finding", "payloads", "waf", "stuck",
+			"proxy", "endpoints", "manual":
+			entries[i].Enabled = false
+			entries[i].DisabledReason = "runs on the live hunt screen - start or resume a hunt first"
+		case "resume":
+			if sessions == 0 {
+				entries[i].Enabled = false
+				entries[i].DisabledReason = "0 hunt sessions stored - start a new hunt (:new)"
+			}
+		case "refresh":
+			if base == "" {
+				entries[i].Enabled = false
+				entries[i].DisabledReason = "no data root loaded in this shell"
+			}
+		default:
+			if suffix, ok := frameOpen[entries[i].RunName]; ok && entries[i].Category == "command" {
+				entries[i].Desc += suffix
+			}
+		}
+	}
+	return entries
+}
+
 // FuzzyScore scores how well query matches target as a fuzzy
 // (subsequence) match, in [0, 1]. 1.0 when the query is a
 // substring; otherwise the matched runes must appear in order,

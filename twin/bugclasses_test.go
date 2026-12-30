@@ -210,7 +210,14 @@ func envSynthesizedDNS(cd core.Candidate) bool {
 	if err != nil {
 		return false
 	}
-	if u.Hostname() != "admin.127.0.0.1" && u.Hostname() != "internal.127.0.0.1" {
+	// NEXT129: twin.lab seeded DNS names scope me hain;
+	// system resolver unke liye bhi 198.18 synthesis deta
+	// hai (twin DNS sirf configured-resolver tools ko
+	// milta hai) -- wahi environment artifact, seed nahi.
+	switch u.Hostname() {
+	case "admin.127.0.0.1", "internal.127.0.0.1",
+		"twin.lab", "app.twin.lab", "www.twin.lab", "old.twin.lab":
+	default:
 		return false
 	}
 	i := strings.Index(cd.Proof, "private: ")

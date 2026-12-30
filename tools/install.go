@@ -3,6 +3,7 @@ package tools
 import (
 	"archive/tar"
 	"archive/zip"
+	"bytes"
 	"compress/gzip"
 	"context"
 	"crypto/sha256"
@@ -671,6 +672,10 @@ func InstallContext(ctx context.Context, name string) (*InstallResult, error) {
 		src = entry.Repo
 	}
 	downloadProgressf("install %s (%s): %s -> %s (~%s est)", entry.Name, entry.Method, src, BundledDir(), HumanBytes(EstimateInstallBytes(entry.Name, entry.Method)))
+	// NEXT33: persist partial BEFORE downloading so a human
+	// interrupt (Ctrl-C) leaves a named partial + resume line
+	// in `tools status`, not an unnamed .part.
+	_ = RecordInstallStarted(entry.Name)
 	var res *InstallResult
 	switch entry.Method {
 	case "go":
@@ -697,9 +702,18 @@ func InstallContext(ctx context.Context, name string) (*InstallResult, error) {
 	case "npm":
 		res, err = installNpm(ctx, entry)
 	default:
-		return nil, fmt.Errorf("install %q: unknown method %q", entry.Name, entry.Method)
+		err = fmt.Errorf("install %q: unknown method %q", entry.Name, entry.Method)
 	}
 	if err != nil {
+		// NEXT35: persist the real outcome. Before, a direct
+		// install failure left the generic NEXT33 "started"
+		// partial entry forever (RecordInstallFailed had no
+		// caller): tools status showed partial with a stale
+		// empty part_path and no wajah, even though the
+		// download had finished failing and a resumable
+		// .part was on disk. Now: partial + real reason +
+		// .part path when one exists, failed otherwise.
+		_ = RecordInstallFailed(entry.Name, err)
 		return nil, err
 	}
 	// Record the install for auto-repair. Best-effort: a
@@ -1058,25 +1072,49 @@ func downloadAs(ctx context.Context, url, assetName string) (string, error) {
 // "<sha256> *<file>" per line) into filename → hex digest.
 func parseChecksums(data []byte) map[string]string {
 	out := map[string]string{}
+	conflict := map[string]bool{}
 	for _, line := range strings.Split(string(data), "\n") {
 		fields := strings.Fields(line)
 		if len(fields) < 1 {
 			continue
 		}
 		sum := strings.ToLower(fields[0])
-		if len(sum) != 64 {
+		// NEXT38: 64-char non-hex "sum" pehle checksum
+		// entry ban jata tha aur install mismatch par
+		// rukta tha galat wajah se. Hex nahi to entry
+		// hi nahi hai.
+		if len(sum) != 64 || !isHexString(sum) {
 			continue
 		}
-		if len(fields) == 1 {
-			// Hash-only sidecar (<asset>.sha256 with no filename):
-			// keyed "" and matched by checksumForAsset.
-			out[""] = sum
+		name := ""
+		if len(fields) > 1 {
+			name = strings.TrimPrefix(strings.TrimPrefix(fields[len(fields)-1], "*"), "./")
+		}
+		// NEXT38: same filename do alag sum ke saath
+		// ambiguous hai -- pehle last line chupke se
+		// jeet jati thi. Conflict entry gir jati hai:
+		// pin ho to pin sach, na ho to unverified named,
+		// galat sum par verified daava kabhi nahi.
+		if prev, dup := out[name]; dup && prev != sum {
+			conflict[name] = true
+			delete(out, name)
 			continue
 		}
-		name := strings.TrimPrefix(strings.TrimPrefix(fields[len(fields)-1], "*"), "./")
+		if conflict[name] {
+			continue
+		}
 		out[name] = sum
 	}
 	return out
+}
+
+func isHexString(s string) bool {
+	for _, r := range s {
+		if (r < '0' || r > '9') && (r < 'a' || r > 'f') {
+			return false
+		}
+	}
+	return len(s) > 0
 }
 
 // sha256File returns the hex SHA-256 of a file.
@@ -1100,6 +1138,17 @@ func sha256File(path string) (string, error) {
 // sha256sum.txt matched neither old pattern). See
 // isChecksumsAssetName in nongo_fresh.go.
 func findChecksumsAsset(assets []githubAsset) *githubAsset {
+	// NEXT38: exact known naam (checksums.txt /
+	// sha256sum.txt / SHA256SUMS) prefixed variant se
+	// pehle jeet-ta hai -- release order sach nahi hai.
+	for _, want := range []string{"checksums.txt", "sha256sum.txt",
+		"sha256sums.txt", "sha256sums", "checksums", "checksum.txt"} {
+		for i := range assets {
+			if strings.EqualFold(assets[i].Name, want) {
+				return &assets[i]
+			}
+		}
+	}
 	for i := range assets {
 		if isChecksumsAssetName(assets[i].Name) {
 			return &assets[i]
@@ -1193,14 +1242,44 @@ func extractZip(archivePath, binary, destDir string) (string, error) {
 	return extractZipAs(archivePath, binary, binary, destDir)
 }
 
+// writeExtractedBinary lands one extracted binary, refusing
+// the ambiguous/empty shapes (NEXT39): archive me binary
+// naam ke do alag-content entry hon to pehla chupke se
+// jeet jata tha (docs/example nakli pehle, asal baad me --
+// install nakli par verify-fail ya galat binary), aur
+// khaali entry 0-byte executable bana deti thi. Same-
+// content duplicate sach hai, ek hi binary hai.
+func writeExtractedBinary(archivePath, binary, destBinary, destDir string, matches [][]byte) (string, error) {
+	if len(matches) == 0 {
+		return "", fmt.Errorf("archive %s contains no binary named %q", filepath.Base(archivePath), binary)
+	}
+	for _, m := range matches[1:] {
+		if !bytes.Equal(m, matches[0]) {
+			return "", fmt.Errorf("archive %s contains %d distinct entries named %q with different content — ambiguous binary, refusing install", filepath.Base(archivePath), len(matches), binary)
+		}
+	}
+	if len(matches[0]) == 0 {
+		return "", fmt.Errorf("archive %s binary entry %q is empty — refusing 0-byte executable", filepath.Base(archivePath), binary)
+	}
+	dest := destBinaryPath(destDir, destBinary)
+	if err := os.WriteFile(dest, matches[0], 0o755); err != nil {
+		return "", err
+	}
+	return dest, nil
+}
+
 func extractZipAs(archivePath, binary, destBinary, destDir string) (string, error) {
 	r, err := zip.OpenReader(archivePath)
 	if err != nil {
 		return "", err
 	}
 	defer r.Close()
+	var matches [][]byte
 	for _, f := range r.File {
 		if strings.Contains(f.Name, "..") || strings.HasPrefix(f.Name, "/") {
+			continue
+		}
+		if f.FileInfo().IsDir() || f.Mode()&os.ModeSymlink != 0 {
 			continue
 		}
 		if !wantBinary(f.Name, binary) {
@@ -1215,13 +1294,9 @@ func extractZipAs(archivePath, binary, destBinary, destDir string) (string, erro
 		if err != nil {
 			return "", err
 		}
-		dest := destBinaryPath(destDir, destBinary)
-		if err := os.WriteFile(dest, data, 0o755); err != nil {
-			return "", err
-		}
-		return dest, nil
+		matches = append(matches, data)
 	}
-	return "", fmt.Errorf("archive %s contains no binary named %q", filepath.Base(archivePath), binary)
+	return writeExtractedBinary(archivePath, binary, destBinary, destDir, matches)
 }
 
 func extractTarGz(archivePath, binary, destDir string) (string, error) {
@@ -1240,6 +1315,7 @@ func extractTarGzAs(archivePath, binary, destBinary, destDir string) (string, er
 	}
 	defer gz.Close()
 	tr := tar.NewReader(gz)
+	var matches [][]byte
 	for {
 		hdr, err := tr.Next()
 		if err == io.EOF {
@@ -1261,13 +1337,9 @@ func extractTarGzAs(archivePath, binary, destBinary, destDir string) (string, er
 		if err != nil {
 			return "", err
 		}
-		dest := destBinaryPath(destDir, destBinary)
-		if err := os.WriteFile(dest, data, 0o755); err != nil {
-			return "", err
-		}
-		return dest, nil
+		matches = append(matches, data)
 	}
-	return "", fmt.Errorf("archive %s contains no binary named %q", filepath.Base(archivePath), binary)
+	return writeExtractedBinary(archivePath, binary, destBinary, destDir, matches)
 }
 
 // installGithubRelease downloads the catalog-pinned release
@@ -1340,11 +1412,19 @@ func installGithubRelease(ctx context.Context, entry *Tool) (*InstallResult, err
 			return nil, fmt.Errorf("install %s: cannot read checksums file: %w", entry.Name, err)
 		}
 		want, ok := checksumForAsset(parseChecksums(data), asset.Name)
-		if !ok && pinnedSHA == "" {
-			// Checksums published but no entry for this asset
-			// and no SHIKARI pin: proceed, but say so — the
-			// install is unverified.
-			note += "; checksums file " + sums.Name + " published but no entry for " + asset.Name + " — installed unverified"
+		if !ok {
+			// NEXT38 bug: pin-verified install bhi yahan
+			// gir jata tha -- checksums file me entry na
+			// ho aur pin ho to else branch want="" se
+			// mismatch refuse kar deta tha, jabki SHA pin
+			// upar verify ho chuka tha. Ab: pin hai to
+			// pin-only sach named, pin nahi to unverified
+			// named -- dono proceed, jhootha refuse nahi.
+			if pinnedSHA == "" {
+				note += "; checksums file " + sums.Name + " published but no entry for " + asset.Name + " — installed unverified"
+			} else {
+				note += "; checksums file " + sums.Name + " has no entry for " + asset.Name + " — verified against SHIKARI pin only"
+			}
 		} else {
 			got, err := sha256File(tmp)
 			if err != nil {

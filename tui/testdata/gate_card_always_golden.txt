@@ -13,7 +13,7 @@
 │  • payload sha256: 145e52dee2fae4f8fbc02660d05aeb8e13f6fe4a2673405feac1d8597b9e02af  │
 │  • payload (first 120 chars): <svg/onload=SHIKARI_XSS_7x9>                           │
 │  • allowed this run: none                                                            │
-│  │ q = deny this operation and stop the run                                          │
+│  │ esc = deny this operation (hunt keeps running) · q = deny and stop the run        │
 │                                                                                      │
 │  allow all xss/stored-probe for this run? [y/N] (y = yes, n = back)                  │
 │──────────────────────────────────────────────────────────────────────────────────────│

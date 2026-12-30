@@ -237,6 +237,44 @@ var accountingStatuses = []string{
 	"timeout", "not-applicable", "no-record",
 }
 
+// accountingHeaderLabel binds the header label to the rows:
+// OK only when every distinct row actually ran or is
+// not-applicable (honest-final). Any degraded-empty, skipped,
+// blocked, failed, timeout or no-record row, any status the
+// screen does not know, or an empty row set is DEGRADED with
+// the offending statuses named - never a blanket green over
+// coverage that did not run.
+func (p AccountingProjection) accountingHeaderLabel() (HonestLabel, string) {
+	if len(p.Rows) == 0 {
+		return LabelDegraded, "no rows loaded - coverage unknown, not zero"
+	}
+	known := map[string]bool{}
+	for _, st := range accountingStatuses {
+		known[st] = true
+	}
+	var bad []string
+	for _, st := range accountingStatuses {
+		if st == "ran" || st == "not-applicable" {
+			continue
+		}
+		if p.Counts[st] > 0 {
+			bad = append(bad, fmt.Sprintf("%s %d", st, p.Counts[st]))
+		}
+	}
+	var unknown []string
+	for st, n := range p.Counts {
+		if !known[st] && n > 0 {
+			unknown = append(unknown, fmt.Sprintf("unknown-status %q %d", st, n))
+		}
+	}
+	sort.Strings(unknown)
+	bad = append(bad, unknown...)
+	if len(bad) > 0 {
+		return LabelDegraded, "not clean: " + strings.Join(bad, ", ")
+	}
+	return LabelOK, ""
+}
+
 // AccountingLines renders distinct counts per status plus a
 // reason drill: rows grouped by (status, reason) so 120
 // no-record rows read as their distinct reasons, not a wall.
@@ -247,17 +285,32 @@ func (p AccountingProjection) AccountingLines(maxDrill int) []string {
 			"[%s] registry accounting: no registry-accounting.json in run/bundle - 274-row coverage unknown, not zero (written into the report bundle journal/)",
 			LabelBlocked)}
 	}
-	label := LabelOK
-	if p.Counts["no-record"] > 0 || p.Counts["failed"] > 0 {
-		label = LabelDegraded
-	}
+	label, why := p.accountingHeaderLabel()
 	parts := make([]string, 0, len(accountingStatuses))
+	known := map[string]bool{}
 	for _, st := range accountingStatuses {
+		known[st] = true
 		parts = append(parts, fmt.Sprintf("%s %d", st, p.Counts[st]))
 	}
-	lines := []string{fmt.Sprintf(
+	// Unknown statuses are counted too, so the parts always
+	// sum to the distinct row total instead of hiding rows.
+	var unknown []string
+	for st := range p.Counts {
+		if !known[st] {
+			unknown = append(unknown, st)
+		}
+	}
+	sort.Strings(unknown)
+	for _, st := range unknown {
+		parts = append(parts, fmt.Sprintf("unknown-status %q %d", st, p.Counts[st]))
+	}
+	header := fmt.Sprintf(
 		"[%s] registry accounting: %d rows distinct (%d tools + %d hunters): %s",
-		label, len(p.Rows), p.Tools, p.Hunters, strings.Join(parts, ", "))}
+		label, len(p.Rows), p.Tools, p.Hunters, strings.Join(parts, ", "))
+	if why != "" {
+		header += " - " + why
+	}
+	lines := []string{header}
 	// Reason drill grouped by status+reason, biggest first.
 	type group struct {
 		status, reason string

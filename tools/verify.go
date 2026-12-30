@@ -197,7 +197,14 @@ func firstLine(text string) string {
 			continue
 		}
 		if len(line) > 200 {
-			line = line[:200] + "…"
+			// NEXT38: byte-truncate UTF-8 rune beech me
+			// kaat deta tha -- manifest version invalid
+			// UTF-8 ban jata tha. Rune boundary par kaato.
+			cut := 200
+			for cut > 0 && (line[cut]&0xC0) == 0x80 {
+				cut--
+			}
+			line = line[:cut] + "…"
 		}
 		if strings.ContainsAny(line, "0123456789") {
 			return line
@@ -320,6 +327,22 @@ func isBrokenProbeOutput(text string) bool {
 		"exception in thread",
 		"error loading java.security",
 		"gemfilenotfound",
+		// NEXT38: wrong-arch / loader / shell-wrapper
+		// failure exit 1/255 ke saath version ban jata
+		// tha (Windows binary Linux par, purana glibc,
+		// .bat launcher ka "command not found"). Ye
+		// binary chala hi nahi hai, version sach nahi.
+		"exec format error",
+		"cannot execute binary file",
+		"bad cpu type in executable",
+		"command not found",
+		"is not recognized as an internal or external command",
+		"version `glibc",
+		"dyld: library not loaded",
+		"library not loaded:",
+		"segmentation fault",
+		"panic:",
+		"permission denied",
 	} {
 		if strings.Contains(lower, marker) {
 			return true

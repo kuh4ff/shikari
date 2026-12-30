@@ -31,27 +31,37 @@ func TestGateCardDialogNotDismissible(t *testing.T) {
 	}
 }
 
-func TestGateCardDialogEscDoesNotDismiss(t *testing.T) {
-	decided := false
-	d := NewGateCardDialog(testGateCard(), "allowed this run: none", func(gate.Decision) { decided = true })
-	// Direct: esc is ignored, the dialog stays open.
+// NEXT151 pin badlav (naam se, chhupakar nahi): pehle ye test
+// "esc must not decide the gate" pin karta tha — wahi khatra
+// tha (esc ignored, baad ka enter Allow once). Ab esc khud
+// DecisionDeny hai aur ctrl+c DecisionDenyStop; dialog phir
+// bhi dismissible nahi hai (band sirf decision se hota hai).
+func TestGateCardDialogEscDeniesNotDismisses(t *testing.T) {
+	var got *gate.Decision
+	d := NewGateCardDialog(testGateCard(), "allowed this run: none", func(dec gate.Decision) { got = &dec })
 	nd, _ := d.Update(tea.KeyPressMsg{Text: "esc"})
-	if nd == nil {
-		t.Fatal("esc must not close the gate dialog")
+	if nd != nil {
+		t.Fatal("esc must close the gate dialog with a Deny decision")
 	}
-	if decided {
-		t.Fatal("esc must not decide the gate")
+	if got == nil || *got != gate.DecisionDeny {
+		t.Fatalf("esc decided %v, want DecisionDeny", got)
 	}
-	// Via the stack: the modal esc layer must not pop it either.
+	// Via the stack: esc reaches the non-dismissible dialog and
+	// closes it as a Deny decision (stack pops decided dialog).
+	got = nil
+	d2 := NewGateCardDialog(testGateCard(), "allowed this run: none", func(dec gate.Decision) { got = &dec })
 	s := NewDialogStack()
-	s.Push(d, 3)
+	s.Push(d2, 3)
 	closed, _, _ := s.Update(tea.KeyPressMsg{Text: "esc"})
-	if closed != nil || s.Len() != 1 {
-		t.Fatal("esc must not close a gate dialog on the stack")
+	if closed == nil || s.Len() != 0 || got == nil || *got != gate.DecisionDeny {
+		t.Fatalf("stack esc: closed=%v len=%d decided=%v, want Deny close", closed != nil, s.Len(), got)
 	}
+	got = nil
+	d3 := NewGateCardDialog(testGateCard(), "allowed this run: none", func(dec gate.Decision) { got = &dec })
+	s.Push(d3, 3)
 	closed, _, _ = s.Update(tea.KeyPressMsg{Text: "ctrl+c"})
-	if closed != nil || s.Len() != 1 {
-		t.Fatal("ctrl+c must not close a gate dialog on the stack")
+	if closed == nil || s.Len() != 0 || got == nil || *got != gate.DecisionDenyStop {
+		t.Fatalf("stack ctrl+c: closed=%v len=%d decided=%v, want DenyStop close", closed != nil, s.Len(), got)
 	}
 }
 
@@ -122,7 +132,7 @@ func TestGateCardDialogViewShowsCard(t *testing.T) {
 		"POST https://example.com/comment", "parameter: text",
 		"magic:xss", "in-scope", "allowed this run: sqlmap/dump ×1",
 		"Allow once", "Allow always for this run", "Deny",
-		"q = deny this operation and stop the run",
+		"esc = deny this operation (hunt keeps running)",
 	} {
 		if !strings.Contains(view, want) {
 			t.Fatalf("gate card view missing %q:\n%s", want, view)
@@ -207,14 +217,22 @@ func TestLiveModelGatePauseFreezes(t *testing.T) {
 	if m.evReq != before {
 		t.Fatalf("applyEvent while paused changed evReq %d -> %d", before, m.evReq)
 	}
-	// esc does not clear the pause (the dialog is on the stack;
-	// LiveModel routes esc to it, and the dialog ignores it).
+	// NEXT151: esc is a Deny decision — it clears the pause
+	// as a decision (never as a silent dismiss), toast named.
 	updated, _ = m.Update(tea.KeyPressMsg{Text: "esc"})
 	m = updated.(LiveModel)
-	if !m.IsGatePaused() {
-		t.Fatal("esc must not clear the paused banner")
+	if m.IsGatePaused() {
+		t.Fatal("esc Deny decision must clear the paused banner")
 	}
-	// Deciding clears the pause and posts a toast.
+	if decided == nil || *decided != gate.DecisionDeny {
+		t.Fatalf("esc decision = %v, want deny", decided)
+	}
+	// Re-pause and decide Allow once with "1".
+	decided = nil
+	m.SetGatePaused(testGateCard(), "allowed this run: none", func(d gate.Decision) { decided = &d })
+	if !m.IsGatePaused() {
+		t.Fatal("re-pause must pause again")
+	}
 	updated, _ = m.Update(tea.KeyPressMsg{Text: "1"})
 	m = updated.(LiveModel)
 	if m.IsGatePaused() {

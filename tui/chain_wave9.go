@@ -6,12 +6,33 @@ package tui
 // chains` CLI (core/hunters.RenderChainPlan). Hypothesised
 // chains are next moves, never findings.
 
-import "shikari/core/hunters"
+import (
+	"fmt"
+	"strings"
+
+	"shikari/core/hunters"
+)
 
 // RenderChainLines renders the chain graph pane lines for a
 // store state (asset predicates + tech + sessions).
 func RenderChainLines(state hunters.StoreState) []string {
-	return hunters.RenderChainPlan(hunters.PlanChains(state))
+	plans := hunters.PlanChains(state)
+	lines := hunters.RenderChainPlan(plans)
+	// NEXT146 K2 band: PlanBudget production consumer yahi
+	// hai (hunt_flow ChainLines) + chains CLI.
+	lines = append(lines, hunters.PlanBudgetLine(plans))
+	// NEXT145 K2 band: SignalPacks production caller yahi
+	// hai (hunt_flow ChainLines). Offer sirf dikhta hai --
+	// install 0, approval lazmi, size unknown ho to named.
+	for _, pack := range hunters.SignalPacks(state) {
+		size := pack.SizeNote
+		if size == "" {
+			size = "size unknown - shown at install plan"
+		}
+		lines = append(lines, fmt.Sprintf("signal-pack offer %s: tools %s -- %s (approval required, install 0; %s)",
+			pack.Signal, strings.Join(pack.Tools, ","), pack.Reason, size))
+	}
+	return lines
 }
 
 // RenderLaneStrip renders F1-F6 lane queue counts from an
