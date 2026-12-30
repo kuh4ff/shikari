@@ -33,7 +33,20 @@ in_scope:
   - 127.0.0.1
   - admin.127.0.0.1
   - internal.127.0.0.1
+  - twin.lab
+  - app.twin.lab
+  - www.twin.lab
+  - old.twin.lab
 out_of_scope: []
+# NEXT129 local-DNS twin: authoritative seeded zones
+# (twin.lab + localhost) on loopback; tools that honour a
+# configured resolver query the twin, never public DNS.
+dns_resolvers:
+  - 127.0.0.1:15353
+# NEXT138 twin whois: org-terms producer loopback server se,
+# public registry ko twin.lab query kabhi nahi.
+whois_server: 127.0.0.1:15443
+allow_private_ips: true
 rate_limit: 100
 accounts:
   - test-a
@@ -126,6 +139,10 @@ blocked_paths: []
 			{Subdomain: "127.0.0.1", Method: "GET", Path: "/api/admin-referer", URL: base + "/api/admin-referer", Protocol: "rest", Source: "twin"},
 			{Subdomain: "127.0.0.1", Method: "GET", Path: "/oauth/authorize", URL: base + "/oauth/authorize", Protocol: "rest", Source: "twin"},
 			{Subdomain: "127.0.0.1", Method: "GET", Path: "/graphql", URL: base + "/graphql", Protocol: "graphql", Source: "twin"},
+			// NEXT129 strict GraphQL negative control beside
+			// the deep endpoint (POST only, introspection /
+			// suggestions / batching off).
+			{Subdomain: "127.0.0.1", Method: "GET", Path: "/graphql-strict", URL: base + "/graphql-strict", Protocol: "graphql", Source: "twin"},
 			{Subdomain: "127.0.0.1", Method: "GET", Path: "/cart", URL: base + "/cart", Forms: []discovery.Form{{Action: "/cart", Method: "POST", Inputs: []string{"productId", "quantity", "price"}}}, Protocol: "rest", Source: "twin"},
 			// NEXT30 share-link profile rows (muse.ai-profile
 			// twin): own share links (seeded creep + clean
@@ -143,9 +160,60 @@ blocked_paths: []
 			{Subdomain: "127.0.0.1", Method: "GET", Path: "/share/clean-expired-token", URL: base + "/share/clean-expired-token", Protocol: "rest", Source: "twin"},
 			{Subdomain: "127.0.0.1", Method: "GET", Path: "/share/revoked-share-token", URL: base + "/share/revoked-share-token", Protocol: "rest", Source: "twin"},
 			{Subdomain: "127.0.0.1", Method: "GET", Path: "/share/clean-revoked-token", URL: base + "/share/clean-revoked-token", Protocol: "rest", Source: "twin"},
+			// NEXT125 HTTPS/TLS surface: https inventory URLs are
+			// the surface.tls producer (flow_routing_hunt) and the
+			// tlsHosts feed for tlsx/sslscan/sslyze. Weak 9443
+			// first: testssl audits ONE host (deep pass) and the
+			// weak listener is where its findings live; modern
+			// 8443 second is the SAN-mining + clean control for
+			// the capped-2 fast passes. At the END: head
+			// order is load-bearing (plan/39). Ports match
+			// DefaultTLSPorts; `twin serve` binds them.
+			{Subdomain: "127.0.0.1", Method: "GET", Path: "/", URL: "https://127.0.0.1:9443/", Protocol: "rest", Source: "twin-tls"},
+			{Subdomain: "127.0.0.1", Method: "GET", Path: "/", URL: "https://127.0.0.1:8443/", Protocol: "rest", Source: "twin-tls"},
+			// NEXT126 CMS surface: WordPress + Joomla roots on
+			// their own loopback ports (DefaultCMSPorts; twin
+			// serve binds them). The wp-json / administrator /
+			// language rows are the inventory-path fingerprint
+			// evidence looksWordPress/looksJoomla gate on; the
+			// root rows are the bases whatweb fingerprints and
+			// the CMS scanners bind to. At the END: head order
+			// is load-bearing (plan/39). Main root stays the
+			// clean negative control.
+			{Subdomain: "127.0.0.1", Method: "GET", Path: "/", URL: "http://127.0.0.1:18081/", Protocol: "rest", Source: "twin-cms"},
+			{Subdomain: "127.0.0.1", Method: "GET", Path: "/wp-json/", URL: "http://127.0.0.1:18081/wp-json/", Protocol: "rest", Source: "twin-cms"},
+			{Subdomain: "127.0.0.1", Method: "GET", Path: "/", URL: "http://127.0.0.1:18082/", Protocol: "rest", Source: "twin-cms"},
+			{Subdomain: "127.0.0.1", Method: "GET", Path: "/administrator/", URL: "http://127.0.0.1:18082/administrator/", Protocol: "rest", Source: "twin-cms"},
+			{Subdomain: "127.0.0.1", Method: "GET", Path: "/language/en-GB/en-GB.xml", URL: "http://127.0.0.1:18082/language/en-GB/en-GB.xml", Protocol: "rest", Source: "twin-cms"},
+			// NEXT137 Next.js + IIS surface: own loopback
+			// ports (DefaultNextIISPorts; twin serve binds
+			// them). The _next / .aspx rows are the
+			// inventory-path fingerprint evidence tech
+			// routing gates on; root rows are the bases
+			// whatweb/nextr4y/shortscan bind to. At the END:
+			// head order is load-bearing (plan/39). Main
+			// root stays the clean negative control.
+			{Subdomain: "127.0.0.1", Method: "GET", Path: "/", URL: "http://127.0.0.1:18083/", Protocol: "rest", Source: "twin-next"},
+			{Subdomain: "127.0.0.1", Method: "GET", Path: "/_next/static/" + NextSeedBuildID + "/_buildManifest.js", URL: "http://127.0.0.1:18083/_next/static/" + NextSeedBuildID + "/_buildManifest.js", Protocol: "rest", Source: "twin-next"},
+			{Subdomain: "127.0.0.1", Method: "GET", Path: "/default.aspx", URL: "http://127.0.0.1:18084/default.aspx", Protocol: "rest", Source: "twin-iis"},
+			{Subdomain: "127.0.0.1", Method: "GET", Path: "/labfile.aspx", URL: "http://127.0.0.1:18084/labfile.aspx", Protocol: "rest", Source: "twin-iis"},
 		},
 	}
 	if err := discovery.WriteInventory(dir, inv); err != nil {
+		return err
+	}
+	// NEXT129 seeded DNS hosts in the asset store: the
+	// dangling-CNAME chain needs host.candidate evidence for
+	// old.twin.lab (plus clean app/www controls) without a
+	// fake HTTP inventory row -- these names exist in the
+	// twin DNS zone only, source-labelled twin-dns. No IPs
+	// or CNAMEs are pre-claimed: dnsx must measure them
+	// through the configured twin resolver.
+	store := discovery.NewAssetStore("127.0.0.1")
+	for _, host := range []string{"app.twin.lab", "www.twin.lab", "old.twin.lab"} {
+		store.AddHost(discovery.HostAsset{Name: host, InScope: true, Sources: []string{"twin-dns"}})
+	}
+	if err := store.Write(dir); err != nil {
 		return err
 	}
 	// sbom.json for the BC07 (CVE fingerprint) and BC14

@@ -34,7 +34,7 @@ func TestNext33UncertainReportNamedNotCandidate(t *testing.T) {
 	loadReportSections(m, dir)
 	md := professionalReportMD(m)
 	for _, want := range []string{
-		"IDOR uncertain: 1 distinct method+URL row(s), 1 named pair row(s)",
+		"IDOR uncertain: 1 distinct method+URL(+own-object) row(s), 1 named pair row(s)",
 		"uncertain is NOT a candidate and NOT clean",
 		"IDOR uncertain (named, not candidate): POST http://127.0.0.1/api/chats/101/share pair test-a->test-b control=uncertain-empty-body",
 		"status alone never leaks",

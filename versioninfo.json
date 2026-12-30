@@ -22,12 +22,12 @@
         "Comments": "SHIKARI security hunting tool - Defender-friendly build (version info + manifest embedded; see defender-fix-20261203.md)",
         "CompanyName": "SHIKARI",
         "FileDescription": "SHIKARI security hunting tool",
-        "FileVersion": "0.158.0.0",
+        "FileVersion": "0.163.0.0",
         "InternalName": "shikari.exe",
         "LegalCopyright": "SHIKARI - authorized security testing only",
         "OriginalFilename": "shikari.exe",
         "ProductName": "SHIKARI",
-        "ProductVersion": "0.158.0.0"
+        "ProductVersion": "0.163.0.0"
     },
     "VarFileInfo": {
         "Translation": {

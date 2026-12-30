@@ -47,7 +47,6 @@ package twin
 import (
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"net/url"
 	"strings"
@@ -103,19 +102,11 @@ func New(port int) *Server {
 // Timeouts bound every request (plan/47): a slow client can no
 // longer hold a twin connection open indefinitely.
 func (s *Server) Start() (string, func(), error) {
-	ln, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", s.Port))
-	if err != nil {
-		return "", nil, err
-	}
-	srv := &http.Server{
-		Handler:           s.Handler(),
-		ReadHeaderTimeout: 5 * time.Second,
-		ReadTimeout:       10 * time.Second,
-		WriteTimeout:      30 * time.Second,
-		IdleTimeout:       60 * time.Second,
-	}
-	go func() { _ = srv.Serve(ln) }()
-	return ln.Addr().String(), func() { _ = srv.Close() }, nil
+	// NEXT126: dual loopback (127.0.0.1 + ::1) -- localhost
+	// tools without Happy-Eyeballs fallback (whatweb/joomscan)
+	// otherwise see connection-refused on ::1. See
+	// listenLoopback in cms_next126.go.
+	return listenLoopback(s.Port, s.Handler())
 }
 
 // Handler returns the twin's route table.
@@ -173,6 +164,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/openapi.json", s.handleOpenAPI)
 	mux.HandleFunc("/oauth/authorize", s.handleOAuthAuthorize)
 	mux.HandleFunc("/graphql", s.handleGraphQL)
+	mux.HandleFunc("/graphql-strict", s.handleGraphQLStrict) // NEXT129 negative control
 	mux.HandleFunc("/cart", s.handleCart)
 	mux.HandleFunc(LabLoginPath, s.handleLabLogin) // NEXT20 lab browser-login (not /api/login)
 	s.registerProfileNext27(mux)                   // NEXT27 muse.ai-profile surface
@@ -915,16 +907,10 @@ func (s *Server) handleOAuthAuthorize(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusBadRequest, `{"error":"invalid_client","seeded":true}`)
 }
 
-// handleGraphQL is the PSW13 GraphQL-CSRF seed: the benign
-// {__typename} query is answered over GET; introspection and
-// anything else is an error, so H06 finds nothing here.
-func (s *Server) handleGraphQL(w http.ResponseWriter, r *http.Request) {
-	if r.URL.Query().Get("query") == "{__typename}" {
-		writeJSON(w, http.StatusOK, `{"data":{"__typename":"Query"},"seeded":true}`)
-		return
-	}
-	writeJSON(w, http.StatusOK, `{"errors":[{"message":"bad query"}],"seeded":true}`)
-}
+// handleGraphQL / handleGraphQLStrict live in
+// graphql_next129.go (NEXT129 deep engine + strict negative
+// control; the old {__typename}-only stub starved
+// graphw00f/graphql-cop/clairvoyance).
 
 // handleCart is the PSW03 business-logic seed: a POST form whose
 // inputs include a client-controlled price field.

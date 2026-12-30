@@ -245,10 +245,14 @@ func computeReadiness(home string) *readinessState {
 		Detail: ws.Detail, Unlocks: "linux-only catalog tools on Windows",
 		Consequence: "linux-only tools cannot run on this machine", Fix: ws.Fix})
 
-	// AI
+	// AI (NEXT162: setup --ai-off writes ai.yaml enabled:
+	// false; file existence alone falsely claimed "provider
+	// configured". Read real state, same helper as doctor.)
 	aiDetail, aiStatus := "deterministic engine (AI off or unconfigured); core is 100% without AI", "WARN"
-	if fileExistsW5(filepath.Join(home, "config", "ai.yaml")) {
-		aiDetail, aiStatus = "provider configured; liveness not probed on fast path", "UNKNOWN"
+	if aiEnabled, aiState := aiConfigStateAt(filepath.Join(home, "config", "ai.yaml")); aiEnabled {
+		aiDetail, aiStatus = "provider configured ("+aiState+"); liveness not probed on fast path", "UNKNOWN"
+	} else if fileExistsW5(filepath.Join(home, "config", "ai.yaml")) {
+		aiDetail = "deterministic engine (" + aiState + "); core is 100% without AI"
 	}
 	add(readinessRow{ID: "ai", Title: "AI provider", Tier: "optional", Status: aiStatus,
 		Detail: aiDetail, Unlocks: "advisory planning/correlation (never severity authority)",
