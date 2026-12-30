@@ -145,7 +145,15 @@ type PairResult struct {
 	// (body-id arm) - an own-object id, never a stranger's.
 	Signals     []string `json:"signals,omitempty"`
 	Reconfirmed bool     `json:"reconfirmed,omitempty"`
-	ObjectID    string   `json:"object_id,omitempty"`
+	// NEXT34: EffectConfirmed is true only when a 204/empty
+	// state-changing cross probe was proven by owner effect
+	// re-read (two-signal delta + guest clean control,
+	// effect_next34.go). Status alone never sets it.
+	EffectConfirmed bool   `json:"effect_confirmed,omitempty"`
+	ObjectID        string `json:"object_id,omitempty"`
+	// NEXT141: guest arm ka status (0 = guest arm na chala /
+	// blocked). Proven-clean ki guest shart isi se banti hai.
+	GuestStatus int `json:"guest_status,omitempty"`
 }
 
 // VariantResult is one deep variant's outcome on an endpoint that
@@ -193,6 +201,9 @@ type DeepReport struct {
 	Discovery     []DiscoveryRecord  `json:"discovery,omitempty"`
 	Matrix        []MatrixCellRecord `json:"swap_matrix,omitempty"`
 	MatrixCounts  map[string]int     `json:"swap_matrix_counts,omitempty"`
+	// NEXT141: invalid authz cell drop gin-ti named.
+	InvalidCells       int      `json:"invalid_cells,omitempty"`
+	InvalidCellReasons []string `json:"invalid_cell_reasons,omitempty"`
 }
 
 // bumpIDBy returns the URL with its numeric id shifted by delta
@@ -268,13 +279,17 @@ func encodedIDURL(rawURL string) string {
 // oracle + guest control. Status alone never leaks;
 // identical-empty and unconfirmed-ownership are UNCERTAIN.
 func probeOne(c *core.Client, rawURL string, a, b core.Session) (PairResult, string) {
-	return probeOneKind(c, rawURL, a, b, "")
+	return probeOneKind(c, IDORCandidate{Endpoint: discovery.Endpoint{Method: "GET", URL: rawURL}},
+		DeepReplayOpts{}, a, b)
 }
 
-func probeOneKind(c *core.Client, rawURL string, a, b core.Session, kind string) (PairResult, string) {
+func probeOneKind(c *core.Client, cand IDORCandidate, opts DeepReplayOpts, a, b core.Session) (PairResult, string) {
+	rawURL, kind := cand.Endpoint.URL, cand.Kind
 	pairID := pairIDFor(rawURL, a.Role, b.Role)
 	pr := PairResult{A: a.Role, B: b.Role, Control: "no-baseline", PairID: pairID}
 	base, err := getAs(c, rawURL, a, pairID, "baseline-a")
+	// NEXT141: baseline fail par bhi emit — denied shape saboot.
+	emitSwapObservation(opts, cand, core.ProfileRoleFor(a.Role), "baseline", base)
 	if err != nil || !isSuccessStatus(base.Status) || core.IsBlocked(base) {
 		if err == nil {
 			pr.ABase = base.Status
@@ -285,6 +300,7 @@ func probeOneKind(c *core.Client, rawURL string, a, b core.Session, kind string)
 	}
 	pr.ABase = base.Status
 	other, err := getAs(c, rawURL, b, pairID, "swapped-b")
+	emitSwapObservation(opts, cand, core.ProfileRoleFor(b.Role), "probe", other)
 	if err != nil {
 		pr.Note = "B probe errored"
 		pr.Verdict = "uncertain"
@@ -292,9 +308,13 @@ func probeOneKind(c *core.Client, rawURL string, a, b core.Session, kind string)
 	}
 	pr.BCross = other.Status
 	guestStatus, guestBody := 0, ""
-	if guest, gerr := getGuest(c, rawURL, pairID); gerr == nil && !core.IsBlocked(guest) {
-		guestStatus, guestBody = guest.Status, guest.Body
+	if guest, gerr := getGuest(c, rawURL, pairID); gerr == nil {
+		emitSwapObservation(opts, cand, "anon", "baseline", guest)
+		if !core.IsBlocked(guest) {
+			guestStatus, guestBody = guest.Status, guest.Body
+		}
 	}
+	pr.GuestStatus = guestStatus
 	if isEmptySuccess(base) {
 		// NEXT33: 204/empty-body baseline still probes cross +
 		// guest and classifies by differential; status alone
@@ -384,6 +404,8 @@ func DeepReplayWithOpts(c *core.Client, inv discovery.Inventory, sessions []core
 				URL: cand.Endpoint.URL, Kind: cand.Kind, Pairs: []PairResult{}, Skipped: reason,
 			})
 		}
+		// NEXT141: har extracted candidate par not-tested cell.
+		EmitAuthzBlockedCells(cands, reason, opts)
 		return nil, rep
 	}
 	cands := ExtractCandidates(inv)
@@ -394,6 +416,9 @@ func DeepReplayWithOpts(c *core.Client, inv discovery.Inventory, sessions []core
 	var idPool []string
 	cands, rep.Discovery, idPool = discoverObjects(c, cands, sessions)
 	cands = expandTemplateCandidates(c, cands, sessions)
+	// NEXT34: inventoried GET object rows for effect re-reads
+	// on 204/empty state-changing arms (effect_next34.go).
+	readback := buildReadbackIndex(cands, inv.Endpoints) // NEXT37: + inventoried list rows
 	for _, d := range rep.Discovery {
 		rep.Discovered += d.NewCandidates
 	}
@@ -438,8 +463,22 @@ func DeepReplayWithOpts(c *core.Client, inv discovery.Inventory, sessions []core
 	var out []core.Candidate
 	seenURL := map[string]bool{}
 	n := 0
+	// NEXT141: authz cell sentinel-downgrade ke BAAD emit hoga,
+	// warna identity-died downgrade ke baad bhi candidate cell
+	// ledger me jhooth bolega. Pending me matrix range band hai.
+	type pendingCell struct {
+		cand                 IDORCandidate
+		erIndex              int
+		matrixFrom, matrixTo int
+	}
+	var pending []pendingCell
 	for _, cand := range cands {
+		matrixFrom := len(rep.Matrix)
 		er := EndpointResult{URL: cand.Endpoint.URL, Method: methodOf(cand.Endpoint), Kind: cand.Kind, Pairs: []PairResult{}}
+		finishCand := func() {
+			rep.Endpoints = append(rep.Endpoints, er)
+			pending = append(pending, pendingCell{cand, len(rep.Endpoints) - 1, matrixFrom, len(rep.Matrix)})
+		}
 		if cand.Kind == "list" {
 			// List/search scan (improvement 7): not probed
 			// as an object, but B's list response is scanned
@@ -470,12 +509,12 @@ func DeepReplayWithOpts(c *core.Client, inv discovery.Inventory, sessions []core
 			if !er.Leaked {
 				er.Skipped = "list endpoint - names candidates, not an object route (marker scan clean or no markers recorded)"
 			}
-			rep.Endpoints = append(rep.Endpoints, er)
+			finishCand()
 			continue
 		}
 		if cand.Kind == "path-template" {
 			er.Skipped = methodOf(cand.Endpoint) + " path-template: no own object id harvested from sibling list - slot never probed literally, named not clean"
-			rep.Endpoints = append(rep.Endpoints, er)
+			finishCand()
 			continue
 		}
 		// NEXT32 template-write arm: an expanded state-changing
@@ -493,14 +532,14 @@ func DeepReplayWithOpts(c *core.Client, inv discovery.Inventory, sessions []core
 			}
 			rep.Matrix = append(rep.Matrix, MatrixCellRecord{Endpoint: cand.Endpoint.URL, Arm: "template-write",
 				Actor: "test-a/test-b", Expected: "gated", Actual: er.Skipped, Verdict: "gated-not-run"})
-			rep.Endpoints = append(rep.Endpoints, er)
+			finishCand()
 			continue
 		}
 		if cand.Kind == "body-id" && !opts.ApproveBodyID {
 			er.Skipped = "body-id arm gated: POST with object id in " + cand.Param + " may mutate state - needs --approve idor-body (planned, not run, named)"
 			rep.Matrix = append(rep.Matrix, MatrixCellRecord{Endpoint: cand.Endpoint.URL, Arm: "body-id",
 				Actor: "test-a/test-b", Expected: "gated", Actual: er.Skipped, Verdict: "gated-not-run"})
-			rep.Endpoints = append(rep.Endpoints, er)
+			finishCand()
 			continue
 		}
 		rep.Tested++
@@ -521,21 +560,28 @@ func DeepReplayWithOpts(c *core.Client, inv discovery.Inventory, sessions []core
 				}
 				var pr PairResult
 				var body string
+				var effectCells []MatrixCellRecord
 				if cand.Kind == "body-id" {
-					pr, body = probeBodyID(c, cand, sessions[i], sessions[j], idPool)
+					pr, body, effectCells = probeBodyID(c, cand, opts, sessions[i], sessions[j], idPool, readback)
 				} else if isStateChangingMethod(methodOf(cand.Endpoint)) {
 					// NEXT32: approved write row probes with its
 					// recorded method, never a substituted GET.
-					pr, body = probeMethodWrite(c, cand, sessions[i], sessions[j])
+					pr, body, effectCells = probeMethodWrite(c, cand, opts, sessions[i], sessions[j], readback)
 				} else {
-					pr, body = probeOneKind(c, cand.Endpoint.URL, sessions[i], sessions[j], cand.Kind)
+					pr, body = probeOneKind(c, cand, opts, sessions[i], sessions[j])
 				}
+				rep.Matrix = append(rep.Matrix, effectCells...)
 				if body != "" && !isStateChangingMethod(methodOf(cand.Endpoint)) {
 					readable.add(cand.Endpoint.URL, sessions[i].Role, body)
 				}
-				if pr.Leak {
+				if pr.Leak && !pr.EffectConfirmed {
 					// Two-signal gate: signal-1 alone never
-					// becomes a candidate.
+					// becomes a candidate. NEXT34 effect-confirmed
+					// leaks already carry signal-1 delta +
+					// signal-2 repeat delta + guest clean control
+					// from judgeEffect; reconfirmLeak's body-repeat
+					// would only re-ask a question the empty body
+					// cannot answer.
 					rep.Matrix = append(rep.Matrix, reconfirmLeak(c, cand, sessions[i], sessions[j], &pr, body, readable, idPool, opts)...)
 				}
 				rep.Matrix = append(rep.Matrix, matrixCellsForPair(cand, pr)...)
@@ -548,7 +594,7 @@ func DeepReplayWithOpts(c *core.Client, inv discovery.Inventory, sessions []core
 			}
 		}
 		if leakPair == nil {
-			rep.Endpoints = append(rep.Endpoints, er)
+			finishCand()
 			continue
 		}
 		er.Leaked = true
@@ -574,26 +620,38 @@ func DeepReplayWithOpts(c *core.Client, inv discovery.Inventory, sessions []core
 			er.Variants = runVariants(c, cand.Endpoint.URL, a, b, leakBody)
 			rep.Matrix = append(rep.Matrix, writeMethodCells(c, cand, a, b, leakBody, opts)...)
 		}
-		rep.Endpoints = append(rep.Endpoints, er)
+		finishCand()
 		if seenURL[methodOf(cand.Endpoint)+" "+cand.Endpoint.URL] {
 			continue
 		}
 		seenURL[methodOf(cand.Endpoint)+" "+cand.Endpoint.URL] = true
 		n++
+		title := "Cross-account replay: session B receives session A's object (candidate)"
+		proof := fmt.Sprintf("%s %s with session %s -> %d; "+
+			"same method+URL with session %s -> %d with identical body; "+
+			"two-signal confirmed (repeat cross-request reproduced, guest + own-object benign controls passed - see swap_matrix in idor-report.json); guessed/neighbour ids never probed, literal {id} never probed. "+
+			"Requires L8 validation + Burp Repeater confirm.",
+			methodOf(cand.Endpoint), cand.Endpoint.URL, leakPair.A, leakPair.ABase, leakPair.B, leakPair.BCross)
+		if leakPair.EffectConfirmed {
+			// NEXT34: empty-body write proven by effect re-read,
+			// not by an identical body (there was no body).
+			title = "Cross-account replay: session B write changes session A's object state, effect re-read confirmed (candidate)"
+			proof = fmt.Sprintf("%s %s with session %s -> %d empty; "+
+				"same method+URL with session %s -> %d empty, guest denied; "+
+				"effect re-read two-signal confirmed (owner object state delta after cross, guest clean control changed nothing, repeat cross write further delta - field names in swap_matrix in idor-report.json, values never recorded); status alone never leaks, guessed/neighbour ids never probed, literal {id} never probed. "+
+				"Requires L8 validation + Burp Repeater confirm.",
+				methodOf(cand.Endpoint), cand.Endpoint.URL, leakPair.A, leakPair.ABase, leakPair.B, leakPair.BCross)
+		}
 		out = append(out, core.Candidate{
 			ID:         fmt.Sprintf("EV-A01-R%03d", n),
 			Module:     "a01_access",
-			Title:      "Cross-account replay: session B receives session A's object (candidate)",
+			Title:      title,
 			URL:        cand.Endpoint.URL,
 			Severity:   "High",
 			Confidence: "Low",
 			OWASP:      "OWASP:2025 A01",
 			CWE:        "CWE-639",
-			Proof: fmt.Sprintf("%s %s with session %s -> %d; "+
-				"same method+URL with session %s -> %d with identical body; "+
-				"two-signal confirmed (repeat cross-request reproduced, guest + own-object benign controls passed - see swap_matrix in idor-report.json); guessed/neighbour ids never probed, literal {id} never probed. "+
-				"Requires L8 validation + Burp Repeater confirm.",
-				methodOf(cand.Endpoint), cand.Endpoint.URL, leakPair.A, leakPair.ABase, leakPair.B, leakPair.BCross),
+			Proof:      proof,
 		})
 	}
 	// Sentinel end bracket (NEXT32-human, HUMAN16228-C
@@ -675,7 +733,7 @@ func DeepReplayWithOpts(c *core.Client, inv discovery.Inventory, sessions []core
 						p.Note += "; identity sentinel failed once, re-verified live, but this row is not re-runnable read-only - verdict uncertain (named)"
 						continue
 					}
-					again, _ := probeOneKind(c, er.URL, a, b, er.Kind)
+					again, _ := probeOneKind(c, IDORCandidate{Endpoint: discovery.Endpoint{Method: method, URL: er.URL}, Kind: er.Kind}, opts, a, b)
 					if again.Leak && again.Verdict == "leak" {
 						p.Note += "; identity sentinel failed once, re-verified live (same identity), endpoint re-run reconfirmed leak with guest control denied - candidate stands"
 						p.Signals = append(p.Signals, "reconfirm:sentinel re-verify + endpoint re-run")
@@ -732,6 +790,12 @@ func DeepReplayWithOpts(c *core.Client, inv discovery.Inventory, sessions []core
 			}
 		}
 		out = kept
+	}
+	// NEXT141 authz cells: final pair verdicts se aggregate.
+	for _, pc := range pending {
+		er := rep.Endpoints[pc.erIndex]
+		emitAuthzCells(opts, rep, authzCellsForCandidate(pc.cand, er.Pairs,
+			rep.Matrix[pc.matrixFrom:pc.matrixTo], er.Skipped))
 	}
 	summarizeUncertain(rep)
 	rep.MatrixCounts = map[string]int{}

@@ -33,7 +33,7 @@ export PATH="$HOME/.local/bin:$PATH"
 Pin a specific version instead of latest:
 
 ```bash
-SHIKARI_VERSION=0.162.11 sh -c 'curl -fsSL https://github.com/kuh4ff/shikari/releases/latest/download/install.sh | sh'
+SHIKARI_VERSION=<version> sh -c 'curl -fsSL https://github.com/kuh4ff/shikari/releases/latest/download/install.sh | sh'
 ```
 
 Uninstall (config and data are kept):

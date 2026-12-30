@@ -92,7 +92,7 @@ func RunEndpoints(c *core.Client, s *core.Scope, bus *core.Bus, outDir string) (
 		if !s.HostAllowed(u.Hostname()) {
 			return
 		}
-		key := strings.ToLower(u.Hostname()) + " " + method + " " + u.Path // wave9 host-aware dedup
+		key := endpointOrigin(rawURL) + " " + method + " " + u.Path // wave9 host-aware + NEXT125 origin-aware dedup
 		var params []string
 		for _, m := range paramRe.FindAllStringSubmatch(u.RawQuery, -1) {
 			params = append(params, m[1])
@@ -121,7 +121,7 @@ func RunEndpoints(c *core.Client, s *core.Scope, bus *core.Bus, outDir string) (
 		if err != nil || u.Host == "" || len(forms) == 0 {
 			return
 		}
-		if idx, ok := seen[strings.ToLower(u.Hostname())+" GET "+u.Path]; ok {
+		if idx, ok := seen[endpointOrigin(rawURL)+" GET "+u.Path]; ok {
 			inv.Endpoints[idx].Forms = append(inv.Endpoints[idx].Forms, forms...)
 		}
 	}
@@ -426,6 +426,18 @@ func RunDeepJS(c *core.Client, s *core.Scope, bus *core.Bus, inv *Inventory) {
 			continue
 		}
 		fetched++
+		// NEXT144 SDL ingestion: pehle se fetched bundle
+		// body par offline parse, naya request 0, approve
+		// 0. Source graphql-sdl named rehta hai.
+		beforeSDL := len(inv.Endpoints)
+		if _, sdlNotes := IngestGraphQLSDL(inv, s, res.Body); len(sdlNotes) > 0 && bus != nil {
+			for _, n := range sdlNotes {
+				bus.Publish(core.Event{Kind: "discovery.graphql-sdl", Summary: n})
+			}
+		}
+		if len(inv.Endpoints) > beforeSDL {
+			added += len(inv.Endpoints) - beforeSDL
+		}
 		for _, apiURL := range ExtractJSAPIs(res.Body, u) {
 			if addURL(inv, s, "GET", apiURL, "js-chunk") {
 				added++
@@ -547,6 +559,18 @@ func verifyJSRoutes(c *core.Client, s *core.Scope, inv *Inventory, cands map[str
 // page — e.g. the https://fonts.googleapis.com stylesheet link a
 // deep-page fetch extracted on Juice Shop — is dropped here instead
 // of inventoried (and later handed to external tools).
+// endpointOrigin is scheme://host:port lowercased (NEXT125):
+// dedup identity must include origin -- https://host:9443/ is a
+// different surface from http://host:8080/, and folding them
+// erased the TLS surface from inventory (TLS tools starved).
+func endpointOrigin(rawURL string) string {
+	u, err := url.Parse(rawURL)
+	if err != nil || u.Host == "" {
+		return ""
+	}
+	return strings.ToLower(u.Scheme) + "://" + strings.ToLower(u.Host)
+}
+
 func addURL(inv *Inventory, s *core.Scope, method, rawURL, source string) bool {
 	u, err := url.Parse(rawURL)
 	if err != nil || u.Host == "" {
@@ -567,7 +591,7 @@ func addURL(inv *Inventory, s *core.Scope, method, rawURL, source string) bool {
 		params = append(params, m[1])
 	}
 	for i := range inv.Endpoints {
-		if endpointHost(inv.Endpoints[i]) == strings.ToLower(u.Hostname()) && inv.Endpoints[i].Method == method && (inv.Endpoints[i].Path == u.Path || (inv.Endpoints[i].Path == "" && u.Path == "/")) {
+		if endpointHost(inv.Endpoints[i]) == strings.ToLower(u.Hostname()) && endpointOrigin(inv.Endpoints[i].URL) == endpointOrigin(rawURL) && inv.Endpoints[i].Method == method && (inv.Endpoints[i].Path == u.Path || (inv.Endpoints[i].Path == "" && u.Path == "/")) {
 			inv.Endpoints[i].Params = MergeParams(inv.Endpoints[i].Params, params)
 			inv.Endpoints[i].Sources = mergeStrs(inv.Endpoints[i].Sources, source)
 			return false

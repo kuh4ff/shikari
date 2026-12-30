@@ -62,6 +62,12 @@ type DeepReplayOpts struct {
 	// template-write probe (expanded POST/PUT/PATCH template
 	// rows). DELETE stays refused by design even approved.
 	ApproveWrite bool
+	// NEXT141 sinks: hunt wire wahi collector/sink deta hai jo
+	// pack runner istemal karte hain. Nil = no-op: standalone
+	// `shikari idor` aur validate replay purana vyavhaar,
+	// jhootha ledger nahi.
+	OnProfileObservation func(core.ProfileObservation)
+	OnCell               func(core.CellRecord)
 }
 
 // MatrixCellRecord is one swap-matrix cell: what was expected
@@ -496,23 +502,53 @@ func bodyIDPayload(field, objectID string) []byte {
 // probeBodyID runs the body-id pair check: baseline A with a
 // harvested own id (tries up to 5 until A can read one), then
 // B with the same id, guest control, semantic verdict.
-func probeBodyID(c *core.Client, cand IDORCandidate, a, b core.Session, idPool []string) (PairResult, string) {
+// NEXT34: owner re-read snapshots bracket the empty-body arm
+// (read-back = inventoried GET row carrying the same own id)
+// so judgeEffect can prove/deny a 204 cross acceptance by
+// effect delta; the repeat cross POST stays behind the same
+// ApproveBodyID gate this arm already runs behind.
+func probeBodyID(c *core.Client, cand IDORCandidate, opts DeepReplayOpts, a, b core.Session, idPool []string, readback readbackIndex) (PairResult, string, []MatrixCellRecord) {
 	pairID := pairIDFor(cand.Endpoint.URL, a.Role, b.Role)
 	pr := PairResult{A: a.Role, B: b.Role, Control: "no-baseline", PairID: pairID, Verdict: "uncertain"}
 	if len(idPool) == 0 {
 		pr.Note = "body-id: no harvested own object id to place in " + cand.Param + " - named skip, nothing guessed"
 		pr.Control = "no-own-object"
-		return pr, ""
+		return pr, "", nil
+	}
+	// NEXT36: cross-first bracket when a harvested own id
+	// has an owner-readable read-back row, so an idempotent
+	// body-id flip is not consumed by the owner baseline
+	// (bodyid_next36.go). Read-back absent or not
+	// owner-readable (reverse pair) keeps owner-first below.
+	for i, id := range idPool {
+		if i >= 5 {
+			break
+		}
+		// NEXT37: object row, else inventoried list row
+		// (own-row extract) — flip bina object read-back
+		// ab list row se cross-first ho sakta hai, sirf
+		// jab pre snapshot me own row asal me ho.
+		tgt := readback.forBodyIDTarget(cand.Endpoint.URL, id)
+		if tgt.url == "" {
+			continue
+		}
+		if pre := snapEffectTarget(c, tgt, a, pairID); pre.ok {
+			return probeBodyIDCrossFirst(c, cand, opts, a, b, id, tgt, pairID, pre)
+		}
 	}
 	var base *core.Result
 	var emptyBase *core.Result
 	emptyID := ""
+	var emptyPre, emptyPostOwner effectSnap
+	var emptyTarget readbackTarget
 	tried := 0
 	for _, id := range idPool {
 		if tried >= 5 {
 			break
 		}
 		tried++
+		tgt := readback.forBodyIDTarget(cand.Endpoint.URL, id)
+		pre := snapEffectTarget(c, tgt, a, pairID)
 		res, err := postBodyID(c, cand, id, a, pairID, "baseline-a")
 		if err == nil && isSuccessStatus(res.Status) && !core.IsBlocked(res) && !authz.IsEmptyBody(res.Body) {
 			base, pr.ObjectID = res, id
@@ -523,7 +559,11 @@ func probeBodyID(c *core.Client, cand IDORCandidate, a, b core.Session, idPool [
 			// if no body baseline exists it still gets the
 			// cross+guest differential classification below
 			// instead of a generic no-baseline burial.
+			// NEXT34: bracket it with owner re-reads now,
+			// before any further baseline attempt can move state.
 			emptyBase, emptyID = res, id
+			emptyPre, emptyTarget = pre, tgt
+			emptyPostOwner = snapEffectTarget(c, tgt, a, pairID)
 		}
 		if err == nil {
 			pr.ABase = res.Status
@@ -531,34 +571,57 @@ func probeBodyID(c *core.Client, cand IDORCandidate, a, b core.Session, idPool [
 	}
 	if base == nil && emptyBase != nil {
 		pr.ABase, pr.ObjectID = emptyBase.Status, emptyID
+		emitSwapObservation(opts, cand, core.ProfileRoleFor(a.Role), "baseline", emptyBase)
 		other, err := postBodyID(c, cand, emptyID, b, pairID, "swapped-b")
+		emitSwapObservation(opts, cand, core.ProfileRoleFor(b.Role), "probe", other)
 		if err != nil {
 			pr.Note = "body-id " + cand.Param + ": B probe errored after empty owner baseline"
-			return pr, ""
+			return pr, "", nil
 		}
 		pr.BCross = other.Status
+		postCross := snapEffectTarget(c, emptyTarget, a, pairID)
 		guestStatus, guestBody := 0, ""
-		if guest, gerr := postBodyIDGuest(c, cand, emptyID, pairID); gerr == nil && !core.IsBlocked(guest) {
-			guestStatus, guestBody = guest.Status, guest.Body
+		if guest, gerr := postBodyIDGuest(c, cand, emptyID, pairID); gerr == nil {
+			emitSwapObservation(opts, cand, "anon", "baseline", guest)
+			if !core.IsBlocked(guest) {
+				guestStatus, guestBody = guest.Status, guest.Body
+			}
 		}
+		pr.GuestStatus = guestStatus
+		postGuest := snapEffectTarget(c, emptyTarget, a, pairID)
 		classifyEmptyBaseline(&pr, "body-id "+cand.Param, emptyBase, other, guestStatus, guestBody, a.Markers)
-		return pr, ""
+		cells := judgeEffect(c, &pr, effectProbe{
+			label: "body-id " + cand.Param, endpointURL: cand.Endpoint.URL,
+			readbackURL: emptyTarget.url, readback: emptyTarget, owner: a, cross: b, pairID: pairID,
+			pre: emptyPre, postOwner: emptyPostOwner, postCross: postCross, postGuest: postGuest,
+			guestStatus: guestStatus,
+			repeatCross: func() (*core.Result, error) {
+				return postBodyID(c, cand, emptyID, b, pairID, "swapped-b")
+			},
+		})
+		return pr, "", cells
 	}
 	if base == nil {
 		pr.Note = fmt.Sprintf("body-id: owner baseline HTTP %d, no success for any harvested own id in %s - named uncertain (no-baseline)", pr.ABase, cand.Param)
-		return pr, ""
+		return pr, "", nil
 	}
 	pr.ABase = base.Status
+	emitSwapObservation(opts, cand, core.ProfileRoleFor(a.Role), "baseline", base)
 	other, err := postBodyID(c, cand, pr.ObjectID, b, pairID, "swapped-b")
+	emitSwapObservation(opts, cand, core.ProfileRoleFor(b.Role), "probe", other)
 	if err != nil {
 		pr.Note = "body-id: B probe errored"
-		return pr, base.Body
+		return pr, base.Body, nil
 	}
 	pr.BCross = other.Status
 	guestStatus, guestBody := 0, ""
-	if guest, gerr := postBodyIDGuest(c, cand, pr.ObjectID, pairID); gerr == nil && !core.IsBlocked(guest) {
-		guestStatus, guestBody = guest.Status, guest.Body
+	if guest, gerr := postBodyIDGuest(c, cand, pr.ObjectID, pairID); gerr == nil {
+		emitSwapObservation(opts, cand, "anon", "baseline", guest)
+		if !core.IsBlocked(guest) {
+			guestStatus, guestBody = guest.Status, guest.Body
+		}
 	}
+	pr.GuestStatus = guestStatus
 	sem := authz.SemanticVerdict(authz.SemanticInput{
 		BaselineStatus: base.Status, BaselineBody: base.Body,
 		CrossStatus: other.Status, CrossBody: other.Body,
@@ -575,7 +638,7 @@ func probeBodyID(c *core.Client, cand IDORCandidate, a, b core.Session, idPool [
 	default:
 		pr.Control, pr.Note = "uncertain", "body-id "+cand.Param+": "+sem.Reason
 	}
-	return pr, base.Body
+	return pr, base.Body, nil
 }
 
 // matrixCellsForPair renders the owner/cross arms of one pair

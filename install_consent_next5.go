@@ -96,6 +96,13 @@ func huntInstallConsent(args []string, runDir string) error {
 	// must be not-asked (0 downloaded), never prompt-no.
 	interactive := term.IsTerminal(int(os.Stdin.Fd())) && !hasFlag(args, "--non-interactive") && huntSource != "tui"
 	_, err := runInstallConsentFlow(args, runDir, os.Stdin, os.Stdout, interactive, nil, nil)
+	if err == nil {
+		// NEXT122: consent/install ke baad poore catalog ka
+		// hunt-time resolution snapshot, subset se alag --
+		// installed tool present padhe, baaki har tool ka
+		// verdict report-time PATH inference se na bane.
+		writeResolutionSnapshot(runDir)
+	}
 	return err
 }
 

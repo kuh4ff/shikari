@@ -319,7 +319,9 @@ func TestRunCDNCheckMissing(t *testing.T) {
 
 func TestRunCDNCheckNoHosts(t *testing.T) {
 	neutraliseToolsEnv(t)
-	st := RunCDNCheck(discovery.Inventory{}, testScope(), nil, t.TempDir(), nil)
+	// NEXT138: named in-scope hosts bhi cdncheck input hain,
+	// isliye no-hosts shape ke liye in_scope khali chahiye.
+	st := RunCDNCheck(discovery.Inventory{}, &core.Scope{Target: "example.com"}, nil, t.TempDir(), nil)
 	if st.Ran || !strings.Contains(st.Note, "no in-scope hosts") {
 		t.Fatalf("no hosts must skip, got %+v", st)
 	}

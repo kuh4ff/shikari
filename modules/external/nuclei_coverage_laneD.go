@@ -50,7 +50,18 @@ func (m nucleiTemplateMeta) filterReason(f nucleiTemplateFilter) string {
 	if !f.DAST && tagSet["dast"] {
 		return "dast"
 	}
-	if f.Tag != "" && len(m.Tags) > 0 && !tagSet[f.Tag] {
+	if len(f.Tags) > 0 && len(m.Tags) > 0 {
+		any := false
+		for _, t := range f.Tags {
+			if tagSet[t] {
+				any = true
+				break
+			}
+		}
+		if !any {
+			return "tag-mismatch"
+		}
+	} else if f.Tag != "" && len(m.Tags) > 0 && !tagSet[f.Tag] {
 		return "tag-mismatch"
 	}
 	return ""

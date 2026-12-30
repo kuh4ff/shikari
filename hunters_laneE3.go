@@ -145,6 +145,24 @@ func ChainHopState(probed bool, confirmed bool, blocked bool) string {
 	}
 }
 
+// approveGatedReason reports whether a hunter reason names an
+// approve gate as the blocker (NEXT122): payload-gated hunters
+// journal "payload-gated, needs --payloads --approve payloads
+// (no probe sent)" -- purana check sirf "needs --approve" dhoondta
+// tha, isliye 9 hunter starved:no-surface padhte the jabki asal
+// blocker approve tha aur named_state cannot-run:approve-gated
+// bol raha tha. "gated probe" jaisa zikr (BC30 asal ran) match
+// nahi hota: gate ka naam + approval ki mang dono chahiye.
+func approveGatedReason(d string) bool {
+	return strings.Contains(d, "payload-gated") ||
+		strings.Contains(d, "approve-gated") ||
+		strings.Contains(d, "needs --approve") ||
+		strings.Contains(d, "needs --payloads --approve") ||
+		(strings.Contains(d, "approve") && (strings.Contains(d, "missing") ||
+			strings.Contains(d, "not granted") || strings.Contains(d, "required") ||
+			strings.Contains(d, "no approval")))
+}
+
 // normalizeHunterRowState re-labels a registry hunter row from
 // its recorded status+reason (the journal detail threaded
 // verbatim). A "ran"/"failed" row whose own reason says
@@ -172,13 +190,20 @@ func normalizeHunterRowState(status, reason string) string {
 		// mints, instead of a bare blocked the report cannot
 		// act on. Other blocked reasons pass through.
 		switch {
-		case strings.Contains(d, "needs --approve"):
+		case approveGatedReason(d):
 			return string(StateBlockedApprove)
 		case strings.Contains(d, "needs --har") ||
 			(strings.Contains(d, "config") && strings.Contains(d, "missing")):
 			return string(StateBlockedConfig)
 		}
 		return status
+	}
+	if status == "starved:no-surface" && approveGatedReason(d) {
+		// NEXT122: pehle se starved-labelled row (purana
+		// journal/scorecard) bhi approve blocker par
+		// blocked:approve padhe -- headline starved sirf
+		// asal no-surface ke liye.
+		return string(StateBlockedApprove)
 	}
 	if status == "skipped" && strings.Contains(d, "other-command") {
 		// NEXT14: journal-evidence other-command hunters (H24/
@@ -195,7 +220,7 @@ func normalizeHunterRowState(status, reason string) string {
 		return string(StateNotCovered)
 	case strings.Contains(d, "needs --har") || (strings.Contains(d, "config") && strings.Contains(d, "missing")):
 		return string(StateBlockedConfig)
-	case strings.Contains(d, "needs --approve") || (strings.Contains(d, "approve") && (strings.Contains(d, "missing") || strings.Contains(d, "not granted") || strings.Contains(d, "required"))):
+	case approveGatedReason(d):
 		return string(StateBlockedApprove)
 	case strings.Contains(d, "blocked:session") || strings.Contains(d, "no live session") || strings.Contains(d, "session-pair missing"):
 		return string(StateBlockedSession)

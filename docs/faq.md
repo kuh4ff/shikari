@@ -29,17 +29,18 @@ binary. Building SHIKARI itself from source needs Go; installing a
 release does not.
 
 **Do all 152 tools install?**
-Yes — every one of the 152 distinct catalog tools has installed
-and passed verify on Linux amd64 (staged batches, 25 Dec 2026),
-after one clean single run measured **132/152** and the remaining
-20 were fixed and retested. A single fresh run of all 152 has not
-been measured yet, so that stronger claim is not made. Detail and
-per-tool history: [tools.md](tools.md).
+In staged batches, yes — every one of the 152 distinct catalog tools
+has installed and passed verify at least once (25 Dec 2026). One
+single fresh run measured 132/152; a single-run 152/152 is not
+claimed until measured. Detail and per-tool history:
+[tools.md](tools.md).
 
 **Do I need API keys or AI?**
-No. Both are optional. Missing keys/AI degrade honestly with named
-reasons in the report; the deterministic engine runs fully without AI,
-and the AI layer can only advise — never override scope or approvals.
+No. Both are optional (a fresh install starts with 0 of 14 optional keys
+configured). Missing keys/AI degrade honestly with named reasons in the
+report; the deterministic engine runs fully without AI; the optional AI
+advisor is currently off, and when enabled it can only advise — never
+override scope or approvals.
 
 **Can I use it for bug bounty?**
 Yes — that is what it is built for, inside program scope and rules.
@@ -49,6 +50,7 @@ you proved. See [first-hunt.md](first-hunt.md).
 
 **Will it find payable bugs by itself?**
 No tool can promise that, and SHIKARI does not claim severity or bounty.
+So far on real targets: confirmed 0, payable 0 (28 Dec 2026).
 It automates recon, hunting and evidence, separates candidates from
 confirmed findings, and names what was not tested. Your manual
 per-endpoint testing and honest impact write-up are still the difference

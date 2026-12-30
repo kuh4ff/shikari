@@ -2,9 +2,9 @@
 
 SHIKARI is a terminal-first security testing tool for systems you own or
 are explicitly authorised to test: bug-bounty scope, your own applications,
-and labs. One binary contains 121 built-in hunters; a separate 152-tool
+and labs. One binary contains 122 built-in hunters; a separate 152-tool
 catalog of external tools installs on your consent, from upstream, with
-SHA-256 verification.
+SHA-256 verification where a pin exists.
 
 This page takes you from zero to a first safe hunt in about ten minutes.
 Deeper pages: [Install](install.md) · [First hunt](first-hunt.md) ·
@@ -46,7 +46,7 @@ shows what is ready, what is missing, and the exact fix line for every
 warning — scope, tools, API keys, AI, proxy CA and OAST are each named
 PASS / WARN / FAIL. Nothing is downloaded without asking you first.
 
-Prefer the command line? Everything is scriptable:
+Prefer the command line? The main stages are scriptable:
 
 ```bash
 shikari doctor        # readiness check, a fix line for every warning
@@ -95,7 +95,7 @@ Step-by-step walkthrough, including a localhost practice target:
 | Wordlists/templates | `shikari provision fetch --yes` | Pinned SecLists + nuclei-templates subsets |
 | API keys | `shikari keys list` | Optional identities (Shodan, GitHub, …); stored owner-only, shown masked |
 | Test accounts | `shikari auth` | Your own test accounts only — never anyone else's |
-| AI advisor | `shikari ai` | Optional, off by default; advises, never overrides scope or approvals |
+| AI advisor | `shikari ai` | Optional, currently off; when enabled advises only, never overrides scope or approvals |
 
 None of these are required. Missing pieces degrade honestly: the report
 names what was not tested and why, instead of showing a clean-looking zero.

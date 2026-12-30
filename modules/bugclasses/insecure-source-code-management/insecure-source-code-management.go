@@ -113,7 +113,12 @@ func severityFor(path, body string) string {
 	}
 }
 
-// hostsFromInv returns distinct in-scope scheme://host bases (cap 3).
+// hostsFromInv returns distinct in-scope scheme://host bases
+// (cap 4, seed origin first). NEXT137: sorted cap 3 ne main
+// twin base ko kaat diya jab inventory me alag-service roots
+// (CMS/Next/IIS ports) badhe -- .git seed kabhi probe hi nahi
+// hua. Seed origin asal target hai, wo kabhi cap se bahar
+// nahi jayega; baki sorted distinct service roots.
 func hostsFromInv(inv discovery.Inventory, scope *core.Scope) []string {
 	seen := map[string]bool{}
 	var out []string
@@ -132,8 +137,16 @@ func hostsFromInv(inv discovery.Inventory, scope *core.Scope) []string {
 		}
 	}
 	sort.Strings(out)
-	if len(out) > 3 {
-		out = out[:3]
+	if scope != nil && scope.SeedOrigin != "" {
+		for i, b := range out {
+			if b == strings.TrimSuffix(scope.SeedOrigin, "/") && i > 0 {
+				out = append([]string{b}, append(out[:i], out[i+1:]...)...)
+				break
+			}
+		}
+	}
+	if len(out) > 4 {
+		out = out[:4]
 	}
 	if len(out) == 0 && scope != nil && scope.Target != "" {
 		out = append(out, spec.BaseURL(scope))

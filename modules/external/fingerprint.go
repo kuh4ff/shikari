@@ -382,6 +382,14 @@ type CDNCheckResult struct {
 	WAF   string `json:"waf,omitempty"`
 	IP    string `json:"ip,omitempty"`
 	ASN   string `json:"asn,omitempty"`
+	// NEXT138: Verdict is the counted answer per host:
+	// "cdn"/"waf"/"cloud" when cdncheck matched, else
+	// "not-cdn-resolved" -- the host RESOLVED through the
+	// scope resolver (ResolvedIP proof) and cdncheck ran
+	// clean with no match. Bina resolution proof ke negative
+	// kabhi nahi banta; unanswered alag rehta hai.
+	Verdict    string `json:"verdict,omitempty"`
+	ResolvedIP string `json:"resolved_ip,omitempty"`
 }
 
 // CDNCheckSummary is cdncheck.json: the CDN verdict per host.
@@ -445,7 +453,107 @@ func parseCDNCheck(out []byte) []CDNCheckResult {
 // CDNCheckArgv builds the cdncheck argv (batch07): -t 2
 // threads (vendor default 50), -duc, -retry 1 (default 2).
 func CDNCheckArgv(path, hostsFile string) []string {
-	return []string{path, "-i", hostsFile, "-silent", "-jsonl", "-t", "2", "-duc", "-retry", "1"}
+	return CDNCheckArgvWithResolver(path, hostsFile, "")
+}
+
+// CDNCheckArgvWithResolver adds -r <resolver> (NEXT138,
+// --help verified: -r list of resolvers) when the operator
+// configured one -- twin.lab queries twin resolver ko jayen,
+// public DNS ko leak 0.
+func CDNCheckArgvWithResolver(path, hostsFile, resolver string) []string {
+	argv := []string{path, "-i", hostsFile, "-silent", "-jsonl", "-t", "2", "-duc", "-retry", "1"}
+	if strings.TrimSpace(resolver) != "" {
+		argv = append(argv, "-r", resolver)
+	}
+	return argv
+}
+
+// cdncheckHosts is fpHosts plus named in-scope hosts
+// (NEXT138): inventory sirf 127.0.0.1 tha isliye cdncheck
+// 0/1 degraded-empty raha, jabki twin.lab in-scope tha aur
+// twin resolver par resolve hota tha. Named scope hosts
+// pehle-class input hain, HostAllowed phir bhi gate hai.
+func cdncheckHosts(inv discovery.Inventory, s *core.Scope, bases []string, capN int) []string {
+	hosts := fpHosts(inv, s, bases, capN)
+	if s == nil {
+		return hosts
+	}
+	seen := map[string]bool{}
+	for _, h := range hosts {
+		seen[strings.ToLower(h)] = true
+	}
+	for _, h := range s.InScope {
+		if len(hosts) >= capN {
+			break
+		}
+		h = strings.ToLower(strings.TrimSpace(strings.TrimSuffix(h, ".")))
+		if h == "" || seen[h] || !s.HostAllowed(h) {
+			continue
+		}
+		seen[h] = true
+		hosts = append(hosts, h)
+	}
+	return hosts
+}
+
+// cdncheckVerdicts merges cdncheck match lines with
+// NEXT138 resolution-confirmed negatives (clean run only).
+func cdncheckVerdicts(hosts []string, out []byte, s *core.Scope, clean bool) []CDNCheckResult {
+	// batch07: re-check output hosts against the input set --
+	// a poisoned/mismatched record must not enter the summary.
+	inputSet := map[string]bool{}
+	for _, h := range hosts {
+		inputSet[strings.ToLower(h)] = true
+	}
+	var results []CDNCheckResult
+	for _, r := range parseCDNCheck(out) {
+		r.Host = strings.ToLower(r.Host)
+		if inputSet[r.Host] {
+			switch {
+			case r.CDN != "" && r.CDN != "no" && r.CDN != "false":
+				r.Verdict = "cdn"
+			case r.WAF != "" && r.WAF != "no" && r.WAF != "false":
+				r.Verdict = "waf"
+			case r.Cloud != "" && r.Cloud != "no" && r.Cloud != "false":
+				r.Verdict = "cloud"
+			default:
+				r.Verdict = "not-cdn-resolved"
+				r.ResolvedIP = r.IP
+			}
+			results = append(results, r)
+		}
+	}
+	// NEXT138 resolution-confirmed negative: cdncheck sirf
+	// match par line deta hai, isliye clean run + host ka
+	// scope-resolver se resolution proof = counted negative
+	// verdict. Resolution fail ho to host unanswered hi
+	// rehta hai -- DNS failure ko clean kabhi nahi kehte.
+	if clean {
+		answeredSet := map[string]bool{}
+		for _, r := range results {
+			answeredSet[r.Host] = true
+		}
+		dnsRes := core.NewDNSResolver(core.DNSConfigFromScope(s))
+		for _, h := range hosts {
+			lh := strings.ToLower(h)
+			if answeredSet[lh] {
+				continue
+			}
+			if ip := net.ParseIP(h); ip != nil {
+				results = append(results, CDNCheckResult{Host: lh, CDN: "no",
+					Verdict: "not-cdn-resolved", ResolvedIP: h, IP: h})
+				continue
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			addrs, _, rerr := dnsRes.Resolve(ctx, h)
+			cancel()
+			if rerr == nil && len(addrs) > 0 {
+				results = append(results, CDNCheckResult{Host: lh, CDN: "no",
+					Verdict: "not-cdn-resolved", ResolvedIP: addrs[0].String(), IP: addrs[0].String()})
+			}
+		}
+	}
+	return results
 }
 
 // RunCDNCheck runs `cdncheck -i <hosts file> -silent -jsonl`
@@ -455,7 +563,7 @@ func CDNCheckArgv(path, hostsFile string) []string {
 // cdnstrip decision. Check order is input first, binary
 // second (Batch 3 most-specific-reason rule).
 func RunCDNCheck(inv discovery.Inventory, s *core.Scope, bases []string, outDir string, strat *strategy.Strategy) discovery.ToolStatus {
-	hosts := fpHosts(inv, s, bases, maxCDNCheckHosts)
+	hosts := cdncheckHosts(inv, s, bases, maxCDNCheckHosts)
 	if len(hosts) == 0 {
 		return discovery.ToolStatus{Tool: "cdncheck", Found: false, Ran: false,
 			Note: "cdncheck: no in-scope hosts to check"}
@@ -470,7 +578,18 @@ func RunCDNCheck(inv discovery.Inventory, s *core.Scope, bases []string, outDir 
 			Note: "cdncheck: cannot make hosts file: " + err.Error()}
 	}
 	defer os.Remove(hostsFile)
-	out, _, timedOut, runErr := runReconWithStrategy("", fpCDNCheckTimeout, -1, strat, CDNCheckArgv(path, hostsFile)...)
+	resolver := ""
+	if cfg := core.DNSConfigFromScope(s); len(cfg.Servers) > 0 {
+		resolver = cfg.Servers[0]
+	}
+	out, _, timedOut, runErr := runReconWithStrategyParsed("", fpCDNCheckTimeout, -1, strat, func(out []byte, exit int) int {
+		// Journal parsed proof = verdict records (match +
+		// resolution-confirmed negative), summary channel.
+		if exit != 0 {
+			return len(parseCDNCheck(out))
+		}
+		return len(cdncheckVerdicts(hosts, out, s, true))
+	}, CDNCheckArgvWithResolver(path, hostsFile, resolver)...)
 	partial := ""
 	if timedOut {
 		partial = " (PARTIAL: timed out after " + fpCDNCheckTimeout.String() + "; verdicts below are incomplete)"
@@ -481,19 +600,7 @@ func RunCDNCheck(inv discovery.Inventory, s *core.Scope, bases []string, outDir 
 		return discovery.ToolStatus{Tool: "cdncheck", Found: true, Ran: true,
 			Note: "cdncheck: no verdicts" + partial}
 	}
-	// batch07: re-check output hosts against the input set --
-	// a poisoned/mismatched record must not enter the summary.
-	inputSet := map[string]bool{}
-	for _, h := range hosts {
-		inputSet[strings.ToLower(h)] = true
-	}
-	var results []CDNCheckResult
-	for _, r := range parseCDNCheck(out) {
-		r.Host = strings.ToLower(r.Host)
-		if inputSet[r.Host] {
-			results = append(results, r)
-		}
-	}
+	results := cdncheckVerdicts(hosts, out, s, partial == "")
 	sum := CDNCheckSummary{Tool: "cdncheck", Found: true, Ran: true, Hosts: results, HostsChecked: len(hosts)}
 	answered := map[string]bool{}
 	for _, r := range results {
@@ -519,7 +626,7 @@ func RunCDNCheck(inv discovery.Inventory, s *core.Scope, bases []string, outDir 
 		return discovery.ToolStatus{Tool: "cdncheck", Found: true, Ran: true,
 			Note: "cdncheck: cannot write cdncheck.json: " + err.Error()}
 	}
-	return discovery.ToolStatus{Tool: "cdncheck", Found: true, Ran: true, Note: sum.Note}
+	return discovery.ToolStatus{Tool: "cdncheck", Found: true, Ran: true, Parsed: len(results), OutputChannel: string(core.ChannelSummary), Note: sum.Note}
 }
 
 // ------------------------------------------------- cut-cdn / cdnstrip
@@ -1541,7 +1648,36 @@ func RunShortScan(inv discovery.Inventory, s *core.Scope, bases []string, outDir
 		return discovery.ToolStatus{Tool: "shortscan", Found: false, Ran: false,
 			Note: "shortscan: skipped — " + reason}
 	}
-	cappedBases := fpBases(s, bases, maxShortScanBases)
+	// NEXT137 per-endpoint tailored: IIS evidence wala root
+	// pehle. Sirf crawl base scan karne se shortscan main
+	// twin (non-IIS) par chala aur asal IIS service (18084)
+	// kabhi measure hi nahi hui -- vulnerable:false wahan
+	// jhootha negative tha. Inventory .aspx roots pehle,
+	// phir diye gaye bases, cap waisa hi.
+	ordered := []string{}
+	seenBase := map[string]bool{}
+	for _, ep := range inv.Endpoints {
+		u, err := url.Parse(ep.URL)
+		if err != nil || u.Host == "" || !s.HostAllowed(u.Hostname()) {
+			continue
+		}
+		low := strings.ToLower(u.Path)
+		if !strings.HasSuffix(low, ".aspx") && !strings.HasSuffix(low, ".asp") {
+			continue
+		}
+		root := u.Scheme + "://" + u.Host
+		if !seenBase[root] {
+			seenBase[root] = true
+			ordered = append(ordered, root)
+		}
+	}
+	for _, b := range bases {
+		if !seenBase[b] {
+			seenBase[b] = true
+			ordered = append(ordered, b)
+		}
+	}
+	cappedBases := fpBases(s, ordered, maxShortScanBases)
 	if len(cappedBases) == 0 {
 		return discovery.ToolStatus{Tool: "shortscan", Found: false, Ran: false,
 			Note: "shortscan: no in-scope bases to scan"}

@@ -9,10 +9,10 @@ PublisherUrl: https://github.com/OWNER
 PackageName: SHIKARI
 PackageUrl: https://github.com/OWNER/shikari
 License: LICENSE-PLACEHOLDER
-ShortDescription: OWASP testing for websites you own or are authorised to test. 121 hunters, scope-first, approval-gated, no telemetry.
+ShortDescription: OWASP testing for websites you own or are authorised to test. 122 hunters, scope-first, approval-gated, no telemetry.
 Description: >-
   SHIKARI is a single-binary, terminal-first security testing tool.
-  It discovers an authorised target's surface, runs 121 built-in hunters,
+  It discovers an authorised target's surface, runs 122 built-in hunters,
   validates candidates before calling them findings, and writes Markdown,
   HTML and SARIF reports. Scope file first, destructive tests always off,
   exploitation-class actions approval-gated per run, AI optional and off by

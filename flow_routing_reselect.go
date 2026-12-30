@@ -238,8 +238,11 @@ func maybeReselectFlowRouting(runDir, trigger string, inv discovery.Inventory, a
 		return maybeJournalFlowRouting(runDir, inv, args, liveSessions)
 	}
 	signals := tools.MergeFlowSignals(
-		flowRoutingSignals(inv, liveSessions),
-		flowRoutingStoreSignals(runDir),
+		tools.MergeFlowSignals(
+			flowRoutingSignals(inv, liveSessions),
+			flowRoutingStoreSignals(runDir),
+		),
+		flowRoutingKeySignals(),
 	)
 	approvals := flowRoutingApprovals(args)
 	// Ran-flow dedup (integration lane): flows journalled this

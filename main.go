@@ -841,6 +841,15 @@ Info candidates never become findings. h16 candidates with an
 unproven taint source are rejected — they need a live DOM trace.
 Requires candidates.json — run hunt first.
   --run <dir>  read candidates.json + write findings.json/rejected.json under <dir> (default ".").
+  --validate-timeout <dur>  overall validate deadline (e.g. 90s,
+             10m, 2h; default 30m, env
+             SHIKARI_VALIDATE_TIMEOUT_SEC; 0/none disables).
+             Enforced between candidates: leftovers land in
+             needs-review.json with the deadline named, never
+             silently dropped. Per-candidate progress, a 30s
+             heartbeat and incremental atomic save of
+             findings/rejected/needs-review run always, so a
+             timeout or Ctrl-C keeps every verdict decided.
 A credential pre-flight table prints at run start (only when
 an h07_ssrf candidate exists does validate need a PDCP key,
 for the interactsh session); preflight-credentials.json is
@@ -2496,6 +2505,9 @@ func cmdDiscover(args []string) error {
 	if err := os.MkdirAll(filepath.Join(out, "discovery"), 0o755); err != nil {
 		return err
 	}
+	// NEXT122: discover cycle boundary -- iske baad wala hunt
+	// isi window me gin-ega, purana hunt previous named alag.
+	startJournalEpoch(out, "discover", false)
 	// Next-wave A: capture starts at recon, not hunt -- discover
 	// exchanges and recon/crawl coverage records land in the same
 	// ledger hunt/validate/report append to. Best-effort.
@@ -2828,7 +2840,16 @@ func cmdDiscover(args []string) error {
 	// discovery/nextr4y.json is the record, same-origin routes
 	// only. The status joins subTools so the coverage list
 	// carries it.
-	nextr4ySt := discovery.RunNextr4y(s, bus, filepath.Join(out, "discovery"), nil, s.CrawlBases())
+	// NEXT137: prior inventory roots bhi scan bases hain --
+	// sirf seed origin scan karne se alag service par khada
+	// Next.js app (twin 18083) kabhi dikha hi nahi, "NOT
+	// Next.js" jhootha negative bana. WhatWebBases wala hi
+	// niyam: inventory roots, in-scope filter runner ke andar.
+	nextr4yBases := s.CrawlBases()
+	if priorInv, perr := discovery.LoadInventory(out); perr == nil {
+		nextr4yBases = external.WhatWebBases(priorInv, s, nextr4yBases)
+	}
+	nextr4ySt := discovery.RunNextr4y(s, bus, filepath.Join(out, "discovery"), nil, nextr4yBases)
 	subTools = append(subTools, nextr4ySt)
 	if !nextr4ySt.Ran {
 		fmt.Println("tools skip (nextr4y):", nextr4ySt.Note)
@@ -2870,6 +2891,28 @@ func cmdDiscover(args []string) error {
 	inv, err := discovery.RunEndpoints(c, s, bus, out)
 	if err != nil {
 		return err
+	}
+	// NEXT125: prior inventory surface survives discover. A
+	// seeded/user inventory (twin https 8443/9443 rows) was
+	// silently dropped because discover rebuilds from crawl
+	// bases only -- TLS surface vanished, TLS tools starved.
+	// Merge prior endpoints scope-filtered, same target only;
+	// origin-aware dedup keeps https rows distinct from http.
+	// prevInv is the H24 previous inventory read before any
+	// checkpoint overwrote inventory.json -- LoadInventory(out)
+	// here would read the seed checkpoint, not the prior surface.
+	if prior := prevInv; len(prior.Endpoints) > 0 &&
+		(prior.Target == "" || strings.EqualFold(prior.Target, s.Target)) {
+		var urls []string
+		for _, ep := range prior.Endpoints {
+			if ep.URL != "" {
+				urls = append(urls, ep.URL)
+			}
+		}
+		if len(urls) > 0 {
+			f := discovery.MergeURLs(&inv, s, "GET", urls, "prior-inventory")
+			fmt.Printf("discover: prior inventory merge: %d URL(s) routed, %d endpoint(s) total (seeded surface preserved)\n", f.Routed, len(inv.Endpoints))
+		}
 	}
 	seedEndpoints, seedGeneration := len(inv.Endpoints), inv.Generation
 	discoverBudget = phasebudget.NewDiscover(args, 0)
@@ -3130,7 +3173,7 @@ func cmdDiscover(args []string) error {
 		// They run in --deep only, after the inventory is
 		// assembled (RunDeepPages) and before RunOpenAPI.
 		tools = append(tools, discoverToolStatus(out, strategyEng, strategyRunID, s.Target, "whatweb", 0, func(strat *strategy.Strategy) discovery.ToolStatus {
-			return external.RunWhatWeb(s, s.CrawlBases(), filepath.Join(out, "discovery"), strat)
+			return external.RunWhatWeb(s, external.WhatWebBases(inv, s, s.CrawlBases()), filepath.Join(out, "discovery"), strat)
 		}))
 		// Lane I1 (H2 coordinator wiring): webanalyze is the
 		// Windows-native fingerprint alternate when whatweb is
@@ -3146,7 +3189,7 @@ func cmdDiscover(args []string) error {
 			return external.RunSSLScan(inv, s, s.CrawlBases(), filepath.Join(out, "discovery"), strat)
 		}))
 		tools = append(tools, discoverToolStatus(out, strategyEng, strategyRunID, s.Target, "testssl", 0, func(strat *strategy.Strategy) discovery.ToolStatus {
-			return external.RunTestSSL(s, s.CrawlBases(), filepath.Join(out, "discovery"), strat)
+			return external.RunTestSSL(inv, s, s.CrawlBases(), filepath.Join(out, "discovery"), strat)
 		}))
 		// batch11 P133: sslyze TLS context pass (cap 2 hosts,
 		// explicit commands, hints only). Previously no runner
@@ -4088,6 +4131,9 @@ func cmdHunt(args []string) error {
 	writeRunningMarker(runDir)
 	defer removeRunningMarker(runDir)
 	defer markRunManifestFinished(runDir)
+	// NEXT122: per-hunt journal epoch boundary, capture/install
+	// se pehle -- report sirf is cycle ka hisaab gin-ega.
+	startJournalEpoch(runDir, "hunt", hasFlag(args, "--resume"))
 	// Session-book capture: exchanges + tool runs recorded
 	// redacted into the run dir for the book. Best-effort --
 	// capture failure never fails the hunt.
@@ -4112,6 +4158,63 @@ func cmdHunt(args []string) error {
 	g := newConfirmationGate(args, approveList(args), opts)
 	defer g.Close() // audit log: release the file handle at run end (family4)
 	opts.Gate = g
+	// NEXT132: profile live-enrichment collector (maujooda
+	// probe observation hi, extra request 0) + adaptive
+	// ladder journal sink (ladder.jsonl hash-chained).
+	profileObs := &profileObsCollector{}
+	opts.OnProfileObservation = profileObs.add
+	if ladderSink, lerr := core.OpenLadderFileSink(runDir); lerr != nil {
+		fmt.Println("hunt: ladder journal sink unavailable (rungs not recorded):", core.Redact(lerr.Error()))
+	} else {
+		opts.OnLadder = ladderSink.Emit
+		defer func() {
+			ladderSink.Close()
+			recs, verify, corrupt, rerr := core.ReadLadderJournal(runDir)
+			if rerr == nil {
+				for _, line := range core.LadderLines(recs) {
+					fmt.Println("hunt:", line)
+				}
+				if !verify.OK {
+					fmt.Printf("hunt: ladder.jsonl hash chain BROKEN at line %d: %s\n", verify.BrokenSeq, verify.Reason)
+				}
+				if corrupt > 0 {
+					fmt.Printf("hunt: ladder.jsonl corrupt lines: %d\n", corrupt)
+				}
+			}
+			if ladderSink.Refused > 0 {
+				fmt.Printf("hunt: ladder journal refused %d invalid rung(s) (runner bug, not filed)\n", ladderSink.Refused)
+			}
+		}()
+	}
+	// NEXT124 cell ledger: wired deep runners emit one cell
+	// per endpoint x param x class x method; the sink appends
+	// hash-chained to cells.jsonl as cells close, so watchdog
+	// kills keep closed-cell proof. Sink failure is named,
+	// never silent, and never fails the hunt.
+	if cellSink, cerr := core.OpenCellFileSink(runDir); cerr != nil {
+		fmt.Println("hunt: cell ledger sink unavailable (cells not recorded):", core.Redact(cerr.Error()))
+	} else {
+		opts.OnCell = cellSink.Emit
+		defer func() {
+			cellSink.Close()
+			if recs, verify, corrupt, rerr := core.ReadCellLedger(runDir); rerr == nil && len(recs) > 0 {
+				for _, line := range core.CellLedgerLines(recs) {
+					fmt.Println("hunt:", line)
+				}
+				if !verify.OK {
+					fmt.Printf("hunt: cells.jsonl hash chain BROKEN at line %d: %s\n", verify.BrokenSeq, verify.Reason)
+				}
+				if corrupt > 0 {
+					fmt.Printf("hunt: cells.jsonl corrupt lines: %d\n", corrupt)
+				}
+			} else {
+				fmt.Println("hunt: cells: not-tested - no cell records this hunt (payload deep runners did not run or owned no points)")
+			}
+			if cellSink.Refused > 0 {
+				fmt.Printf("hunt: cell ledger refused %d invalid cell(s) (runner bug, not filed)\n", cellSink.Refused)
+			}
+		}()
+	}
 	// Brain v2 Phase B: the strategy engine (nuclei pilot).
 	// --strategy-off disables it (exact old behaviour); a
 	// missing profiles file degrades to no engine (never fails
@@ -4227,6 +4330,112 @@ func cmdHunt(args []string) error {
 	inv.Endpoints = discovery.InterleaveEndpoints(inv, hostQueue)
 	if err := discovery.WriteHostQueue(runDir, hostQueue); err != nil {
 		fmt.Println("hunt: host-queue write failed:", err)
+	}
+	// NEXT126 endpoint profile offline charan (design 2
+	// priority 1): inventory se per-endpoint andaza-record,
+	// profiles.jsonl hash-chained, koi naya request nahi.
+	// Live enrichment charan B named baki; profile finding
+	// nahi, hypothesis/ladder ka khana hai.
+	var huntProfiles []discovery.EndpointProfile
+	{
+		profiles, psum := discovery.BuildProfiles(inv)
+		huntProfiles = profiles
+		if len(profiles) > 0 {
+			if n, err := discovery.WriteProfiles(runDir, profiles); err != nil {
+				fmt.Println("hunt: profile journal write failed (profile hisaab not recorded):", core.Redact(err.Error()))
+			} else {
+				fmt.Printf("hunt: profiles: %d distinct endpoint profile(s) offline (%d auth-required + %d auth-unknown, %d state-changing hint, %d param(s), %d secret noted spray-0, %d static named-skip) -> profiles.jsonl (%d row); live enrichment hunt-end par maujooda probe observation se (NEXT132)\n",
+					psum.Profiles, psum.AuthRequired, psum.AuthUnknown, psum.StateChanging, psum.Params, psum.SecretParams, psum.StaticSkipped, n)
+			}
+		} else {
+			fmt.Printf("hunt: profiles: 0 (inventory me non-static endpoint nahi, %d static named-skip) -- named, chhupa nahi\n", psum.StaticSkipped)
+		}
+	}
+	defer finishProfileEnrichment(runDir, huntProfiles, profileObs)
+	var huntBudget *planner.BudgetPlan // NEXT133 design 4 lease plan
+	var huntHyps []planner.Hypothesis  // NEXT146 reserve consumer demand
+	var huntDeepTable []deepRunnerEntry
+	var huntExecuted []runnerExecutedRecord
+	huntPayloadsOK := false
+	// NEXT124 hypothesis loop default: bina --plan ke bhi
+	// inventory se payoff-ranked hypotheses banti hain,
+	// hypotheses.jsonl me planned journal hoti hain, aur hunt
+	// ke aakhir me cell ledger se falsified/still-open hisaab
+	// band hota hai. --plan diya ho to wahi override hai.
+	// NEXT133 design 4: rank ab runner budget lease +
+	// chain/authz reserve tay karta hai (budget.jsonl);
+	// execution order badalna named baki hai.
+	{
+		hypSource := "default-inventory"
+		var hyps []planner.Hypothesis
+		if huntPlan != nil {
+			hypSource = "plan-file"
+			hyps = append(hyps, huntPlan.Hypotheses...)
+		} else {
+			hyps = generateDefaultHypotheses(inv)
+		}
+		// NEXT143 Seam D: memory wire budget se PEHLE, dono
+		// source (default-inventory + plan-file) par. Engine
+		// memory named-off (TargetType uplabdh nahi), pattern
+		// re-rank band ke andar; wajah journal me named.
+		var memoryNote143 string
+		hyps, memoryNote143 = applyHuntMemory143(runDir, hyps)
+		fmt.Println("hunt:", memoryNote143)
+		huntHyps = hyps
+		// NEXT166 planner driver pul: default run me ranked
+		// hypotheses governed-module order bhi drive karti
+		// hain (slot-preserving); explicit --modules aur
+		// --plan file ke kram sammanit, wajah named print +
+		// budget journal. Order approval nahi -- har module
+		// ka apna approve gate waisa hi lagu.
+		{
+			var orderNote string
+			var orderChanged bool
+			mods, orderNote, orderChanged = applyPlannerModuleOrder166(args, mods, hyps, huntPlan != nil)
+			fmt.Println("hunt:", orderNote)
+			appendBudgetJournalRow(runDir, map[string]any{
+				"event": "planner-module-order", "changed": orderChanged,
+				"modules": append([]string{}, mods...), "note": orderNote,
+			})
+		}
+		huntBudget = computeBudgetPlan(runDir, hyps) // NEXT133 design 4
+		if len(hyps) > 0 {
+			fmt.Println("hunt:", hypothesisHeadline(hypSource, hyps))
+			for i, h := range hyps {
+				if i >= 5 {
+					break
+				}
+				fmt.Printf("hunt: hypothesis #%d [payoff %d %s] %s param=%s -- %s\n", i+1, h.PayoffRank, h.Class, h.Endpoint, h.Param, h.Claim)
+			}
+			if err := appendHypothesisEventsNote(runDir, hypSource, hyps, "planned", memoryNote143); err != nil {
+				fmt.Println("hunt: hypothesis journal write failed (planned hisaab not recorded):", core.Redact(err.Error()))
+			}
+			defer func() {
+				recs, _, _, _ := core.ReadCellLedger(runDir)
+				falsified, open := closeHypothesesFromCells(hyps, recs)
+				var closed, still []planner.Hypothesis
+				for _, h := range hyps {
+					if h.Status == planner.StatusFalsified {
+						closed = append(closed, h)
+					} else if h.Status == planner.StatusOpen {
+						still = append(still, h)
+					}
+				}
+				_ = appendHypothesisEvents(runDir, hypSource, closed, "closed")
+				_ = appendHypothesisEvents(runDir, hypSource, still, "still-open")
+				// NEXT136 pattern hisaab: match/candidate/
+				// falsified/still-open distinct gin-ti
+				// patterns.jsonl me (prep C7 seekhne ka loop).
+				if pm, pc, pf, po, perr := writePatternAccounting(runDir, hyps, recs); perr != nil {
+					fmt.Println("hunt: pattern accounting journal write failed (hisaab not recorded):", core.Redact(perr.Error()))
+				} else if pm > 0 {
+					fmt.Printf("hunt: patterns matched %d, candidate %d, falsified %d, still-open %d (journal patterns.jsonl; match andaza hai daava nahi)\n", pm, pc, pf, po)
+				}
+				fmt.Printf("hunt: hypotheses closed: %d falsified by cell evidence, %d still-open (reason hypotheses.jsonl me; candidate != confirmed)\n", falsified, open)
+			}()
+		} else {
+			fmt.Println("hunt: hypotheses: 0 planned (inventory me param/api/state-changing surface nahi) -- named, chhupa nahi")
+		}
 	}
 	// Resilience Phase C C4b (section 5.2): classify the target from
 	// the discovery artifacts (inventory + fingerprint +
@@ -4623,6 +4832,10 @@ func cmdHunt(args []string) error {
 				replayed, deepRep := a01.DeepReplayWithOpts(c, inv, liveSessions, selReason, a01.DeepReplayOpts{
 					ApproveBodyID: approveWithConsent(args, ".", "idor-body"),
 					ApproveWrite:  approveWithConsent(args, ".", "idor-write"),
+					// NEXT141: wahi collector/sink jo pack runner
+					// istemal karte hain, dusra collector nahi.
+					OnProfileObservation: opts.OnProfileObservation,
+					OnCell:               opts.OnCell,
 				})
 				cands = append(cands, replayed...)
 				replayRan = true
@@ -4650,6 +4863,8 @@ func cmdHunt(args []string) error {
 				if brainRegistry != nil {
 					fmt.Println(brainSkipLine(brainRegistry.ByID("H01"), "no-two-live-sessions"))
 				}
+				a01.EmitAuthzBlockedCells(a01.ExtractCandidates(inv),
+					"skipped — no session: auth-gated, never faked", a01.DeepReplayOpts{OnCell: opts.OnCell})
 				rep := a01.SkippedReport(a01.ExtractCandidates(inv), selReason, "skipped — no session: auth-gated, never faked")
 				_ = writeJSON(filepath.Join(runDir, "idor-report.json"), newIDORReport(liveResults, selReason, rep))
 				fmt.Printf("idor: extracted %d candidate endpoint(s), tested 0 — no session -> idor-report.json\n", rep.Extracted)
@@ -4658,6 +4873,8 @@ func cmdHunt(args []string) error {
 				if brainRegistry != nil {
 					fmt.Println(brainSkipLine(brainRegistry.ByID("H01"), "no-two-live-sessions"))
 				}
+				a01.EmitAuthzBlockedCells(a01.ExtractCandidates(inv),
+					"skipped — no session: too few live sessions after live-check, never faked", a01.DeepReplayOpts{OnCell: opts.OnCell})
 				rep := a01.SkippedReport(a01.ExtractCandidates(inv), selReason, "skipped — no session: too few live sessions after live-check, never faked")
 				_ = writeJSON(filepath.Join(runDir, "idor-report.json"), newIDORReport(liveResults, selReason, rep))
 				fmt.Printf("idor: extracted %d candidate endpoint(s), tested 0 — too few live sessions -> idor-report.json\n", rep.Extracted)
@@ -4678,8 +4895,10 @@ func cmdHunt(args []string) error {
 				}
 				skipReason = "needs --approve graphql"
 				ran = false
+				// NEXT141: har graphql endpoint not-tested cell, ran 0.
+				h06.IntrospectWithCells(c, inv, false, opts.OnCell)
 			} else {
-				cands = append(cands, h06.Introspect(c, inv, true)...)
+				cands = append(cands, h06.IntrospectWithCells(c, inv, true, opts.OnCell)...)
 			}
 		case "h05":
 			har := flagVal(args, "--har", "")
@@ -4709,7 +4928,16 @@ func cmdHunt(args []string) error {
 				skipReason = "config/flows.json missing or unparseable"
 				ran = false
 			} else {
-				cands = append(cands, h05.CheckTrace(har, defs)...)
+				// NEXT163: detailed trace -> logic cells ledger
+				// me, taaki planner logic hypothesis ko asal
+				// cell saboot mile (producer named baki band).
+				h05Cands, h05Obs := h05.CheckTraceDetailed(har, defs)
+				cands = append(cands, h05Cands...)
+				if n := emitLogicCells(h05Obs, opts.OnCell); n > 0 {
+					fmt.Printf("h05 flow: %d distinct transition observation(s) -> %d business-logic cell(s) (not-tested, live step-skip replay baki named)\n", len(h05Obs), n)
+				} else {
+					fmt.Println("h05 flow: transition observation 0, business-logic cell 0 named gap (endpoint ghada nahi)")
+				}
 			}
 		case "burp-otp":
 			// Census-deep (2026-11-27): H03 OTPwn was dead code -
@@ -4804,8 +5032,36 @@ func cmdHunt(args []string) error {
 				fmt.Println("share-link skip:", sk)
 			}
 		case "h08":
+			// NEXT164: core/race state-delta evidence (is run
+			// dir me pehle se races.jsonl ho) ledger me judti
+			// hai — local file read hi hai, extra request 0,
+			// approve gate burst par hai evidence padhne par
+			// nahi. Variance cell iske baad bhi alag method
+			// se banta hai; dono distinct gin-te hain.
+			if n, recs, skipped, rerr := emitRaceStateDeltaCells(runDir, opts.OnCell); rerr != nil {
+				fmt.Println("h08 race state-delta: races.jsonl unreadable:", core.Redact(rerr.Error()))
+			} else if recs > 0 {
+				fmt.Printf("h08 race state-delta: %d round record -> %d distinct state-delta cell(s) ledger me (endpoint-bina purane record skip %d named)\n", recs, n, skipped)
+			}
 			if !approveWithConsent(args, ".", "race") {
 				fmt.Println("h08 race skipped: needs --approve race + config/race-targets.json")
+				// NEXT141: known target par not-tested cell, ran 0;
+				// target list hi na ho to named gap, endpoint ghada nahi.
+				if data, rerr := os.ReadFile("config/race-targets.json"); rerr == nil {
+					var urls []string
+					if json.Unmarshal(data, &urls) == nil && len(urls) > 0 {
+						emitRaceNotTested(urls, "needs --approve race", opts.OnCell)
+					} else {
+						fmt.Println("h08 race cell: target list khaali/unparseable, cell 0 named gap")
+					}
+				} else if cand, cerr := os.ReadFile("config/race-targets.candidates.json"); cerr == nil {
+					var urls []string
+					if json.Unmarshal(cand, &urls) == nil && len(urls) > 0 {
+						emitRaceNotTested(urls, "needs --approve race", opts.OnCell)
+					}
+				} else {
+					fmt.Println("h08 race cell: target list hi nahi, cell 0 named gap (endpoint ghada nahi)")
+				}
 				if brainRegistry != nil {
 					fmt.Println(brainSkipLine(brainRegistry.ByID("H08"), "approval-missing"))
 				}
@@ -4843,6 +5099,14 @@ func cmdHunt(args []string) error {
 					}
 					skipReason = "config/race-targets.json missing"
 					ran = false
+					if cand, cerr := os.ReadFile("config/race-targets.candidates.json"); cerr == nil {
+						var urls []string
+						if json.Unmarshal(cand, &urls) == nil && len(urls) > 0 {
+							emitRaceNotTested(urls, "config-missing: config/race-targets.json missing", opts.OnCell)
+						}
+					} else {
+						fmt.Println("h08 race cell: target list hi nahi, cell 0 named gap (endpoint ghada nahi)")
+					}
 				} else {
 					var urls []string
 					if err := json.Unmarshal(data, &urls); err != nil {
@@ -4863,12 +5127,14 @@ func cmdHunt(args []string) error {
 							raceGate, _ := g.Check(gate.CapabilityCard("race", "race", "probe", "GET", u, "", "race", "", "sends concurrent requests that may each change state", scopeOKForURL(s, u)), true)
 							if !raceGate.Allowed() {
 								fmt.Println("h08 race skipped:", gate.DeniedReason, "-", u)
+								emitRaceNotTested([]string{u}, gate.DeniedReason, opts.OnCell)
 								if raceGate == gate.DecisionDenyStop {
 									break
 								}
 								continue
 							}
 							res, err := h08.Send(u, 5)
+							emitRaceCell(u, res, err, opts.OnCell)
 							if err != nil {
 								fmt.Println("h08 race error:", core.Redact(err.Error()))
 								continue
@@ -5228,6 +5494,324 @@ func cmdHunt(args []string) error {
 				}
 				fmt.Printf("payload mode ON (qsreplace): %d input URL(s) -> %d fuzzable URL(s) — routed first into payload probe\n", qsSum.InputURLs, qsSum.OutputURLs)
 			}
+			// NEXT146 table-driven rank order: sessionCookies
+			// table se pehle ek jagah (sqli/xss dono closure
+			// padhte hain, koi closure dusre ke var par nirbhar
+			// nahi). 10 phase-1 closure verbatim (session loop +
+			// confirm jodi + sink andar), hpp phase-2 pin wajah
+			// ke saath payloads block ke bahar waisa hi.
+			type sessionCookieRole struct{ cookie, role string }
+			sessionCookies := []sessionCookieRole{}
+			if storedSessions, _ := core.LoadSessions("config/sessions.json"); len(storedSessions) > 0 {
+				for _, ss := range storedSessions {
+					if h := ss.HeaderFor(s.Target); h != "" {
+						sessionCookies = append(sessionCookies,
+							sessionCookieRole{h, core.ProfileRoleFor(ss.Role)})
+					}
+				}
+			}
+			if len(sessionCookies) == 0 {
+				sessionCookies = []sessionCookieRole{{"", ""}}
+			}
+			huntDeepTable = []deepRunnerEntry{
+				{Name: "ssrf-deep", Phase: 1, FixedIndex: 0, Run: func(ctx context.Context, runInv discovery.Inventory, leaseOverride int) deepResult {
+					// SSRF deep (plan/88): its own runner, own budget — GET
+					// query + POST form + POST JSON sinks, 8 markers per sink.
+					// Silent-exit P0 (24 Dec 2026): payload-stats.json is
+					// rewritten after EVERY deep runner, not only after
+					// xpath/post/ws. The 0.159 session died inside
+					// xpath-deep and its payload-stats.json still read
+					// probes_sent_total=0 after ~2600 deep probes -- a
+					// death in any runner must leave honest counts.
+					ssrfCands, ssrfStats, ssrfSkips := pack.RunSSRFDeepOpts(c, runInv, s, payloadMode, deepOpts(ctx, budgetLeaseOverrideOpts(opts, huntBudget, "ssrf-deep", leaseOverride)))
+					fmt.Printf("payload mode ON (SSRF deep): %d sinks (%d POST), %d probes sent, %d candidate(s), oast %v\n",
+						ssrfStats.Sinks, ssrfStats.POSTSinks, ssrfStats.Probes, len(ssrfCands), ssrfStats.OAST)
+					for _, sk := range ssrfSkips {
+						fmt.Println("payload skip (SSRF deep):", sk)
+					}
+					return deepResult{Candidates: ssrfCands, Probes: ssrfStats.Probes, Skips: ssrfSkips, Capped: ssrfStats.Capped}
+				}},
+				{Name: "open-redirect-deep", Phase: 1, FixedIndex: 1, Run: func(ctx context.Context, runInv discovery.Inventory, leaseOverride int) deepResult {
+					// Open-redirect deep (plan/88): its own runner, own
+					// budget — GET query + POST form + POST JSON points,
+					// 12 payloads per point, chain-follow confirmation.
+					h15Cands, h15Stats, h15Skips := pack.RunOpenRedirectDeepOpts(c, runInv, s, payloadMode, deepOpts(ctx, budgetLeaseOverrideOpts(opts, huntBudget, "open-redirect-deep", leaseOverride)))
+					fmt.Printf("payload mode ON (open-redirect deep): %d points (%d POST), %d probes sent, %d candidate(s)\n",
+						h15Stats.Points, h15Stats.POSTPoints, h15Stats.Probes, len(h15Cands))
+					for _, sk := range h15Skips {
+						fmt.Println("payload skip (open-redirect deep):", sk)
+					}
+					return deepResult{Candidates: h15Cands, Probes: h15Stats.Probes, Skips: h15Skips, Capped: h15Stats.Capped}
+				}},
+				{Name: "sqli-deep", Phase: 1, FixedIndex: 2, Run: func(ctx context.Context, runInv discovery.Inventory, leaseOverride int) deepResult {
+					// SQLi deep (plan/88): its own runner, own budget —
+					// error + boolean + time-based, GET + POST form +
+					// POST JSON.
+					// Cookie points (plan/89 v2, fixed 3 Dec 2026 G8):
+					// the runner used to take only the FIRST stored
+					// session's Cookie header. It now runs once per
+					// stored session and merges, deduped by module+URL
+					// — a second account's cookie points are different
+					// coverage, not duplicates. Headers are
+					// target-host-filtered (G2): another domain's
+					// cookies never become SQLi points for this target.
+					// No sessions -> one run with "" (the runner skips
+					// cookie points). Headers stay in memory, never logged.
+					var sqliCands []core.Candidate
+					var sqliStats pack.SQLIDeepStats
+					var sqliSkips []string
+					seenSqli := map[string]bool{}
+					// Defect (f), 2026-12-03: the runner's candidates
+					// must reach candidates-partial.jsonl the moment
+					// they are found — watchedDeep discards the whole
+					// in-memory return on a 10m timeout (r8: 0/0/0),
+					// so a copy of opts with the sink attached is what
+					// the runner gets. The copy keeps the sink confined
+					// to sqli-deep: no other runner sees it.
+					sqliOpts := opts
+					sqliOpts.OnDeepCandidate = sqliDeepSink(runDir)
+					for _, sessionCookie := range sessionCookies {
+						sc := sessionCookie.cookie
+						runOpts := sqliOpts
+						runOpts.ProfileRole = sessionCookie.role
+						cands, stats, skips := pack.RunSQLIDeepOpts(c, runInv, s, payloadMode, sc, deepOpts(ctx, budgetLeaseOverrideOpts(runOpts, huntBudget, "sqli-deep", leaseOverride)))
+						for _, cd := range cands {
+							key := cd.Module + "|" + cd.URL
+							if !seenSqli[key] {
+								seenSqli[key] = true
+								sqliCands = append(sqliCands, cd)
+							}
+						}
+						sqliStats.Points += stats.Points
+						sqliStats.Probes += stats.Probes
+						sqliStats.POSTPoints += stats.POSTPoints
+						sqliStats.HeaderPoints += stats.HeaderPoints
+						sqliStats.CookiePoints += stats.CookiePoints
+						sqliStats.ErrorHits += stats.ErrorHits
+						sqliStats.BoolHits += stats.BoolHits
+						sqliStats.UnionHits += stats.UnionHits
+						sqliStats.TimeHits += stats.TimeHits
+						sqliStats.ExtractHits += stats.ExtractHits
+						sqliStats.BypassHits += stats.BypassHits
+						sqliStats.WAFAttempts += stats.WAFAttempts
+						sqliStats.WAFWorked += stats.WAFWorked
+						sqliStats.WAFBlocked += stats.WAFBlocked
+						sqliStats.WAFChallenges += stats.WAFChallenges
+						if stats.Capped {
+							sqliStats.Capped = true
+						}
+						if sqliStats.DBMS == "" {
+							sqliStats.DBMS = stats.DBMS
+						}
+						sqliSkips = append(sqliSkips, skips...)
+					}
+					// SQLi confirm (tools lane, 2026-11-27): sqlmap re-tests
+					// the deep runner's own inj_sqli candidates with an
+					// independent engine and annotates their proofs. It
+					// strengthens, never vetoes - validate still replays the
+					// deep-runner scenario.
+					// Batch 7 gate, consulted (Read): sqlmap detection is
+					// Read-class, so the gate allows it without prompting
+					// and without an audit entry — the taxonomy decided.
+					// (sqlmap --dump/--os-shell are Read/write and are NOT
+					// unlocked; Batch 8, user decision pending.)
+					sqlmapGate, _ := g.Consult(gate.PayloadCard("sqlmap", "detect", "GET", "https://"+s.Target, "", "magic:sqli", "", "", scopeOKForURL(s, "https://"+s.Target)))
+					sqlmapStrat, sqlmapCtx := selectStrategy(strategyEng, strategyRunID, s.Target, "", "sqlmap", "validate", 0)
+					var sqlmapSkip string
+					if sqlmapGate.Allowed() {
+						sqliCands, sqlmapSkip = external.ConfirmSQLIWithSQLMapOpts(sqliCands, payloadMode, h1Header(s), opts, sqlmapStrat, approveHas(args, "sqlmap-deep"))
+					} else {
+						sqlmapSkip = gate.DeniedReason
+					}
+					sqlmapOutcome := store.StrategyEmpty
+					if sqlmapSkip != "" {
+						sqlmapOutcome = store.StrategySkipped
+					} else if countSQLMapConfirmed(sqliCands) > 0 {
+						sqlmapOutcome = store.StrategyConfirmed
+					}
+					recordRunnerOutcome(runDir, strategyEng, sqlmapStrat, sqlmapCtx, sqlmapOutcome, sqlmapSkip)
+					if sqlmapSkip != "" {
+						fmt.Println("payload skip (sqlmap confirm):", sqlmapSkip)
+					}
+					// Ghauri confirm (wire-all Phase 2 Batch 5, 2026-11-28):
+					// second SQLi confirmer on the same inj_sqli candidates.
+					// Detection only (--batch, no --dbs); strengthens, never
+					// vetoes — a negative only annotates the candidate.
+					ghauriStrat, ghauriCtx := selectStrategy(strategyEng, strategyRunID, s.Target, "", "ghauri", "validate", 0)
+					ghauriStats, ghauriSkips := external.ConfirmSQLIWithGhauri(c, s, sqliCands, payloadMode, runDir, ghauriStrat)
+					recordRunnerOutcome(runDir, strategyEng, ghauriStrat, ghauriCtx, confirmStatsOutcome(ghauriStats.Confirmed, ghauriStats.SkippedAll), joinSkipReasons(ghauriSkips))
+					for _, sk := range ghauriSkips {
+						fmt.Println("payload skip (ghauri confirm):", sk)
+					}
+					for _, d := range ghauriStats.Details {
+						fmt.Println("payload (ghauri confirm):", d)
+					}
+					fmt.Printf("payload mode ON (sqli deep): %d points (%d POST, %d header, %d cookie), %d probes sent, %d candidate(s) [error %d, bool %d, union %d, time %d, extract %d, bypass %d] [waf %d attempts / %d worked / %d blocked]\n",
+						sqliStats.Points, sqliStats.POSTPoints, sqliStats.HeaderPoints, sqliStats.CookiePoints, sqliStats.Probes, len(sqliCands), sqliStats.ErrorHits, sqliStats.BoolHits, sqliStats.UnionHits, sqliStats.TimeHits, sqliStats.ExtractHits, sqliStats.BypassHits, sqliStats.WAFAttempts, sqliStats.WAFWorked, sqliStats.WAFBlocked)
+					for _, sk := range sqliSkips {
+						fmt.Println("payload skip (sqli deep):", sk)
+					}
+					return deepResult{Candidates: sqliCands, Probes: sqliStats.Probes, Skips: sqliSkips, Capped: sqliStats.Capped}
+				}},
+				{Name: "xss-deep", Phase: 1, FixedIndex: 3, Run: func(ctx context.Context, runInv discovery.Inventory, leaseOverride int) deepResult {
+					// XSS deep (plan/88): its own runner, own budget —
+					// reflection + sink-context classification, GET +
+					// POST form + POST JSON. Only an exploitable context
+					// becomes a candidate.
+					// Cookie fix (3 Dec 2026, G8 class): like the SQLi
+					// runner above, this shared the old single
+					// `sessionCookie` (first session only). It now runs
+					// once per stored session (sessionCookies, built in
+					// the SQLi block) and merges, deduped by module+URL.
+					var xssCands []core.Candidate
+					var xssStats pack.XSSDeepStats
+					var xssSkips []string
+					seenXSS := map[string]bool{}
+					for _, sessionCookie := range sessionCookies {
+						sc := sessionCookie.cookie
+						runOpts := opts
+						runOpts.ProfileRole = sessionCookie.role
+						cands, stats, skips := pack.RunXSSDeepOpts(c, runInv, s, payloadMode, sc, deepOpts(ctx, budgetLeaseOverrideOpts(runOpts, huntBudget, "xss-deep", leaseOverride)))
+						for _, cd := range cands {
+							key := cd.Module + "|" + cd.URL
+							if !seenXSS[key] {
+								seenXSS[key] = true
+								xssCands = append(xssCands, cd)
+							}
+						}
+						xssStats.Points += stats.Points
+						xssStats.Probes += stats.Probes
+						xssStats.POSTPoints += stats.POSTPoints
+						xssStats.HeaderPoints += stats.HeaderPoints
+						xssStats.CookiePoints += stats.CookiePoints
+						xssStats.Reflections += stats.Reflections
+						xssStats.Exploitable += stats.Exploitable
+						xssStats.NotExploit += stats.NotExploit
+						xssStats.PayloadHits += stats.PayloadHits
+						xssStats.BypassHits += stats.BypassHits
+						xssStats.StoredHits += stats.StoredHits
+						xssStats.BlindHits += stats.BlindHits
+						xssStats.DOMHits += stats.DOMHits
+						xssStats.WAFAttempts += stats.WAFAttempts
+						xssStats.WAFWorked += stats.WAFWorked
+						xssStats.WAFBlocked += stats.WAFBlocked
+						xssStats.WAFChallenges += stats.WAFChallenges
+						if stats.Capped {
+							xssStats.Capped = true
+						}
+						xssSkips = append(xssSkips, skips...)
+					}
+					// XSS confirm, Batch 3 (tools lane, 2026-11-27): kxss re-tests
+					// the deep runner's own h16_payload candidates with an
+					// independent reflection check and annotates their proofs.
+					// Same strengthen-never-veto contract as the sqlmap confirm
+					// above — validate still replays the deep-runner scenario.
+					// Batch 7 gate, consulted (Read): kxss reflection is
+					// Read-class — allowed without prompting, no audit
+					// entry, same as the sqlmap confirm above.
+					kxssGate, _ := g.Consult(gate.PayloadCard("kxss", "reflect-check", "GET", "https://"+s.Target, "", "magic:xss", "", "", scopeOKForURL(s, "https://"+s.Target)))
+					var kxssSkip string
+					if kxssGate.Allowed() {
+						xssCands, kxssSkip = external.ConfirmXSSWithKXSS(xssCands, payloadMode)
+					} else {
+						kxssSkip = gate.DeniedReason
+					}
+					if kxssSkip != "" {
+						fmt.Println("payload skip (kxss confirm):", kxssSkip)
+					}
+					fmt.Printf("payload mode ON (xss deep): %d points (%d POST, %d header, %d cookie), %d probes sent, %d candidate(s) [%d reflections, %d exploitable, %d payload, %d bypass, %d stored, %d blind, %d dom] [waf %d attempts / %d worked / %d blocked]\n",
+						xssStats.Points, xssStats.POSTPoints, xssStats.HeaderPoints, xssStats.CookiePoints, xssStats.Probes, len(xssCands), xssStats.Reflections, xssStats.Exploitable, xssStats.PayloadHits, xssStats.BypassHits, xssStats.StoredHits, xssStats.BlindHits, xssStats.DOMHits, xssStats.WAFAttempts, xssStats.WAFWorked, xssStats.WAFBlocked)
+					for _, sk := range xssSkips {
+						fmt.Println("payload skip (xss deep):", sk)
+					}
+					return deepResult{Candidates: xssCands, Probes: xssStats.Probes, Skips: xssSkips, Capped: xssStats.Capped}
+				}},
+				{Name: "crlf-deep", Phase: 1, FixedIndex: 4, Run: func(ctx context.Context, runInv discovery.Inventory, leaseOverride int) deepResult {
+					// CRLF deep (plan/88): its own runner, own budget —
+					// unique marker header + value control, several CRLF
+					// encodings, GET + POST form + POST JSON.
+					crlfCands, crlfStats, crlfSkips := pack.RunCRLFDeepOpts(c, runInv, s, payloadMode, deepOpts(ctx, budgetLeaseOverrideOpts(opts, huntBudget, "crlf-deep", leaseOverride)))
+					fmt.Printf("payload mode ON (crlf deep): %d points (%d POST), %d probes sent, %d candidate(s) [%d header hits, %d value-controlled]\n",
+						crlfStats.Points, crlfStats.POSTPoints, crlfStats.Probes, len(crlfCands), crlfStats.HeaderHits, crlfStats.ValueHits)
+					for _, sk := range crlfSkips {
+						fmt.Println("payload skip (crlf deep):", sk)
+					}
+					return deepResult{Candidates: crlfCands, Probes: crlfStats.Probes, Skips: crlfSkips, Capped: crlfStats.Capped}
+				}},
+				{Name: "ssti-deep", Phase: 1, FixedIndex: 5, Run: func(ctx context.Context, runInv discovery.Inventory, leaseOverride int) deepResult {
+					// SSTI deep (plan/88): its own runner, own budget —
+					// several engines + blind confirmation + error
+					// detection, GET + POST form + POST JSON.
+					sstiCands, sstiStats, sstiSkips := pack.RunSSTIDeepOpts(c, runInv, s, payloadMode, deepOpts(ctx, budgetLeaseOverrideOpts(opts, huntBudget, "ssti-deep", leaseOverride)))
+					fmt.Printf("payload mode ON (ssti deep): %d points (%d POST), %d probes sent, %d candidate(s) [math %d, blind %d, error %d]\n",
+						sstiStats.Points, sstiStats.POSTPoints, sstiStats.Probes, len(sstiCands), sstiStats.MathHits, sstiStats.BlindHits, sstiStats.ErrorHits)
+					for _, sk := range sstiSkips {
+						fmt.Println("payload skip (ssti deep):", sk)
+					}
+					return deepResult{Candidates: sstiCands, Probes: sstiStats.Probes, Skips: sstiSkips, Capped: sstiStats.Capped}
+				}},
+				{Name: "ldap-deep", Phase: 1, FixedIndex: 6, Run: func(ctx context.Context, runInv discovery.Inventory, leaseOverride int) deepResult {
+					// LDAP deep (plan/88): its own runner, own budget —
+					// error + boolean + blind, GET + POST form + POST JSON.
+					ldapCands, ldapStats, ldapSkips := pack.RunLDAPDeepOpts(c, runInv, s, payloadMode, deepOpts(ctx, budgetLeaseOverrideOpts(opts, huntBudget, "ldap-deep", leaseOverride)))
+					fmt.Printf("payload mode ON (ldap deep): %d points (%d POST), %d probes sent, %d candidate(s) [error %d, bool %d]\n",
+						ldapStats.Points, ldapStats.POSTPoints, ldapStats.Probes, len(ldapCands), ldapStats.ErrorHits, ldapStats.BoolHits)
+					for _, sk := range ldapSkips {
+						fmt.Println("payload skip (ldap deep):", sk)
+					}
+					return deepResult{Candidates: ldapCands, Probes: ldapStats.Probes, Skips: ldapSkips, Capped: ldapStats.Capped}
+				}},
+				{Name: "nosql-deep", Phase: 1, FixedIndex: 7, Run: func(ctx context.Context, runInv discovery.Inventory, leaseOverride int) deepResult {
+					// NoSQL deep (plan/88): its own runner, own budget —
+					// error + boolean, GET + POST form + POST JSON.
+					nosqlCands, nosqlStats, nosqlSkips := pack.RunNoSQLDeepOpts(c, runInv, s, payloadMode, deepOpts(ctx, budgetLeaseOverrideOpts(opts, huntBudget, "nosql-deep", leaseOverride)))
+					// NoSQL confirm (wire-all Phase 2 Batch 5, 2026-11-28):
+					// nosqli re-tests the same inj_nosql candidates.
+					// Detection only; strengthens, never vetoes. POST points
+					// carry no fields= token in their proof, so they skip
+					// with that reason instead of being rebuilt wrong.
+					nosqlStrat, nosqlCtx := selectStrategy(strategyEng, strategyRunID, s.Target, "", "nosqli", "validate", 0)
+					nosqlConfirmStats, nosqlConfirmSkips := external.ConfirmNoSQLWithNosqli(c, s, nosqlCands, payloadMode, runDir, nosqlStrat)
+					recordRunnerOutcome(runDir, strategyEng, nosqlStrat, nosqlCtx, confirmStatsOutcome(nosqlConfirmStats.Confirmed, nosqlConfirmStats.SkippedAll), joinSkipReasons(nosqlConfirmSkips))
+					for _, sk := range nosqlConfirmSkips {
+						fmt.Println("payload skip (nosqli confirm):", sk)
+					}
+					for _, d := range nosqlConfirmStats.Details {
+						fmt.Println("payload (nosqli confirm):", d)
+					}
+					fmt.Printf("payload mode ON (nosql deep): %d points (%d POST), %d probes sent, %d candidate(s) [error %d, bool %d]\n",
+						nosqlStats.Points, nosqlStats.POSTPoints, nosqlStats.Probes, len(nosqlCands), nosqlStats.ErrorHits, nosqlStats.BoolHits)
+					for _, sk := range nosqlSkips {
+						fmt.Println("payload skip (nosql deep):", sk)
+					}
+					return deepResult{Candidates: nosqlCands, Probes: nosqlStats.Probes, Skips: nosqlSkips, Capped: nosqlStats.Capped}
+				}},
+				{Name: "ssi-deep", Phase: 1, FixedIndex: 8, Run: func(ctx context.Context, runInv discovery.Inventory, leaseOverride int) deepResult {
+					// SSI deep (plan/88): its own runner, own budget —
+					// four echo vars, GET + POST form + POST JSON.
+					ssiCands, ssiStats, ssiSkips := pack.RunSSIDeepOpts(c, runInv, s, payloadMode, deepOpts(ctx, budgetLeaseOverrideOpts(opts, huntBudget, "ssi-deep", leaseOverride)))
+					fmt.Printf("payload mode ON (ssi deep): %d points (%d POST), %d probes sent, %d candidate(s) [echo %d]\n",
+						ssiStats.Points, ssiStats.POSTPoints, ssiStats.Probes, len(ssiCands), ssiStats.EchoHits)
+					for _, sk := range ssiSkips {
+						fmt.Println("payload skip (ssi deep):", sk)
+					}
+					return deepResult{Candidates: ssiCands, Probes: ssiStats.Probes, Skips: ssiSkips, Capped: ssiStats.Capped}
+				}},
+				{Name: "xpath-deep", Phase: 1, FixedIndex: 9, Run: func(ctx context.Context, runInv discovery.Inventory, leaseOverride int) deepResult {
+					// XPath deep (plan/88): its own runner, own budget —
+					// error + boolean, GET + POST form + POST JSON.
+					xpathCands, xpathStats, xpathSkips := pack.RunXPathDeepOpts(c, runInv, s, payloadMode, deepOpts(ctx, budgetLeaseOverrideOpts(opts, huntBudget, "xpath-deep", leaseOverride)))
+					fmt.Printf("payload mode ON (xpath deep): %d points (%d POST), %d probes sent, %d candidate(s) [error %d, bool %d]\n",
+						xpathStats.Points, xpathStats.POSTPoints, xpathStats.Probes, len(xpathCands), xpathStats.ErrorHits, xpathStats.BoolHits)
+					for _, sk := range xpathSkips {
+						fmt.Println("payload skip (xpath deep):", sk)
+					}
+					return deepResult{Candidates: xpathCands, Probes: xpathStats.Probes, Skips: xpathSkips, Capped: xpathStats.Capped}
+				}},
+				{Name: "hpp-deep", Phase: 2, FixedIndex: 10, PinReason: hppPinReason146},
+			}
+			orderedDeep := orderDeepRunners(huntDeepTable[:10], huntBudget)
+			writeExecutionOrderJournal(runDir, append(append([]deepRunnerEntry{}, orderedDeep...), huntDeepTable[10]), huntBudget, opts.Aggressive)
 			wstep.Beat("payload-probe", 0)
 			pcands, pstats, pskips := pack.RunPayloadProbeOpts(c, blockInv, s, vendorRoot, payloadMode, opts)
 			localCands = append(localCands, pcands...)
@@ -5237,344 +5821,18 @@ func cmdHunt(args []string) error {
 			for _, sk := range pskips {
 				fmt.Println("payload skip:", sk)
 			}
-			// SSRF deep (plan/88): its own runner, own budget — GET
-			// query + POST form + POST JSON sinks, 8 markers per sink.
-			// Silent-exit P0 (24 Dec 2026): payload-stats.json is
-			// rewritten after EVERY deep runner, not only after
-			// xpath/post/ws. The 0.159 session died inside
-			// xpath-deep and its payload-stats.json still read
-			// probes_sent_total=0 after ~2600 deep probes -- a
-			// death in any runner must leave honest counts.
 			deepSent := 0
 			noteDeep := func(probes int) {
 				deepSent += probes
 				writePayloadStatsDeep(runDir, true, pstats.ProbesSent, 0, 0, len(localCands), deepSent)
 			}
-			wstep.Beat("ssrf-deep", 0)
-			ssrfCands, ssrfStats, ssrfSkips := watchedDeep("hunt", "ssrf-deep", watchdog.DeepRunnerTimeout(), ckpt, func(ctx context.Context) ([]core.Candidate, pack.SSRFDeepStats, []string) {
-				return pack.RunSSRFDeepOpts(c, blockInv, s, payloadMode, deepOpts(ctx, opts))
-			})
-			localCands = append(localCands, ssrfCands...)
-			appendPartialCandidates(runDir, ssrfCands)
-			noteDeep(ssrfStats.Probes)
-			fmt.Printf("payload mode ON (SSRF deep): %d sinks (%d POST), %d probes sent, %d candidate(s), oast %v\n",
-				ssrfStats.Sinks, ssrfStats.POSTSinks, ssrfStats.Probes, len(ssrfCands), ssrfStats.OAST)
-			for _, sk := range ssrfSkips {
-				fmt.Println("payload skip (SSRF deep):", sk)
-			}
-			// Open-redirect deep (plan/88): its own runner, own
-			// budget — GET query + POST form + POST JSON points,
-			// 12 payloads per point, chain-follow confirmation.
-			wstep.Beat("open-redirect-deep", 0)
-			h15Cands, h15Stats, h15Skips := watchedDeep("hunt", "open-redirect-deep", watchdog.DeepRunnerTimeout(), ckpt, func(ctx context.Context) ([]core.Candidate, pack.H15DeepStats, []string) {
-				return pack.RunOpenRedirectDeepOpts(c, blockInv, s, payloadMode, deepOpts(ctx, opts))
-			})
-			localCands = append(localCands, h15Cands...)
-			appendPartialCandidates(runDir, h15Cands)
-			noteDeep(h15Stats.Probes)
-			fmt.Printf("payload mode ON (open-redirect deep): %d points (%d POST), %d probes sent, %d candidate(s)\n",
-				h15Stats.Points, h15Stats.POSTPoints, h15Stats.Probes, len(h15Cands))
-			for _, sk := range h15Skips {
-				fmt.Println("payload skip (open-redirect deep):", sk)
-			}
-			// SQLi deep (plan/88): its own runner, own budget —
-			// error + boolean + time-based, GET + POST form +
-			// POST JSON.
-			// Cookie points (plan/89 v2, fixed 3 Dec 2026 G8):
-			// the runner used to take only the FIRST stored
-			// session's Cookie header. It now runs once per
-			// stored session and merges, deduped by module+URL
-			// — a second account's cookie points are different
-			// coverage, not duplicates. Headers are
-			// target-host-filtered (G2): another domain's
-			// cookies never become SQLi points for this target.
-			// No sessions -> one run with "" (the runner skips
-			// cookie points). Headers stay in memory, never logged.
-			sessionCookies := []string{}
-			if storedSessions, _ := core.LoadSessions("config/sessions.json"); len(storedSessions) > 0 {
-				for _, ss := range storedSessions {
-					if h := ss.HeaderFor(s.Target); h != "" {
-						sessionCookies = append(sessionCookies, h)
-					}
-				}
-			}
-			if len(sessionCookies) == 0 {
-				sessionCookies = []string{""}
-			}
-			var sqliCands []core.Candidate
-			var sqliStats pack.SQLIDeepStats
-			var sqliSkips []string
-			seenSqli := map[string]bool{}
-			// Defect (f), 2026-12-03: the runner's candidates
-			// must reach candidates-partial.jsonl the moment
-			// they are found — watchedDeep discards the whole
-			// in-memory return on a 10m timeout (r8: 0/0/0),
-			// so a copy of opts with the sink attached is what
-			// the runner gets. The copy keeps the sink confined
-			// to sqli-deep: no other runner sees it.
-			sqliOpts := opts
-			sqliOpts.OnDeepCandidate = sqliDeepSink(runDir)
-			for _, sessionCookie := range sessionCookies {
-				sc := sessionCookie
-				wstep.Beat("sqli-deep", 0)
-				cands, stats, skips := watchedDeep("hunt", "sqli-deep", watchdog.DeepRunnerTimeout(), ckpt, func(ctx context.Context) ([]core.Candidate, pack.SQLIDeepStats, []string) {
-					return pack.RunSQLIDeepOpts(c, blockInv, s, payloadMode, sc, deepOpts(ctx, sqliOpts))
-				})
-				for _, cd := range cands {
-					key := cd.Module + "|" + cd.URL
-					if !seenSqli[key] {
-						seenSqli[key] = true
-						sqliCands = append(sqliCands, cd)
-					}
-				}
-				sqliStats.Points += stats.Points
-				sqliStats.Probes += stats.Probes
-				sqliStats.POSTPoints += stats.POSTPoints
-				sqliStats.HeaderPoints += stats.HeaderPoints
-				sqliStats.CookiePoints += stats.CookiePoints
-				sqliStats.ErrorHits += stats.ErrorHits
-				sqliStats.BoolHits += stats.BoolHits
-				sqliStats.UnionHits += stats.UnionHits
-				sqliStats.TimeHits += stats.TimeHits
-				sqliStats.ExtractHits += stats.ExtractHits
-				sqliStats.BypassHits += stats.BypassHits
-				sqliStats.WAFAttempts += stats.WAFAttempts
-				sqliStats.WAFWorked += stats.WAFWorked
-				sqliStats.WAFBlocked += stats.WAFBlocked
-				sqliStats.WAFChallenges += stats.WAFChallenges
-				if stats.Capped {
-					sqliStats.Capped = true
-				}
-				if sqliStats.DBMS == "" {
-					sqliStats.DBMS = stats.DBMS
-				}
-				sqliSkips = append(sqliSkips, skips...)
-			}
-			// SQLi confirm (tools lane, 2026-11-27): sqlmap re-tests
-			// the deep runner's own inj_sqli candidates with an
-			// independent engine and annotates their proofs. It
-			// strengthens, never vetoes - validate still replays the
-			// deep-runner scenario.
-			// Batch 7 gate, consulted (Read): sqlmap detection is
-			// Read-class, so the gate allows it without prompting
-			// and without an audit entry — the taxonomy decided.
-			// (sqlmap --dump/--os-shell are Read/write and are NOT
-			// unlocked; Batch 8, user decision pending.)
-			sqlmapGate, _ := g.Consult(gate.PayloadCard("sqlmap", "detect", "GET", "https://"+s.Target, "", "magic:sqli", "", "", scopeOKForURL(s, "https://"+s.Target)))
-			sqlmapStrat, sqlmapCtx := selectStrategy(strategyEng, strategyRunID, s.Target, "", "sqlmap", "validate", 0)
-			var sqlmapSkip string
-			if sqlmapGate.Allowed() {
-				sqliCands, sqlmapSkip = external.ConfirmSQLIWithSQLMapOpts(sqliCands, payloadMode, h1Header(s), opts, sqlmapStrat, approveHas(args, "sqlmap-deep"))
-			} else {
-				sqlmapSkip = gate.DeniedReason
-			}
-			sqlmapOutcome := store.StrategyEmpty
-			if sqlmapSkip != "" {
-				sqlmapOutcome = store.StrategySkipped
-			} else if countSQLMapConfirmed(sqliCands) > 0 {
-				sqlmapOutcome = store.StrategyConfirmed
-			}
-			recordRunnerOutcome(runDir, strategyEng, sqlmapStrat, sqlmapCtx, sqlmapOutcome, sqlmapSkip)
-			if sqlmapSkip != "" {
-				fmt.Println("payload skip (sqlmap confirm):", sqlmapSkip)
-			}
-			// Ghauri confirm (wire-all Phase 2 Batch 5, 2026-11-28):
-			// second SQLi confirmer on the same inj_sqli candidates.
-			// Detection only (--batch, no --dbs); strengthens, never
-			// vetoes — a negative only annotates the candidate.
-			ghauriStrat, ghauriCtx := selectStrategy(strategyEng, strategyRunID, s.Target, "", "ghauri", "validate", 0)
-			ghauriStats, ghauriSkips := external.ConfirmSQLIWithGhauri(c, s, sqliCands, payloadMode, runDir, ghauriStrat)
-			recordRunnerOutcome(runDir, strategyEng, ghauriStrat, ghauriCtx, confirmStatsOutcome(ghauriStats.Confirmed, ghauriStats.SkippedAll), joinSkipReasons(ghauriSkips))
-			for _, sk := range ghauriSkips {
-				fmt.Println("payload skip (ghauri confirm):", sk)
-			}
-			for _, d := range ghauriStats.Details {
-				fmt.Println("payload (ghauri confirm):", d)
-			}
-			localCands = append(localCands, sqliCands...)
-			appendPartialCandidates(runDir, sqliCands)
-			noteDeep(sqliStats.Probes)
-			fmt.Printf("payload mode ON (sqli deep): %d points (%d POST, %d header, %d cookie), %d probes sent, %d candidate(s) [error %d, bool %d, union %d, time %d, extract %d, bypass %d] [waf %d attempts / %d worked / %d blocked]\n",
-				sqliStats.Points, sqliStats.POSTPoints, sqliStats.HeaderPoints, sqliStats.CookiePoints, sqliStats.Probes, len(sqliCands), sqliStats.ErrorHits, sqliStats.BoolHits, sqliStats.UnionHits, sqliStats.TimeHits, sqliStats.ExtractHits, sqliStats.BypassHits, sqliStats.WAFAttempts, sqliStats.WAFWorked, sqliStats.WAFBlocked)
-			for _, sk := range sqliSkips {
-				fmt.Println("payload skip (sqli deep):", sk)
-			}
-			// XSS deep (plan/88): its own runner, own budget —
-			// reflection + sink-context classification, GET +
-			// POST form + POST JSON. Only an exploitable context
-			// becomes a candidate.
-			// Cookie fix (3 Dec 2026, G8 class): like the SQLi
-			// runner above, this shared the old single
-			// `sessionCookie` (first session only). It now runs
-			// once per stored session (sessionCookies, built in
-			// the SQLi block) and merges, deduped by module+URL.
-			var xssCands []core.Candidate
-			var xssStats pack.XSSDeepStats
-			var xssSkips []string
-			seenXSS := map[string]bool{}
-			for _, sessionCookie := range sessionCookies {
-				sc := sessionCookie
-				wstep.Beat("xss-deep", 0)
-				cands, stats, skips := watchedDeep("hunt", "xss-deep", watchdog.DeepRunnerTimeout(), ckpt, func(ctx context.Context) ([]core.Candidate, pack.XSSDeepStats, []string) {
-					return pack.RunXSSDeepOpts(c, blockInv, s, payloadMode, sc, deepOpts(ctx, opts))
-				})
-				for _, cd := range cands {
-					key := cd.Module + "|" + cd.URL
-					if !seenXSS[key] {
-						seenXSS[key] = true
-						xssCands = append(xssCands, cd)
-					}
-				}
-				xssStats.Points += stats.Points
-				xssStats.Probes += stats.Probes
-				xssStats.POSTPoints += stats.POSTPoints
-				xssStats.HeaderPoints += stats.HeaderPoints
-				xssStats.CookiePoints += stats.CookiePoints
-				xssStats.Reflections += stats.Reflections
-				xssStats.Exploitable += stats.Exploitable
-				xssStats.NotExploit += stats.NotExploit
-				xssStats.PayloadHits += stats.PayloadHits
-				xssStats.BypassHits += stats.BypassHits
-				xssStats.StoredHits += stats.StoredHits
-				xssStats.BlindHits += stats.BlindHits
-				xssStats.DOMHits += stats.DOMHits
-				xssStats.WAFAttempts += stats.WAFAttempts
-				xssStats.WAFWorked += stats.WAFWorked
-				xssStats.WAFBlocked += stats.WAFBlocked
-				xssStats.WAFChallenges += stats.WAFChallenges
-				if stats.Capped {
-					xssStats.Capped = true
-				}
-				xssSkips = append(xssSkips, skips...)
-			}
-			// XSS confirm, Batch 3 (tools lane, 2026-11-27): kxss re-tests
-			// the deep runner's own h16_payload candidates with an
-			// independent reflection check and annotates their proofs.
-			// Same strengthen-never-veto contract as the sqlmap confirm
-			// above — validate still replays the deep-runner scenario.
-			// Batch 7 gate, consulted (Read): kxss reflection is
-			// Read-class — allowed without prompting, no audit
-			// entry, same as the sqlmap confirm above.
-			kxssGate, _ := g.Consult(gate.PayloadCard("kxss", "reflect-check", "GET", "https://"+s.Target, "", "magic:xss", "", "", scopeOKForURL(s, "https://"+s.Target)))
-			var kxssSkip string
-			if kxssGate.Allowed() {
-				xssCands, kxssSkip = external.ConfirmXSSWithKXSS(xssCands, payloadMode)
-			} else {
-				kxssSkip = gate.DeniedReason
-			}
-			if kxssSkip != "" {
-				fmt.Println("payload skip (kxss confirm):", kxssSkip)
-			}
-			localCands = append(localCands, xssCands...)
-			appendPartialCandidates(runDir, xssCands)
-			noteDeep(xssStats.Probes)
-			fmt.Printf("payload mode ON (xss deep): %d points (%d POST, %d header, %d cookie), %d probes sent, %d candidate(s) [%d reflections, %d exploitable, %d payload, %d bypass, %d stored, %d blind, %d dom] [waf %d attempts / %d worked / %d blocked]\n",
-				xssStats.Points, xssStats.POSTPoints, xssStats.HeaderPoints, xssStats.CookiePoints, xssStats.Probes, len(xssCands), xssStats.Reflections, xssStats.Exploitable, xssStats.PayloadHits, xssStats.BypassHits, xssStats.StoredHits, xssStats.BlindHits, xssStats.DOMHits, xssStats.WAFAttempts, xssStats.WAFWorked, xssStats.WAFBlocked)
-			for _, sk := range xssSkips {
-				fmt.Println("payload skip (xss deep):", sk)
-			}
-			// CRLF deep (plan/88): its own runner, own budget —
-			// unique marker header + value control, several CRLF
-			// encodings, GET + POST form + POST JSON.
-			wstep.Beat("crlf-deep", 0)
-			crlfCands, crlfStats, crlfSkips := watchedDeep("hunt", "crlf-deep", watchdog.DeepRunnerTimeout(), ckpt, func(ctx context.Context) ([]core.Candidate, pack.CRLFDeepStats, []string) {
-				return pack.RunCRLFDeepOpts(c, blockInv, s, payloadMode, deepOpts(ctx, opts))
-			})
-			localCands = append(localCands, crlfCands...)
-			appendPartialCandidates(runDir, crlfCands)
-			noteDeep(crlfStats.Probes)
-			fmt.Printf("payload mode ON (crlf deep): %d points (%d POST), %d probes sent, %d candidate(s) [%d header hits, %d value-controlled]\n",
-				crlfStats.Points, crlfStats.POSTPoints, crlfStats.Probes, len(crlfCands), crlfStats.HeaderHits, crlfStats.ValueHits)
-			for _, sk := range crlfSkips {
-				fmt.Println("payload skip (crlf deep):", sk)
-			}
-			// SSTI deep (plan/88): its own runner, own budget —
-			// several engines + blind confirmation + error
-			// detection, GET + POST form + POST JSON.
-			wstep.Beat("ssti-deep", 0)
-			sstiCands, sstiStats, sstiSkips := watchedDeep("hunt", "ssti-deep", watchdog.DeepRunnerTimeout(), ckpt, func(ctx context.Context) ([]core.Candidate, pack.SSTIDeepStats, []string) {
-				return pack.RunSSTIDeepOpts(c, blockInv, s, payloadMode, deepOpts(ctx, opts))
-			})
-			localCands = append(localCands, sstiCands...)
-			appendPartialCandidates(runDir, sstiCands)
-			noteDeep(sstiStats.Probes)
-			fmt.Printf("payload mode ON (ssti deep): %d points (%d POST), %d probes sent, %d candidate(s) [math %d, blind %d, error %d]\n",
-				sstiStats.Points, sstiStats.POSTPoints, sstiStats.Probes, len(sstiCands), sstiStats.MathHits, sstiStats.BlindHits, sstiStats.ErrorHits)
-			for _, sk := range sstiSkips {
-				fmt.Println("payload skip (ssti deep):", sk)
-			}
-			// LDAP deep (plan/88): its own runner, own budget —
-			// error + boolean + blind, GET + POST form + POST JSON.
-			wstep.Beat("ldap-deep", 0)
-			ldapCands, ldapStats, ldapSkips := watchedDeep("hunt", "ldap-deep", watchdog.DeepRunnerTimeout(), ckpt, func(ctx context.Context) ([]core.Candidate, pack.LDAPDeepStats, []string) {
-				return pack.RunLDAPDeepOpts(c, blockInv, s, payloadMode, deepOpts(ctx, opts))
-			})
-			localCands = append(localCands, ldapCands...)
-			appendPartialCandidates(runDir, ldapCands)
-			noteDeep(ldapStats.Probes)
-			fmt.Printf("payload mode ON (ldap deep): %d points (%d POST), %d probes sent, %d candidate(s) [error %d, bool %d]\n",
-				ldapStats.Points, ldapStats.POSTPoints, ldapStats.Probes, len(ldapCands), ldapStats.ErrorHits, ldapStats.BoolHits)
-			for _, sk := range ldapSkips {
-				fmt.Println("payload skip (ldap deep):", sk)
-			}
-			// NoSQL deep (plan/88): its own runner, own budget —
-			// error + boolean, GET + POST form + POST JSON.
-			wstep.Beat("nosql-deep", 0)
-			nosqlCands, nosqlStats, nosqlSkips := watchedDeep("hunt", "nosql-deep", watchdog.DeepRunnerTimeout(), ckpt, func(ctx context.Context) ([]core.Candidate, pack.NoSQLDeepStats, []string) {
-				return pack.RunNoSQLDeepOpts(c, blockInv, s, payloadMode, deepOpts(ctx, opts))
-			})
-			// NoSQL confirm (wire-all Phase 2 Batch 5, 2026-11-28):
-			// nosqli re-tests the same inj_nosql candidates.
-			// Detection only; strengthens, never vetoes. POST points
-			// carry no fields= token in their proof, so they skip
-			// with that reason instead of being rebuilt wrong.
-			nosqlStrat, nosqlCtx := selectStrategy(strategyEng, strategyRunID, s.Target, "", "nosqli", "validate", 0)
-			nosqlConfirmStats, nosqlConfirmSkips := external.ConfirmNoSQLWithNosqli(c, s, nosqlCands, payloadMode, runDir, nosqlStrat)
-			recordRunnerOutcome(runDir, strategyEng, nosqlStrat, nosqlCtx, confirmStatsOutcome(nosqlConfirmStats.Confirmed, nosqlConfirmStats.SkippedAll), joinSkipReasons(nosqlConfirmSkips))
-			for _, sk := range nosqlConfirmSkips {
-				fmt.Println("payload skip (nosqli confirm):", sk)
-			}
-			for _, d := range nosqlConfirmStats.Details {
-				fmt.Println("payload (nosqli confirm):", d)
-			}
-			localCands = append(localCands, nosqlCands...)
-			appendPartialCandidates(runDir, nosqlCands)
-			noteDeep(nosqlStats.Probes)
-			fmt.Printf("payload mode ON (nosql deep): %d points (%d POST), %d probes sent, %d candidate(s) [error %d, bool %d]\n",
-				nosqlStats.Points, nosqlStats.POSTPoints, nosqlStats.Probes, len(nosqlCands), nosqlStats.ErrorHits, nosqlStats.BoolHits)
-			for _, sk := range nosqlSkips {
-				fmt.Println("payload skip (nosql deep):", sk)
-			}
-			// SSI deep (plan/88): its own runner, own budget —
-			// four echo vars, GET + POST form + POST JSON.
-			wstep.Beat("ssi-deep", 0)
-			ssiCands, ssiStats, ssiSkips := watchedDeep("hunt", "ssi-deep", watchdog.DeepRunnerTimeout(), ckpt, func(ctx context.Context) ([]core.Candidate, pack.SSIDeepStats, []string) {
-				return pack.RunSSIDeepOpts(c, blockInv, s, payloadMode, deepOpts(ctx, opts))
-			})
-			localCands = append(localCands, ssiCands...)
-			appendPartialCandidates(runDir, ssiCands)
-			noteDeep(ssiStats.Probes)
-			fmt.Printf("payload mode ON (ssi deep): %d points (%d POST), %d probes sent, %d candidate(s) [echo %d]\n",
-				ssiStats.Points, ssiStats.POSTPoints, ssiStats.Probes, len(ssiCands), ssiStats.EchoHits)
-			for _, sk := range ssiSkips {
-				fmt.Println("payload skip (ssi deep):", sk)
-			}
-			// XPath deep (plan/88): its own runner, own budget —
-			// error + boolean, GET + POST form + POST JSON.
-			wstep.Beat("xpath-deep", 0)
-			xpathCands, xpathStats, xpathSkips := watchedDeep("hunt", "xpath-deep", watchdog.DeepRunnerTimeout(), ckpt, func(ctx context.Context) ([]core.Candidate, pack.XPathDeepStats, []string) {
-				return pack.RunXPathDeepOpts(c, blockInv, s, payloadMode, deepOpts(ctx, opts))
-			})
-			localCands = append(localCands, xpathCands...)
-			appendPartialCandidates(runDir, xpathCands)
-			noteDeep(xpathStats.Probes)
-			fmt.Printf("payload mode ON (xpath deep): %d points (%d POST), %d probes sent, %d candidate(s) [error %d, bool %d]\n",
-				xpathStats.Points, xpathStats.POSTPoints, xpathStats.Probes, len(xpathCands), xpathStats.ErrorHits, xpathStats.BoolHits)
-			for _, sk := range xpathSkips {
-				fmt.Println("payload skip (xpath deep):", sk)
-			}
+			// NEXT146 ek loop: Beat + watchedDeep + partial-sink
+			// + noteDeep + runner-executed journal har runner par.
+			huntExecuted = runDeepTable(runDir, orderedDeep, blockInv, ckpt,
+				func(name string) { wstep.Beat(name, 0) }, noteDeep,
+				func(cands []core.Candidate) { localCands = append(localCands, cands...) })
 			// Plan/82 #3: running total after the GET phase.
-			writePayloadStatsDeep(runDir, true, pstats.ProbesSent, 0, 0, len(localCands), ssrfStats.Probes+h15Stats.Probes+sqliStats.Probes+xssStats.Probes+crlfStats.Probes+sstiStats.Probes+ldapStats.Probes+nosqlStats.Probes+ssiStats.Probes+xpathStats.Probes)
+			writePayloadStatsDeep(runDir, true, pstats.ProbesSent, 0, 0, len(localCands), deepSent)
 			// POST/WS probing (plan/25): the same gate, the same
 			// safe payloads. POST probes JSON fields of in-scope API
 			// routes (state-changing/auth routes are never probed);
@@ -5590,7 +5848,7 @@ func cmdHunt(args []string) error {
 				fmt.Println("payload skip (POST):", sk)
 			}
 			// Plan/82 #3: running total after the POST phase.
-			writePayloadStatsDeep(runDir, true, pstats.ProbesSent, postStats.ProbesSent, 0, len(localCands), ssrfStats.Probes+h15Stats.Probes+sqliStats.Probes+xssStats.Probes+crlfStats.Probes+sstiStats.Probes+ldapStats.Probes+nosqlStats.Probes+ssiStats.Probes+xpathStats.Probes)
+			writePayloadStatsDeep(runDir, true, pstats.ProbesSent, postStats.ProbesSent, 0, len(localCands), deepSent)
 			wstep.Beat("ws-probe", 0)
 			wsCands, wsStats, wsSkips := pack.RunWSProbeOpts(c, blockInv, s, vendorRoot, payloadMode, opts)
 			localCands = append(localCands, wsCands...)
@@ -5603,7 +5861,7 @@ func cmdHunt(args []string) error {
 			// Plan/82 #3: the final per-mode counts (the GET/POST
 			// phases already wrote their own running totals above).
 			writePayloadStatsDeep(runDir, true, pstats.ProbesSent, postStats.ProbesSent, wsStats.ProbesSent,
-				len(localCands), ssrfStats.Probes+h15Stats.Probes+sqliStats.Probes+xssStats.Probes+crlfStats.Probes+sstiStats.Probes+ldapStats.Probes+nosqlStats.Probes+ssiStats.Probes+xpathStats.Probes)
+				len(localCands), deepSent)
 			// A late finish after the watchdog fired must not
 			// contradict the skip: no Done, no done event.
 			if !wstep.TimedOut() {
@@ -5625,6 +5883,7 @@ func cmdHunt(args []string) error {
 				fmt.Println("payload skip (watchdog):", payloadsErr)
 			}
 		} else {
+			huntPayloadsOK = true
 			inv = blockInv
 			cands = append(cands, localCands...)
 		}
@@ -5644,9 +5903,18 @@ func cmdHunt(args []string) error {
 	// GET + POST form + POST JSON, masked detection, join
 	// classification. Replaces the generic HPP loop.
 	hppCands, hppStats, hppSkips := watchedDeep("hunt", "hpp-deep", watchdog.DeepRunnerTimeout(), ckpt, func(ctx context.Context) ([]core.Candidate, pack.HPPDeepStats, []string) {
-		return pack.RunHPPDeepOpts(c, inv, s, payloadMode, deepOpts(ctx, opts))
+		return pack.RunHPPDeepOpts(c, inv, s, payloadMode, deepOpts(ctx, budgetLeaseOpts(opts, huntBudget, "hpp-deep")))
 	})
 	cands = append(cands, hppCands...)
+	if huntDeepTable != nil {
+		huntExecuted = append(huntExecuted, runnerExecutedRecord{Name: "hpp-deep", Probes: hppStats.Probes, Candidates: len(hppCands), Capped: hppStats.Capped, Skips: len(hppSkips)})
+		appendBudgetJournalRow(runDir, map[string]any{
+			"event": "runner-executed", "name": "hpp-deep", "probes": hppStats.Probes,
+			"candidates": len(hppCands), "capped": hppStats.Capped, "skips": len(hppSkips),
+			"skip_reasons": hppSkips, "pin_reason": hppPinReason146,
+			"reason": "hpp phase-2 pinned payloads-block ke bahar inv par waisa hi chala; value journal me hai par kram pin se bandha",
+		})
+	}
 	fmt.Printf("payload mode ON (hpp deep): %d points (%d POST), %d probes sent, %d candidate(s) [join %d, diff %d]\n",
 		hppStats.Points, hppStats.POSTPoints, hppStats.Probes, len(hppCands), hppStats.JoinHits, hppStats.DiffHits)
 	for _, sk := range hppSkips {
@@ -5730,7 +5998,7 @@ func cmdHunt(args []string) error {
 			fmt.Printf("tools: nikto %d finding(s)\n", len(niktoCands))
 		}
 		wpscanStrat, wpscanCtx := selectStrategy(strategyEng, strategyRunID, s.Target, "", "wpscan", "hunt", 0)
-		wpscanCands, wpscanSkip, wpscanErr := external.RunWPScan(s, inv, s.CrawlBases(), payloadMode, runDir, wpscanStrat)
+		wpscanCands, wpscanSkip, wpscanErr := external.RunWPScan(s, inv, external.WhatWebBases(inv, s, s.CrawlBases()), payloadMode, runDir, wpscanStrat)
 		recordRunnerOutcome(runDir, strategyEng, wpscanStrat, wpscanCtx, candsOutcome(wpscanCands, wpscanSkip, wpscanErr), candsSkipReason(wpscanSkip, wpscanErr))
 		if wpscanErr != nil {
 			fmt.Println("tools skip (wpscan):", wpscanErr)
@@ -6386,8 +6654,27 @@ func cmdHunt(args []string) error {
 	// into the canonical asset store via MergeStore BEFORE the
 	// chain loop reads it; per-host hunt coverage cells ledgered.
 	mergeHuntSurfaceBestEffort(runDir, s, inv, cands)
-	runChainLoopBestEffort(chainLoopInput{RunDir: runDir, Target: s.Target, Phase: "hunt",
-		Candidates: cands, Inventory: inv, Sessions: len(liveSessions), AutoApprove: opts.AutoApprove})
+	// NEXT135 generation loop: ready next hop usi hunt me
+	// reserve budget se probe (approve-gated ran 0), fir
+	// final chain loop. Naye candidate candidates.json me
+	// dedup ke saath wapas.
+	genApproved := map[string]bool{"payloads": payloadArmed}
+	for _, class := range []string{"exploit", "write", "race", "graphql"} {
+		genApproved[class] = approveHas(args, class)
+	}
+	if genCands := runChainGenerationHunt(runDir, s.Target, c, s, inv, cands,
+		liveSessions, opts, huntBudget, genApproved, payloadArmed,
+		reserveHuntContext146{Hyps: huntHyps, Table: huntDeepTable, Executed: huntExecuted, PayloadsOK: huntPayloadsOK, Ckpt: ckpt}); len(genCands) > 0 {
+		cands = append(cands, genCands...)
+		if deduped, collapsed := dedupCandidates(cands); collapsed > 0 {
+			fmt.Printf("chain generation: %d duplicate candidate(s) collapsed -- %d distinct\n", collapsed, len(deduped))
+			cands = deduped
+		}
+		if err := writeJSON(filepath.Join(runDir, "candidates.json"), cands); err != nil {
+			return err
+		}
+		fmt.Printf("chain generation: candidates.json dobara likha, %d distinct candidate(s)\n", len(cands))
+	}
 	writeSurfaceLedgerBestEffort(runDir, s.Target, inv, cands)
 	// Lane C: final per-host ledger with candidate counts.
 	hostQueue.CountCandidatesByHost(cands)
@@ -8743,6 +9030,12 @@ func reprobeGET(c *core.Client, rawURL string) (*core.Result, error) {
 }
 
 func cmdValidate(args []string) error {
+	// NEXT141 suite-fix: deadline ghadi command shuru se —
+	// setup (scope/capture/gate/candidates load) bhi overall
+	// deadline ke andar hai, warna 1ms jaisi chhoti deadline
+	// setup ke baad arm hokar pehle candidate ko re-measure
+	// kar deti thi (TestNext128 deterministic FAIL).
+	validateStart := time.Now()
 	s, err := loadScope(args)
 	if err != nil {
 		return err
@@ -8756,7 +9049,20 @@ func cmdValidate(args []string) error {
 	// Gap-fix (hunt --run): validate reads/writes the run dir.
 	// Config stays CWD-relative; only run artifacts move.
 	runDir := flagVal(args, "--run", ".")
+	// NEXT128: validate deadline (default 30m; --validate-timeout
+	// 0/none disables). Deadline leftovers land needs-review
+	// named; partial verdicts are saved incrementally, so a
+	// timeout/Ctrl-C never loses the whole run again.
+	validateTimeout, err := parseValidateTimeout(args)
+	if err != nil {
+		return err
+	}
 	fmt.Println(opts.HeaderLine("validate", s.Target))
+	if validateTimeout > 0 {
+		fmt.Printf("validate: deadline %s armed (--validate-timeout/SHIKARI_VALIDATE_TIMEOUT_SEC) - on expiry remaining candidates land needs-review named, partial verdicts already saved\n", validateTimeout)
+	} else {
+		fmt.Println("validate: deadline disabled (--validate-timeout 0/none) - progress + heartbeat + incremental save still on")
+	}
 	printAutoApproveBanner("validate", s.Target, args)
 	if opts.AutoApprove {
 		setAutoApproveAuditDir(runDir)
@@ -8797,6 +9103,20 @@ func cmdValidate(args []string) error {
 		fmt.Printf("validate: %d duplicate candidate(s) collapsed -- %d distinct candidate(s) (dedup: module+URL+param)\n", collapsed, len(deduped))
 		cands = deduped
 	}
+	// NEXT128 request-budget guard: name the shape of the run
+	// up front (share candidates re-measure angle-targeted
+	// since NEXT128, never a whole-hunter sweep per candidate).
+	shareCands := 0
+	for _, cd := range cands {
+		if cd.Module == "share_link" {
+			shareCands++
+		}
+	}
+	fmt.Printf("validate: %d candidate(s) to re-measure (%d share_link, angle-targeted reconfirm + memoized per run); per-candidate progress + 30s heartbeat + incremental save on\n", len(cands), shareCands)
+	vprog := &validateProgress{total: len(cands), start: validateStart}
+	candIdx := 0
+	candStart := validateStart
+	reqAtCandStart := 0
 	// Plan/82 #4: validate checkpoints — the live screen's
 	// validate phase (running, then done with counts) comes from
 	// these. Best-effort: a checkpoint failure never fails a
@@ -8836,6 +9156,20 @@ func cmdValidate(args []string) error {
 			reason = needsReviewReasonWrap(reason)
 		}
 		events.Emit(events.Verdict("validate", cd.ID, verdict, reason))
+		// NEXT128 per-candidate progress: verdict, elapsed,
+		// captured-request delta. A candidate burning >1000
+		// requests is named loudly (the NEXT122 share sweep
+		// sent 16k per candidate in silence).
+		vprog.verdict()
+		reqDelta := core.CaptureExchangeCount() - reqAtCandStart
+		fmt.Printf("validate: [%d/%d] %s %s verdict=%s elapsed=%s requests=+%d total=%s\n",
+			candIdx+1, len(cands), cd.ID, cd.Module, verdict,
+			time.Since(candStart).Round(time.Millisecond), reqDelta,
+			time.Since(validateStart).Round(time.Second))
+		if reqDelta > 1000 {
+			fmt.Printf("validate: WARNING candidate %s (%s) sent %d captured requests - request budget guard tripped, named not silent\n", cd.ID, cd.Module, reqDelta)
+		}
+		emitCkpt("running", fmt.Sprintf("[%d/%d] %s %s", candIdx+1, len(cands), cd.ID, verdict))
 		// Phase C section 6.1: the validate-time feedback hook —
 		// a tagged candidate's verdict is recorded in
 		// strategy_history (and the audit's validate_outcome).
@@ -8878,7 +9212,10 @@ func cmdValidate(args []string) error {
 		if v, ok := replayMemo[url]; ok {
 			return v, replayReason[url]
 		}
-		ok, reason := replayReproduces(c, url, runDir)
+		// NEXT35: validate --approve idor-write/idor-body
+		// plumbs into the replay so effect candidates can
+		// truly reconfirm (validate_effect_next35.go).
+		ok, reason := replayReproduces(c, url, runDir, idorApproveOpts(args))
 		replayMemo[url] = ok
 		replayReason[url] = reason
 		return ok, reason
@@ -8967,7 +9304,82 @@ func cmdValidate(args []string) error {
 	gateReconfirm := func(cd core.Candidate, branch, reconfirmReason string) (bool, string) {
 		return regGate.evaluateReconfirm(cd, branch, reconfirmReason)
 	}
-	for _, cd := range cands {
+	// NEXT128 incremental save: findings/rejected/needs-review
+	// are written atomically (writeJSON temp+rename) as
+	// verdicts land -- at the top of each candidate iteration
+	// (previous verdicts on disk before the next probe) and
+	// once at the end. Timeout/Ctrl-C keeps every verdict
+	// already decided, named partial, never a lost run.
+	needsReview := []rejected{}
+	saveValidateResults := func() error {
+		// Partition is cumulative: needs-review rows moved out
+		// of rejects by an earlier incremental save stay in
+		// needsReview; only newly appended rejects partition
+		// here. (First lab run lost every needs-review row
+		// decided before the last save -- caught by comparing
+		// progress verdicts against needs-review.json.)
+		nr := append([]rejected{}, needsReview...)
+		kept := []rejected{}
+		for _, r := range rejects {
+			if validateNeedsReviewReason(r.Reason) {
+				r.Reason = needsReviewReasonWrap(r.Reason)
+				nr = append(nr, r)
+			} else {
+				kept = append(kept, r)
+			}
+		}
+		needsReview = nr
+		rejects = kept
+		f := findings
+		if f == nil {
+			f = []core.Candidate{}
+		}
+		if err := writeJSON(filepath.Join(runDir, "findings.json"), f); err != nil {
+			return err
+		}
+		if err := writeJSON(filepath.Join(runDir, "rejected.json"), rejects); err != nil {
+			return err
+		}
+		return writeJSON(filepath.Join(runDir, "needs-review.json"), needsReview)
+	}
+	// NEXT128 share reconfirm memo: one cache + one inventory
+	// load + one live-session check for the whole validate
+	// run (was: whole hunter + inventory + session check per
+	// share candidate).
+	shareCache := share_link.NewReconfirmCache()
+	var shareInv *discovery.Inventory
+	var shareInvErr error
+	shareInvLoaded := false
+	var shareSessions []core.Session
+	stopHeartbeat := startValidateHeartbeat(vprog, validateTimeout, core.CaptureExchangeCount)
+	defer stopHeartbeat()
+	for idx, cd := range cands {
+		candIdx = idx // outer var: emitVerdict progress reads it
+		candStart = time.Now()
+		reqAtCandStart = core.CaptureExchangeCount()
+		vprog.begin(candIdx+1, len(cands), cd.ID, cd.Module)
+		if candIdx > 0 {
+			if serr := saveValidateResults(); serr != nil {
+				fmt.Println("validate: incremental save failed (named, run continues):", core.Redact(serr.Error()))
+			}
+		}
+		// NEXT128 deadline, enforced between candidates (an
+		// in-flight probe stays bounded by its HTTP timeouts):
+		// everything not yet re-measured lands needs-review
+		// with the deadline named, then partial results save.
+		if validateTimeout > 0 && time.Since(validateStart) > validateTimeout {
+			fmt.Printf("validate: deadline %s reached at candidate [%d/%d] - remaining %d candidate(s) needs-review named, partial verdicts saved\n",
+				validateTimeout, candIdx+1, len(cands), len(cands)-candIdx)
+			for j := candIdx; j < len(cands); j++ {
+				candIdx = j
+				candStart = time.Now()
+				reqAtCandStart = core.CaptureExchangeCount()
+				reason := fmt.Sprintf("needs-review: validate deadline %s reached before this candidate was re-measured - not rejected, not confirmed; re-run validate (partial verdicts from this run are saved)", validateTimeout)
+				emitVerdict(cands[j], "rejected", reason)
+				rejects = append(rejects, rejected{ID: cands[j].ID, Reason: reason})
+			}
+			break
+		}
 		// Batch 7 gate: a Deny+stop decision recorded while
 		// re-confirming an earlier candidate stops the validate
 		// loop here — the remaining candidates stay unvalidated
@@ -9079,7 +9491,25 @@ func cmdValidate(args []string) error {
 		// replay with the user-supplied sessions instead, and
 		// confirm only if the same URL leaks again.
 		if cd.Module == "a01_access" && strings.Contains(cd.Title, "Cross-account replay") {
-			if ok, reason := checkReplay(cd.URL); !ok {
+			// NEXT35: effect re-read candidates fail closed
+			// to needs-review, never rejected-not-reproduced
+			// (validate_effect_next35.go). Bina approve the
+			// replay does not even run for them: write ran 0.
+			if isEffectCandidate(cd) {
+				opts := idorApproveOpts(args)
+				if !opts.ApproveWrite && !opts.ApproveBodyID {
+					reason := effectNeedsReviewReason(false, "")
+					emitVerdict(cd, "rejected", reason)
+					rejects = append(rejects, rejected{ID: cd.ID, Reason: reason})
+					continue
+				}
+				if ok, reason := checkReplay(cd.URL); !ok {
+					nr := effectNeedsReviewReason(true, reason)
+					emitVerdict(cd, "rejected", nr)
+					rejects = append(rejects, rejected{ID: cd.ID, Reason: nr})
+					continue
+				}
+			} else if ok, reason := checkReplay(cd.URL); !ok {
 				emitVerdict(cd, "rejected", "replay: "+reason)
 				rejects = append(rejects, rejected{ID: cd.ID, Reason: "replay: " + reason})
 				continue
@@ -9633,14 +10063,34 @@ func cmdValidate(args []string) error {
 			// run inventory: the same angle must reproduce on
 			// the same own link with its clean control passing,
 			// then the share-scope registry gate decides.
-			vinv, verr := discovery.LoadInventory(runDir)
-			if verr != nil {
-				reason := "needs-review: share-link reconfirm needs run inventory.json (" + verr.Error() + ")"
+			// NEXT128: inventory + live sessions load ONCE per
+			// validate run, reconfirm is angle-targeted through
+			// the shared cache (guest reads + verdicts memoized).
+			if !shareInvLoaded {
+				shareInvLoaded = true
+				inv, verr := discovery.LoadInventory(runDir)
+				if verr != nil {
+					shareInvErr = verr
+				} else {
+					shareInv = &inv
+					// NEXT35: creation/API-write angles reconfirm
+					// only behind --approve share-write, with live
+					// own sessions for the owner-creation arm;
+					// bina approve share_link returns needs-review
+					// named, write ran 0.
+					if stored, serr := loadStoredSessions("config/sessions.json"); serr == nil && len(stored) > 0 {
+						shareSessions, _, _ = liveCheckSessions(c, probeBaseFromInv(inv, s), stored, false)
+					}
+				}
+			}
+			if shareInvErr != nil {
+				reason := "needs-review: share-link reconfirm needs run inventory.json (" + shareInvErr.Error() + ")"
 				emitVerdict(cd, "rejected", reason)
 				rejects = append(rejects, rejected{ID: cd.ID, Reason: reason})
 				continue
 			}
-			ok, reason := share_link.Reconfirm(c, vinv, s, cd)
+			ok, reason := shareCache.Reconfirm(c, *shareInv, s, cd, shareSessions,
+				share_link.Options{ApproveWrite: approveWithConsent(args, ".", "share-write")})
 			if !ok {
 				emitVerdict(cd, "rejected", reason)
 				rejects = append(rejects, rejected{ID: cd.ID, Reason: reason})
@@ -9832,6 +10282,17 @@ func cmdValidate(args []string) error {
 		// the "(candidate)" label — the TUI/store safety net
 		// demotes any labelled row, so a confirmed finding that
 		// keeps it is undercounted (twin: 29 shown vs 39).
+		// NEXT141 suite-fix: deadline candidate ke beech me
+		// guzar gaya to confirm nahi — verdict deadline ke
+		// baad aaya, needs-review named (loop-start check
+		// akela 1ms deadline par pehle candidate ko confirm
+		// kar deta tha, TestNext128 deterministic FAIL).
+		if validateTimeout > 0 && time.Since(validateStart) > validateTimeout {
+			reason := fmt.Sprintf("needs-review: validate deadline %s reached before this candidate was re-measured - not rejected, not confirmed; re-run validate (partial verdicts from this run are saved)", validateTimeout)
+			emitVerdict(cd, "rejected", reason)
+			rejects = append(rejects, rejected{ID: cd.ID, Reason: reason})
+			continue
+		}
 		cd = core.StripCandidateLabel(cd)
 		// Wave2-R scoring honesty: a Low-confidence candidate a
 		// module-specific reconfirmation just proved (IDOR replay
@@ -9847,26 +10308,11 @@ func cmdValidate(args []string) error {
 	if findings == nil {
 		findings = []core.Candidate{}
 	}
-	// Wave8 partition: unreachable/baseline-failure rows are
-	// needs-review, not rejected (distinct counts stay honest).
-	needsReview := []rejected{}
-	keptRejects := []rejected{}
-	for _, r := range rejects {
-		if validateNeedsReviewReason(r.Reason) {
-			r.Reason = needsReviewReasonWrap(r.Reason)
-			needsReview = append(needsReview, r)
-		} else {
-			keptRejects = append(keptRejects, r)
-		}
-	}
-	rejects = keptRejects
-	if err := writeJSON(filepath.Join(runDir, "findings.json"), findings); err != nil {
-		return err
-	}
-	if err := writeJSON(filepath.Join(runDir, "rejected.json"), rejects); err != nil {
-		return err
-	}
-	if err := writeJSON(filepath.Join(runDir, "needs-review.json"), needsReview); err != nil {
+	// Wave8 partition + NEXT128 final incremental save (same
+	// partition logic as every mid-run save): unreachable /
+	// baseline-failure / deadline rows are needs-review, not
+	// rejected (distinct counts stay honest).
+	if err := saveValidateResults(); err != nil {
 		return err
 	}
 	// Shared store (core/store, plan/45): findings carry their
@@ -9901,15 +10347,20 @@ func cmdValidate(args []string) error {
 	// Lane A chain loop: confirmed findings confirm hops, rejected /
 	// needs-review candidates evidence nothing (chains.json).
 	chainExcluded := []string{}
+	chainRefuted := []string{}
 	for _, r := range rejects {
 		chainExcluded = append(chainExcluded, r.ID)
+		chainRefuted = append(chainRefuted, r.ID)
 	}
 	for _, r := range needsReview {
 		chainExcluded = append(chainExcluded, r.ID)
 	}
 	runChainLoopBestEffort(chainLoopInput{RunDir: runDir, Target: s.Target, Phase: "validate",
-		Candidates: cands, Findings: findings, ExcludedIDs: chainExcluded,
+		Candidates: cands, Findings: findings, ExcludedIDs: chainExcluded, RefutedIDs: chainRefuted,
 		Inventory: chainLoopInventory(runDir), Sessions: chainLoopSessions()})
+	// NEXT143 Seam C: validate-confirmed findings par
+	// BuildChains combined-impact sawaal (severity 0).
+	writeCombinedImpact(runDir, findings, s.OASTURL != "")
 	nrReasons := make([]string, 0, len(needsReview))
 	for _, r := range needsReview {
 		nrReasons = append(nrReasons, r.Reason)
@@ -10019,6 +10470,18 @@ func cmdReport(args []string) error {
 	if runDir == "" {
 		runDir = flagVal(args, "--dir", ".")
 	}
+	// Band-verify fix (NEXT139 C-A11/D6): source ek taiyaar
+	// report bundle hai to woh READ-ONLY hai -- regen naya
+	// bundle alag jagah banayega, source me reports/*,
+	// checkpoint/event/coverage/capture journal, store ya
+	// run-manifest stamp kuch nahi ghusega (warna manifest
+	// entries = files-2 toot jata hai). Legacy format render
+	// + section assertion phir bhi chalega, file source me
+	// nahi likhi jayegi; asal output naya bundle hai.
+	fromBundle := isReportBundleDir(runDir)
+	if fromBundle {
+		fmt.Printf("report: source %s ek report bundle hai -- read-only regen, source bundle mutate nahi hoga; naya bundle alag jagah banega\n", runDir)
+	}
 	// Deepwave: a corrupt artifact must never render as a
 	// clean empty report (jhootha empty). Missing file =
 	// phase not run yet (named by coverage); present but
@@ -10030,15 +10493,21 @@ func cmdReport(args []string) error {
 		}
 	}
 	findings := []core.Candidate{}
-	if data, err := os.ReadFile(filepath.Join(runDir, "findings.json")); err == nil {
-		if uerr := json.Unmarshal(data, &findings); uerr != nil {
-			return fmt.Errorf("report: findings.json present but corrupt (%v) - refusing to render a clean empty report", uerr)
-		}
-	}
 	cands := []core.Candidate{}
-	if data, err := os.ReadFile(filepath.Join(runDir, "candidates.json")); err == nil {
-		if uerr := json.Unmarshal(data, &cands); uerr != nil {
-			return fmt.Errorf("report: candidates.json present but corrupt (%v) - refusing to render a clean empty report", uerr)
+	if bf := loadBundleFindingsFilePtr(runDir); bf != nil {
+		// NEXT139 bundle regen: findings.json object roop.
+		findings = candidatesFromBundleFindings(bf.Findings)
+		cands = candidatesFromBundleFindings(bf.Candidates)
+	} else {
+		if data, err := os.ReadFile(filepath.Join(runDir, "findings.json")); err == nil {
+			if uerr := json.Unmarshal(data, &findings); uerr != nil {
+				return fmt.Errorf("report: findings.json present but corrupt (%v) - refusing to render a clean empty report", uerr)
+			}
+		}
+		if data, err := os.ReadFile(filepath.Join(runDir, "candidates.json")); err == nil {
+			if uerr := json.Unmarshal(data, &cands); uerr != nil {
+				return fmt.Errorf("report: candidates.json present but corrupt (%v) - refusing to render a clean empty report", uerr)
+			}
 		}
 	}
 	// Wave2-R: report distinct rows only (module+URL+param).
@@ -10067,15 +10536,23 @@ func cmdReport(args []string) error {
 			return fmt.Errorf("unknown format %q (use md,html,sarif)", strings.TrimSpace(f))
 		}
 	}
-	if err := os.MkdirAll(filepath.Join(runDir, "reports"), 0o755); err != nil {
-		return err
+	if !fromBundle {
+		if err := os.MkdirAll(filepath.Join(runDir, "reports"), 0o755); err != nil {
+			return err
+		}
 	}
 	// Plan/82 #4: report checkpoints — the live screen's report
 	// phase comes from these. Best-effort, like validate.
-	ckpt, ckptErr := checkpoint.Open(runDir)
-	if ckptErr != nil {
-		fmt.Println("report: checkpoint log unavailable:", core.Redact(ckptErr.Error()))
-		ckpt = nil
+	// Bundle-source regen par checkpoint log source me nahi
+	// khulega (read-only niyam upar).
+	var ckpt *checkpoint.Log
+	if !fromBundle {
+		var ckptErr error
+		ckpt, ckptErr = checkpoint.Open(runDir)
+		if ckptErr != nil {
+			fmt.Println("report: checkpoint log unavailable:", core.Redact(ckptErr.Error()))
+			ckpt = nil
+		}
 	}
 	emitCkpt := func(status, detail string) {
 		if ckpt == nil {
@@ -10086,10 +10563,14 @@ func cmdReport(args []string) error {
 	emitCkpt("running", strings.Join(formats, ","))
 	// Plan/83: the event log keeps the discover + hunt +
 	// validate events and drops previous report ones.
-	evLog, evErr := events.Open(runDir)
+	var evLog *events.Emitter
+	var evErr error
+	if !fromBundle {
+		evLog, evErr = events.Open(runDir)
+	}
 	if evErr != nil {
 		fmt.Println("report: event log unavailable:", core.Redact(evErr.Error()))
-	} else {
+	} else if evLog != nil {
 		_ = evLog.Reset("discover", "live", "endpoints", "fingerprint", "hunt", "validate")
 		events.SetCurrent(evLog)
 		events.SetStep("report")
@@ -10102,7 +10583,9 @@ func cmdReport(args []string) error {
 	// so refresh both numbers from role_matrix.json before the
 	// report prints them. No matrix file -> keep discover-time
 	// coverage unchanged.
-	refreshCoverage(inv, runDir)
+	if !fromBundle {
+		refreshCoverage(inv, runDir)
+	}
 	// Ek snapshot (0.162.9): report-owned hunters record FIRST,
 	// then the bundle model loads ONCE. Coverage line, session
 	// sections (md+html) and the Downloads bundle all render
@@ -10113,10 +10596,16 @@ func cmdReport(args []string) error {
 	// user ko do hisaab. H30/H41 recording before the snapshot
 	// is truthful: this command is writing the remediation /
 	// disclosure report right now.
-	if cerr := core.StartCapture(runDir); cerr == nil {
-		core.RecordHunterRan("H30", "report", "report command ran inline in pipeline: remediation report written")
-		core.RecordHunterRan("H41", "report", "report command ran inline in pipeline: CRA/disclosure report written")
-		core.StopCapture()
+	// Bundle-source regen par capture bhi band: H30/H41 record
+	// source bundle ke toolruns/exchanges me ghusta tha.
+	// Regen gin-ti journal/ copy se aati hai, isliye counts
+	// isse badalte nahi.
+	if !fromBundle {
+		if cerr := core.StartCapture(runDir); cerr == nil {
+			core.RecordHunterRan("H30", "report", "report command ran inline in pipeline: remediation report written")
+			core.RecordHunterRan("H41", "report", "report command ran inline in pipeline: CRA/disclosure report written")
+			core.StopCapture()
+		}
 	}
 	// Integration: ONE coverage line. The console/md/html line is
 	// the bundle model's coverage (candidate universe distinct +
@@ -10209,8 +10698,10 @@ func cmdReport(args []string) error {
 			if err := assertReportSections("reports/report.md", b.String()); err != nil {
 				return err
 			}
-			if err := os.WriteFile(filepath.Join(runDir, "reports", "report.md"), []byte(b.String()), 0o644); err != nil {
-				return err
+			if !fromBundle {
+				if err := os.WriteFile(filepath.Join(runDir, "reports", "report.md"), []byte(b.String()), 0o644); err != nil {
+					return err
+				}
 			}
 		case "html":
 			var b strings.Builder
@@ -10242,8 +10733,10 @@ func cmdReport(args []string) error {
 			if err := assertReportSections("reports/report.html", b.String()); err != nil {
 				return err
 			}
-			if err := os.WriteFile(filepath.Join(runDir, "reports", "report.html"), []byte(b.String()), 0o644); err != nil {
-				return err
+			if !fromBundle {
+				if err := os.WriteFile(filepath.Join(runDir, "reports", "report.html"), []byte(b.String()), 0o644); err != nil {
+					return err
+				}
 			}
 		case "sarif":
 			sarif := map[string]any{
@@ -10257,8 +10750,10 @@ func cmdReport(args []string) error {
 					"results": sarifResults(findings),
 				}},
 			}
-			if err := writeJSON(filepath.Join(runDir, "reports", "report.sarif"), sarif); err != nil {
-				return err
+			if !fromBundle {
+				if err := writeJSON(filepath.Join(runDir, "reports", "report.sarif"), sarif); err != nil {
+					return err
+				}
 			}
 		default:
 			return fmt.Errorf("unknown format %q (use md,html,sarif)", strings.TrimSpace(f))
@@ -10268,7 +10763,7 @@ func cmdReport(args []string) error {
 	// files themselves stay files and are not stored in the DB.
 	// Skipped when no inventory target is known (report runs
 	// without discover); best-effort otherwise.
-	if inv.Target != "" {
+	if inv.Target != "" && !fromBundle {
 		if st := openRunStore(runDir); st != nil {
 			defer st.Close()
 			recordStoreRun(st, store.Run{Kind: "report", Target: inv.Target, Status: "done",
@@ -10281,12 +10776,16 @@ func cmdReport(args []string) error {
 		if target == "" {
 			target = "unknown-target"
 		}
-		appendCoverageBestEffort("report", runDir,
-			reportCoverageRecords(target, formats, len(findings)))
+		if !fromBundle {
+			appendCoverageBestEffort("report", runDir,
+				reportCoverageRecords(target, formats, len(findings)))
+		}
 	}
 	reportDetail := fmt.Sprintf("%s, %d needs-review", reportHeadline, needsReviewCount)
 	emitCkpt("done", reportDetail)
-	events.Emit(events.Phase("report", "", "done", reportDetail))
+	if !fromBundle {
+		events.Emit(events.Phase("report", "", "done", reportDetail))
+	}
 	// No second load here: coverage is the snapshot's line,
 	// the same one session report + bundle carry. Journal
 	// records written above (coverage ledger, checkpoints)
@@ -10301,7 +10800,9 @@ func cmdReport(args []string) error {
 	// manifest -- a failed bundle is named on disk, never
 	// lost in TUI stdout while the screen says ready.
 	bundleDir, bundleErr := maybeGenerateReportBundleSnapshot(args, runDir, inv.Target, "report", snapshot)
-	stampManifestReportEnd(runDir, bundleDir, bundleErr)
+	if !fromBundle {
+		stampManifestReportEnd(runDir, bundleDir, bundleErr)
+	}
 	if bundleErr != nil {
 		emitCkpt("failed", "report bundle: "+bundleErr.Error())
 		return bundleErr
@@ -10362,6 +10863,62 @@ func cmdTwin(args []string) error {
 		}
 		defer stop()
 		fmt.Printf("twin serving on http://%s (localhost only, seeded data, no real data)\n", addr)
+		// NEXT125: HTTPS/TLS surface beside HTTP. Bind failure is
+		// named and HTTP keeps serving -- a missing TLS surface
+		// must be visible, never silently half.
+		if surf, stopTLS, terr := srv.StartTLSSurface(twin.DefaultTLSPorts()); terr != nil {
+			fmt.Printf("twin tls surface NOT started: %v (TLS tools will stay starved, named)\n", terr)
+		} else {
+			defer stopTLS()
+			fmt.Printf("twin tls modern https://%s weak https://%s sni https://%s clientcert https://%s starttls smtp://%s (seeded self-signed)\n",
+				surf.Modern, surf.Weak, surf.SNI, surf.ClientCert, surf.StartTLS)
+		}
+		// NEXT126: CMS surface beside HTTP/TLS. Bind failure
+		// named, HTTP keeps serving (same rule as TLS).
+		if cms, stopCMS, cerr := srv.StartCMSSurface(twin.DefaultCMSPorts()); cerr != nil {
+			fmt.Printf("twin cms surface NOT started: %v (wpscan/wpprobe/joomscan will stay starved, named)\n", cerr)
+		} else {
+			defer stopCMS()
+			fmt.Printf("twin cms wordpress http://%s joomla http://%s (seeded fingerprint twin, not real CMS)\n",
+				cms.WordPress, cms.Joomla)
+		}
+		// NEXT137: Next.js + IIS surface beside HTTP/TLS/CMS.
+		// Bind failure named, HTTP keeps serving (same rule).
+		if ni, stopNI, nerr := srv.StartNextIISSurface(twin.DefaultNextIISPorts()); nerr != nil {
+			fmt.Printf("twin next/iis surface NOT started: %v (nextr4y/shortscan will stay starved, named)\n", nerr)
+		} else {
+			defer stopNI()
+			fmt.Printf("twin nextjs http://%s iis http://%s (seeded fingerprint twin, not real Next.js/IIS)\n",
+				ni.NextJS, ni.IIS)
+		}
+		// NEXT129: local-DNS surface beside HTTP/TLS/CMS.
+		// Primary unprivileged port (scope dns_resolvers
+		// carries it) plus an opportunistic :53 bind for
+		// port-53-only tools (dnsrecon); either failure is
+		// named, HTTP keeps serving (same rule as TLS/CMS).
+		dnsPort, derr := flagIntErr(args, "--dns-port", twin.DefaultDNSPort)
+		if derr != nil || dnsPort < 0 || dnsPort > 65535 {
+			fmt.Printf("twin dns surface NOT started: --dns-port must be 0..65535 (dns tools will stay starved, named)\n")
+		} else if dnsPort == 0 {
+			fmt.Println("twin dns surface off (--dns-port 0, dns tools will stay starved, named)")
+		} else if dnsSurf, stopDNS, dnsErr := srv.StartDNSSurfaceFull(dnsPort, true); dnsErr != nil {
+			fmt.Printf("twin dns surface NOT started: %v (dns tools will stay starved, named)\n", dnsErr)
+		} else {
+			defer stopDNS()
+			if dnsSurf.Port53 != "" {
+				fmt.Printf("twin dns %s + %s zones twin.lab,localhost (seeded authoritative, outside-zone REFUSED)\n", dnsSurf.Addr, dnsSurf.Port53)
+			} else {
+				fmt.Printf("twin dns %s zones twin.lab,localhost (seeded authoritative, outside-zone REFUSED); :53 bind unavailable: %s (dnsrecon port-53-only will degrade, named)\n", dnsSurf.Addr, dnsSurf.Port53E)
+			}
+		}
+		// NEXT138: twin whois surface (org-terms producer).
+		// Bind failure named, HTTP keeps serving (same rule).
+		if whoisAddr, stopWhois, werr := srv.StartWhoisSurface(twin.DefaultWhoisPort); werr != nil {
+			fmt.Printf("twin whois surface NOT started: %v (whois/org-terms will stay starved, named)\n", werr)
+		} else {
+			defer stopWhois()
+			fmt.Printf("twin whois %s seeded twin.lab record (scope whois_server, public registry 0)\n", whoisAddr)
+		}
 		fmt.Println("twin serving: Ctrl-C stops it")
 		quit := make(chan os.Signal, 1)
 		signal.Notify(quit, syscall.SIGINT, syscall.SIGTERM)
@@ -10381,7 +10938,7 @@ func cmdTwin(args []string) error {
 // re-confirmation, with the same sessions and the same safe probes
 // the hunt already ran.
 // Gap-fix (hunt --run): the replay inventory lives in the run dir.
-func replayReproduces(c *core.Client, url string, runDir string) (bool, string) {
+func replayReproduces(c *core.Client, url string, runDir string, opts a01.DeepReplayOpts) (bool, string) {
 	sessions, err := loadStoredSessions("config/sessions.json")
 	if err != nil {
 		return false, "replay re-run failed: " + core.Redact(err.Error())
@@ -10400,7 +10957,7 @@ func replayReproduces(c *core.Client, url string, runDir string) (bool, string) 
 	if len(live) < 2 {
 		return false, "replay cannot re-run: <2 live sessions after live-check"
 	}
-	replayed, _ := a01.DeepReplay(c, inv, live, sel)
+	replayed, _ := a01.DeepReplayWithOpts(c, inv, live, sel, opts)
 	for _, rc := range replayed {
 		if rc.URL == url {
 			return true, ""

@@ -113,8 +113,8 @@ ran, was skipped, or was blocked — with reasons. Read it with
    still need per-run `--approve` ([payloads.md](payloads.md)).
 4. **API keys** (`shikari keys list`) — optional identities for recon
    services; missing keys degrade with named reasons, not failures.
-5. **AI advisor** — optional and off by default; it advises, it never
-   overrides scope or approvals.
+5. **AI advisor** — optional and currently off; when enabled it advises
+   only, never overrides scope or approvals.
 
 ## Stuck?
 

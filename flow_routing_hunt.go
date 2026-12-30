@@ -237,7 +237,13 @@ func maybeJournalFlowRouting(runDir string, inv discovery.Inventory, args []stri
 		return nil
 	}
 	reg := tools.SeedFlowRegistry()
-	signals := flowRoutingSignals(inv, liveSessions)
+	// NEXT34: key presence ledger me bhi (bridge parity);
+	// bina iske key-gated flow key hone par bhi hamesha
+	// blocked:key-missing rehte the.
+	signals := tools.MergeFlowSignals(
+		flowRoutingSignals(inv, liveSessions),
+		flowRoutingKeySignals(),
+	)
 	approvals := flowRoutingApprovals(args)
 	decisions := tools.SelectFlows(reg, signals, tools.SelectOptions{
 		Approvals: approvals,

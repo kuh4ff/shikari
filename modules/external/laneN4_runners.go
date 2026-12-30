@@ -12,6 +12,7 @@ package external
 import (
 	"encoding/json"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -54,15 +55,36 @@ func laneN4Skip(tool, reason string, stats *LaneN4Stats) ([]core.Candidate, Lane
 	return nil, *stats, []string{reason}
 }
 
+// graphqlEndpoints mines GraphQL endpoints from inventory
+// protocol/path evidence. NEXT129 differential: it used to
+// filter param-URLs only, and the twin /graphql row carries
+// no Params, so graphw00f journalled blocked:no-surface
+// while the endpoint sat in the inventory (NEXT123 hunt).
+// In-scope only, deduped, inventory order (deep endpoint
+// before its strict negative control in twin setup).
 func graphqlEndpoints(inv discovery.Inventory, scope *core.Scope) []string {
 	var out []string
-	for _, u := range scopeParamURLs(inv, scope, 200) {
-		if strings.Contains(strings.ToLower(u), "graphql") {
-			out = append(out, u)
+	seen := map[string]bool{}
+	for _, ep := range inv.Endpoints {
+		if ep.URL == "" || seen[ep.URL] {
+			continue
 		}
-	}
-	for _, r := range scopeRoots(inv, scope) {
-		_ = r
+		isGQL := ep.Protocol == "graphql" ||
+			strings.Contains(strings.ToLower(ep.Path), "graphql")
+		if !isGQL {
+			continue
+		}
+		if scope != nil {
+			host := ep.Subdomain
+			if u, err := url.Parse(ep.URL); err == nil && u.Hostname() != "" {
+				host = u.Hostname()
+			}
+			if !scope.HostAllowed(host) {
+				continue
+			}
+		}
+		seen[ep.URL] = true
+		out = append(out, ep.URL)
 	}
 	return out
 }
@@ -102,6 +124,9 @@ func RunLaneN4Tool(tool string, inv discovery.Inventory, scope *core.Scope, appr
 	}
 	roots := scopeRoots(inv, scope)
 	var argv []string
+	var extraArgv [][]string // NEXT129: per-endpoint runs (deep+strict)
+	var extraTargets []string
+	var extraOutFiles []string // NEXT137: per-run output file (corsy)
 	var target string
 	outFile := filepath.Join(outDir, tool+"-output.txt")
 	switch tool {
@@ -111,19 +136,50 @@ func RunLaneN4Tool(tool string, inv discovery.Inventory, scope *core.Scope, appr
 			return laneN4Skip(tool, tool+": blocked:no-surface - no GraphQL endpoint in inventory", &stats)
 		}
 		target = eps[0]
-		if tool == "graphw00f" {
-			argv = []string{bin, "-d", "-t", target}
-		} else if tool == "graphql-cop" {
-			argv = []string{bin, "-t", target, "-o", "json"} // graphql-cop has no --format; -o/--output (lab --help 24 Dec 2026)
+		if tool == "graphw00f" || tool == "graphql-cop" {
+			// Per-endpoint tailored: every mined endpoint is
+			// measured (cap 4, named in summary targets), so
+			// a hardened strict endpoint is a counted
+			// negative beside the deep one, not invisible.
+			mkArgv := func(ep string) []string {
+				if tool == "graphw00f" {
+					return []string{bin, "-d", "-t", ep}
+				}
+				return []string{bin, "-t", ep, "-o", "json"} // graphql-cop has no --format; -o/--output (lab --help 24 Dec 2026)
+			}
+			argv = mkArgv(target)
+			for _, ep := range eps[1:] {
+				if len(extraArgv) >= 3 {
+					break
+				}
+				extraArgv = append(extraArgv, mkArgv(ep))
+				extraTargets = append(extraTargets, ep)
+			}
 		} else {
-			argv = []string{bin, target, "-o", outFile}
+			// clairvoyance: first endpoint only (wordlist
+			// schema reconstruction is the expensive arm),
+			// concurrency pinned 1 per pipelines contract.
+			argv = []string{bin, target, "-o", outFile, "--concurrent-requests", "1"}
 		}
 	case "corsy":
 		if len(roots) == 0 {
 			return laneN4Skip(tool, tool+": no in-scope roots in the inventory", &stats)
 		}
+		// NEXT137 per-root tailored: roots[0] sorted pehla
+		// root tha (twin me WordPress 18081), asal API surface
+		// wala root kabhi measure hi nahi hua. Har root cap 4,
+		// har run ki apni output file, negative counted.
 		target = roots[0]
 		argv = []string{bin, "-u", target, "-o", outFile}
+		for i, root := range roots[1:] {
+			if len(extraArgv) >= 3 {
+				break
+			}
+			xout := filepath.Join(outDir, fmt.Sprintf("%s-output-%d.txt", tool, i+1))
+			extraArgv = append(extraArgv, []string{bin, "-u", root, "-o", xout})
+			extraTargets = append(extraTargets, root)
+			extraOutFiles = append(extraOutFiles, xout)
+		}
 	case "wafw00f":
 		if len(roots) == 0 {
 			return laneN4Skip(tool, tool+": no in-scope roots in the inventory", &stats)
@@ -195,7 +251,7 @@ func RunLaneN4Tool(tool string, inv discovery.Inventory, scope *core.Scope, appr
 	default:
 		return laneN4Skip(tool, tool+": unknown laneN4 tool", &stats)
 	}
-	stats.Targets = []string{target}
+	stats.Targets = append([]string{target}, extraTargets...)
 	out, _, timedOut, err := runReconWithStrategy("", 10*time.Minute, -1, strat, argv...)
 	// next2 failed-1 root-cause: xsstrike crashes with
 	// "Unable to connect" + ValueError when its first probe
@@ -219,11 +275,34 @@ func RunLaneN4Tool(tool string, inv discovery.Inventory, scope *core.Scope, appr
 	if err != nil && strings.TrimSpace(raw) == "" {
 		return laneN4Skip(tool, fmt.Sprintf("%s: %s failed on %s: %v", tool, bin, target, err), &stats)
 	}
-	flow := tools.ToolFlow{ID: tool + ".laneN4", Parser: "parseLaneN4", Gate: "auto"}
+	// NEXT123: ".laneN4" uppercase suffix failed flowShapeGap
+	// id validation, so every laneN4 runner parse was
+	// shape-invalid records 0 (wafw00f live proof). Lowercase.
+	flow := tools.ToolFlow{ID: tool + ".lanen4", Parser: "parseLaneN4", Gate: "auto"}
 	if laneN4ApproveTools[tool] {
 		flow.Gate = "approve:payloads"
 	}
 	res := tools.ParseFlowOutput(tool, flow, raw)
+	// NEXT129 per-endpoint runs: parse each endpoint's own
+	// output (two graphql-cop JSON documents concatenated
+	// would parse as neither) and merge records; a failed
+	// extra endpoint is named, never silently dropped.
+	var extraNotes []string
+	for i, xargv := range extraArgv {
+		xout, _, xTimedOut, xerr := runReconWithStrategy("", 10*time.Minute, -1, strat, xargv...)
+		xraw := string(xout)
+		if i < len(extraOutFiles) {
+			if data, rerr := os.ReadFile(extraOutFiles[i]); rerr == nil && len(data) > 0 {
+				xraw += "\n" + string(data)
+			}
+		}
+		if xTimedOut || (xerr != nil && strings.TrimSpace(xraw) == "") {
+			extraNotes = append(extraNotes, fmt.Sprintf("%s: extra endpoint %s degraded (timeout=%v err=%v), negative not counted", tool, extraTargets[i], xTimedOut, xerr))
+			continue
+		}
+		xres := tools.ParseFlowOutput(tool, flow, xraw)
+		res.Records = append(res.Records, xres.Records...)
+	}
 	stats.Parse = res.Status
 	stats.Records = len(res.Records)
 	var cands []core.Candidate
@@ -249,11 +328,14 @@ func RunLaneN4Tool(tool string, inv discovery.Inventory, scope *core.Scope, appr
 	if werr := writeReconSummary(outDir, tool+".json", summary); werr != nil {
 		return cands, stats, []string{fmt.Sprintf("%s: could not write %s.json: %v", tool, tool, werr)}
 	}
-	if res.Status == tools.FlowParseDegradedEmpty {
+	if res.Status == tools.FlowParseDegradedEmpty && len(res.Records) == 0 {
 		stats.Reason = tool + ": degraded-empty output, not a clean result"
-		return cands, stats, []string{stats.Reason}
+		return cands, stats, append([]string{stats.Reason}, extraNotes...)
 	}
-	return cands, stats, nil
+	if len(res.Records) > 0 && res.Status == tools.FlowParseDegradedEmpty {
+		stats.Parse = "parsed"
+	}
+	return cands, stats, extraNotes
 }
 
 func toolBinary(tool string) string {

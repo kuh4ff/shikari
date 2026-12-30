@@ -881,7 +881,7 @@ func runToolCmdDirHard(outDir, name, dir string, timeoutSec, hardCapSec int, std
 	// UnicodeEncodeError on non-ASCII URLs (uro 0.144,
 	// Arabic-char path). Force UTF-8 for every tool child;
 	// non-python tools ignore these variables.
-	cmd.Env = toolChildEnv(os.Environ())
+	cmd.Env = toolChildEnvFor(name, os.Environ())
 	cmd.WaitDelay = 5 * time.Second // bound pipe wait after kill (grandchild-held pipes hung suites)
 	// Lane C zombie fix: tree lifetime, not direct-child
 	// only. PrepareContext makes ctx cancel kill the whole
@@ -896,9 +896,23 @@ func runToolCmdDirHard(outDir, name, dir string, timeoutSec, hardCapSec int, std
 	if stdin != "" {
 		cmd.Stdin = strings.NewReader(stdin)
 	}
-	raw := openRawStream(outDir, name)
-	if raw != nil {
-		defer raw.Close()
+	// NEXT131: secret-bearing mode raw kabhi disk par
+	// nahi -- trufflehog lab hunt me raw/<tool>.out me
+	// secret-shaped value gaya aur report bundle
+	// redaction scan fail hua. Placeholder note hi
+	// likhta hai; in-memory buffer parser ke liye waisa
+	// hi hai, journal excerpt hash-only pehle se hai.
+	var raw *os.File
+	if core.SensitiveToolOutputMode(name, append([]string{name}, args...)) {
+		if f := openRawStream(outDir, name); f != nil {
+			_, _ = f.WriteString("[suppressed: secret-bearing tool output, raw kabhi disk par nahi]\n")
+			_ = f.Close()
+		}
+	} else {
+		raw = openRawStream(outDir, name)
+		if raw != nil {
+			defer raw.Close()
+		}
 	}
 	var mu sync.Mutex
 	var buf bytes.Buffer
@@ -1077,14 +1091,57 @@ func pipelineDriftNote(name string, args []string) string {
 // cp1252 stdout UnicodeEncodeError on non-ASCII URLs).
 // Existing values are replaced, never duplicated.
 func toolChildEnv(env []string) []string {
-	out := make([]string, 0, len(env)+2)
+	return toolChildEnvFor("", env)
+}
+
+// toolChildEnvFor adds NEXT131 offline egress pins: the
+// staged SAST/supply tools must not phone home for a DB
+// or module fetch during an offline scan (lane A argv
+// header named this runner duty; it was unimplemented).
+// grype/syft update checks are env-only switches;
+// gosec/govulncheck module fetch is GOPROXY. An absent
+// grype DB then fails by name, never a silent download.
+// Operator-set values are replaced for these tools: an
+// offline flow's no-egress contract outranks ambient env.
+func toolChildEnvFor(name string, env []string) []string {
+	pins := map[string]string{}
+	switch strings.ToLower(strings.TrimSpace(name)) {
+	case "grype":
+		pins["GRYPE_DB_AUTO_UPDATE"] = "false"
+		pins["GRYPE_CHECK_FOR_APP_UPDATE"] = "false"
+	case "syft":
+		pins["SYFT_CHECK_FOR_APP_UPDATE"] = "false"
+	case "gosec", "govulncheck":
+		pins["GOPROXY"] = "off"
+		pins["GOSUMDB"] = "off"
+	}
+	out := make([]string, 0, len(env)+2+len(pins))
 	for _, kv := range env {
 		if strings.HasPrefix(kv, "PYTHONUTF8=") || strings.HasPrefix(kv, "PYTHONIOENCODING=") {
 			continue
 		}
+		skip := false
+		for k := range pins {
+			if strings.HasPrefix(kv, k+"=") {
+				skip = true
+				break
+			}
+		}
+		if skip {
+			continue
+		}
 		out = append(out, kv)
 	}
-	return append(out, "PYTHONUTF8=1", "PYTHONIOENCODING=utf-8")
+	out = append(out, "PYTHONUTF8=1", "PYTHONIOENCODING=utf-8")
+	keys := make([]string, 0, len(pins))
+	for k := range pins {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	for _, k := range keys {
+		out = append(out, k+"="+pins[k])
+	}
+	return out
 }
 
 // classifyToolFailure names the blocked class of a failed

@@ -440,7 +440,11 @@ func flowSurfaceNA(tool string, in tools.FlowArgvInput, targetHost string) (stri
 			return "not-applicable", tool + ": domain-enumeration tool, target " + host + " is an IP literal -- no domain surface to enumerate (not covered, not a failure)"
 		}
 	case "whois":
-		if ip != nil && (ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast()) {
+		// NEXT138: scope-configured whois server ho to IP
+		// target par bhi named in-scope domain ka record
+		// usi server se milta hai -- NA nahi.
+		if ip != nil && (ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast()) &&
+			strings.TrimSpace(in.WhoisServer) == "" {
 			return "not-applicable", "whois: " + host + " is a private/loopback IP -- no registry record exists (not covered, not a failure)"
 		}
 	case "sslscan", "testssl", "openssl", "sslyze":

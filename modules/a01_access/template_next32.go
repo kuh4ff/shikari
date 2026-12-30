@@ -75,37 +75,87 @@ func sendMethodGuest(c *core.Client, cand IDORCandidate, pairID string, approved
 // concrete POST/PUT/PATCH object row) using its recorded
 // method. Only called behind ApproveWrite; DELETE never reaches
 // here (refused by design in the caller).
-func probeMethodWrite(c *core.Client, cand IDORCandidate, a, b core.Session) (PairResult, string) {
+//
+// NEXT34: owner re-read snapshots bracket the writes
+// against the inventoried GET object row, so a 204/empty
+// cross acceptance can be proven or denied by effect delta
+// (judgeEffect) instead of staying forever uncertain.
+// NEXT35: with a read-back row the cross write is bracketed
+// FIRST between two denied-guest churn controls and the
+// owner write runs last, so an idempotent flip is no longer
+// consumed by the owner baseline (effect_next34.go).
+// Snapshots are read-only GETs as the owner; the only extra
+// writes are the second guest control and judgeEffect's
+// signal-2 repeat, behind this same approve gate.
+func probeMethodWrite(c *core.Client, cand IDORCandidate, opts DeepReplayOpts, a, b core.Session, readback readbackIndex) (PairResult, string, []MatrixCellRecord) {
 	method := methodOf(cand.Endpoint)
 	pairID := pairIDFor(method+" "+cand.Endpoint.URL, a.Role, b.Role)
 	pr := PairResult{A: a.Role, B: b.Role, Control: "no-baseline", PairID: pairID, Verdict: "uncertain"}
+	// NEXT37: object row, else inventoried collection
+	// list row (own-row extract, listreadback_next37.go).
+	// A list target brackets cross-first only when the
+	// pre snapshot actually holds the own row; absent
+	// row keeps owner-first and judgeEffect names the
+	// list read-back unavailable, never whole-list delta.
+	tgt := readback.forWriteTarget(cand.Endpoint.URL)
+	readbackURL := tgt.url
+	if readbackURL != "" && (!tgt.list || snapEffectTarget(c, tgt, a, pairID).ok) {
+		// NEXT35 cross-first bracket (effect_next34.go):
+		// owner-first consumed idempotent flips before the
+		// cross write could show a delta. Guest-control,
+		// cross, guest-control, owner acceptance last —
+		// all behind this same approve gate, own harvested
+		// object only. No read-back row keeps owner-first
+		// below (effect proof impossible there anyway).
+		return probeMethodWriteCrossFirst(c, cand, opts, a, b, tgt, pairID)
+	}
+	pre := snapEffectTarget(c, tgt, a, pairID)
 	base, err := sendMethodAs(c, cand, a, pairID, "baseline-a", true)
+	emitSwapObservation(opts, cand, core.ProfileRoleFor(a.Role), "baseline", base)
 	if err != nil || !isSuccessStatus(base.Status) || core.IsBlocked(base) {
 		if err == nil {
 			pr.ABase = base.Status
 		}
 		pr.Note = fmt.Sprintf("%s owner baseline HTTP %d not a success - write surface not proven accepted for owner, named uncertain (no-baseline), status alone never leaks", method, pr.ABase)
-		return pr, ""
+		return pr, "", nil
 	}
 	pr.ABase = base.Status
+	postOwner := snapEffectTarget(c, tgt, a, pairID)
 	other, err := sendMethodAs(c, cand, b, pairID, "swapped-b", true)
+	emitSwapObservation(opts, cand, core.ProfileRoleFor(b.Role), "probe", other)
 	if err != nil {
 		pr.Note = method + " cross probe errored"
-		return pr, base.Body
+		return pr, base.Body, nil
 	}
 	pr.BCross = other.Status
+	postCross := snapEffectTarget(c, tgt, a, pairID)
 	guestStatus, guestBody := 0, ""
-	if guest, gerr := sendMethodGuest(c, cand, pairID, true); gerr == nil && !core.IsBlocked(guest) {
-		guestStatus, guestBody = guest.Status, guest.Body
+	if guest, gerr := sendMethodGuest(c, cand, pairID, true); gerr == nil {
+		emitSwapObservation(opts, cand, "anon", "baseline", guest)
+		if !core.IsBlocked(guest) {
+			guestStatus, guestBody = guest.Status, guest.Body
+		}
 	}
+	pr.GuestStatus = guestStatus
+	postGuest := snapEffectTarget(c, tgt, a, pairID)
 	if isEmptySuccess(base) {
 		// NEXT33: 204/empty-body write surface (share-create
 		// class). Cross + guest already probed above behind
 		// the approve gate; classify by differential. Status
-		// alone never leaks, no candidate without body/effect
-		// proof (uncertain_next33.go).
+		// alone never leaks. NEXT34: judgeEffect then tries
+		// the effect re-read proof (two-signal delta + guest
+		// clean control) or names the exact wajah it cannot.
 		classifyEmptyBaseline(&pr, method+" template-write", base, other, guestStatus, guestBody, a.Markers)
-		return pr, base.Body
+		cells := judgeEffect(c, &pr, effectProbe{
+			label: method + " template-write", endpointURL: cand.Endpoint.URL,
+			readbackURL: readbackURL, readback: tgt, owner: a, cross: b, pairID: pairID,
+			pre: pre, postOwner: postOwner, postCross: postCross, postGuest: postGuest,
+			guestStatus: guestStatus,
+			repeatCross: func() (*core.Result, error) {
+				return sendMethodAs(c, cand, b, pairID, "swapped-b", true)
+			},
+		})
+		return pr, base.Body, cells
 	}
 	sem := authz.SemanticVerdict(authz.SemanticInput{
 		BaselineStatus: base.Status, BaselineBody: base.Body,
@@ -128,5 +178,90 @@ func probeMethodWrite(c *core.Client, cand IDORCandidate, a, b core.Session) (Pa
 		}
 		pr.Note = method + " template-write: " + sem.Reason
 	}
-	return pr, base.Body
+	return pr, base.Body, nil
+}
+
+// probeMethodWriteCrossFirst is the NEXT35 sequence for
+// write rows with an inventoried read-back row. The owner
+// write runs last: if it fails, the pair is named uncertain
+// (no-baseline) and the already-probed cross/guest attempts
+// are named in the note, never dressed as a leak. A
+// non-empty owner body still feeds the semantic verdict
+// with the captured cross/guest bodies.
+func probeMethodWriteCrossFirst(c *core.Client, cand IDORCandidate, opts DeepReplayOpts, a, b core.Session, tgt readbackTarget, pairID string) (PairResult, string, []MatrixCellRecord) {
+	method := methodOf(cand.Endpoint)
+	pr := PairResult{A: a.Role, B: b.Role, Control: "no-baseline", PairID: pairID, Verdict: "uncertain"}
+	pre := snapEffectTarget(c, tgt, a, pairID)
+	guestPreCode, guestPreBody := 0, ""
+	if guest, gerr := sendMethodGuest(c, cand, pairID, true); gerr == nil && !core.IsBlocked(guest) {
+		guestPreCode, guestPreBody = guest.Status, guest.Body
+	}
+	postGuestPre := snapEffectTarget(c, tgt, a, pairID)
+	other, err := sendMethodAs(c, cand, b, pairID, "swapped-b", true)
+	emitSwapObservation(opts, cand, core.ProfileRoleFor(b.Role), "probe", other)
+	if err != nil {
+		pr.Note = method + " cross probe errored (cross-first bracket)"
+		return pr, "", nil
+	}
+	pr.BCross = other.Status
+	postCross := snapEffectTarget(c, tgt, a, pairID)
+	guestStatus, guestBody := 0, ""
+	if guest, gerr := sendMethodGuest(c, cand, pairID, true); gerr == nil {
+		emitSwapObservation(opts, cand, "anon", "baseline", guest)
+		if !core.IsBlocked(guest) {
+			guestStatus, guestBody = guest.Status, guest.Body
+		}
+	}
+	if guestStatus == 0 {
+		guestStatus, guestBody = guestPreCode, guestPreBody
+	}
+	pr.GuestStatus = guestStatus
+	postGuest := snapEffectTarget(c, tgt, a, pairID)
+	base, err := sendMethodAs(c, cand, a, pairID, "baseline-a", true)
+	emitSwapObservation(opts, cand, core.ProfileRoleFor(a.Role), "baseline", base)
+	if err != nil || !isSuccessStatus(base.Status) || core.IsBlocked(base) {
+		if err == nil {
+			pr.ABase = base.Status
+		}
+		pr.Note = fmt.Sprintf("%s owner baseline HTTP %d not a success - write surface not proven accepted for owner, named uncertain (no-baseline); cross HTTP %d and guest HTTP %d were probed first behind the approve gate (cross-first bracket), status alone never leaks", method, pr.ABase, pr.BCross, guestStatus)
+		return pr, "", nil
+	}
+	pr.ABase = base.Status
+	postOwner := snapEffectTarget(c, tgt, a, pairID)
+	if isEmptySuccess(base) {
+		classifyEmptyBaseline(&pr, method+" template-write", base, other, guestStatus, guestBody, a.Markers)
+		cells := judgeEffect(c, &pr, effectProbe{
+			label: method + " template-write", endpointURL: cand.Endpoint.URL,
+			readbackURL: tgt.url, readback: tgt, owner: a, cross: b, pairID: pairID,
+			crossFirst: true, pre: pre, postGuestPre: postGuestPre,
+			postOwner: postOwner, postCross: postCross, postGuest: postGuest,
+			guestStatus: guestStatus, guestPreCode: guestPreCode,
+			repeatCross: func() (*core.Result, error) {
+				return sendMethodAs(c, cand, b, pairID, "swapped-b", true)
+			},
+		})
+		return pr, base.Body, cells
+	}
+	sem := authz.SemanticVerdict(authz.SemanticInput{
+		BaselineStatus: base.Status, BaselineBody: base.Body,
+		CrossStatus: other.Status, CrossBody: other.Body,
+		GuestStatus: guestStatus, GuestBody: guestBody,
+		SeededMarkers: a.Markers, ObjectKnown: true,
+	})
+	pr.Verdict, pr.Similarity, pr.MarkerHit = sem.Verdict, sem.Similarity, sem.MarkerHit
+	switch sem.Verdict {
+	case "leak":
+		pr.Control, pr.Leak = "passed", true
+		pr.Note = method + " template-write: " + sem.Reason + "; guest control passes; own harvested object only, literal {id} never probed"
+	case "enforced":
+		pr.Control, pr.Note = "b-refused", method+" template-write: "+sem.Reason
+	default:
+		if sem.Public {
+			pr.Control = "public-endpoint"
+		} else {
+			pr.Control = "uncertain"
+		}
+		pr.Note = method + " template-write: " + sem.Reason
+	}
+	return pr, base.Body, nil
 }

@@ -181,6 +181,33 @@ func allApprovals() map[string]bool {
 // 24->23 (f3 auto, f2 approve:bruteforce waisa hi),
 // windows no-wsl 24->22, wsl 44->42. Approve 135 /
 // manual 38 unchanged -- gate sacred proof.
+// NEXT35 (27 Dec): cewl.f1 offline-jhooth fix -- live
+// spider ab phase discover + offline:false hai, isliye
+// executor me offline-built ginne ke bajaye lease-
+// uncovered named hai (spider graph unbounded, lease
+// proof nahi). Har linux/wsl scenario built -1,
+// lease-uncovered +1 (all-approve linux 40->41 sach,
+// fake se ghata nahi); windows no-wsl waisa hi (cewl
+// wsl platform gap pehle se tha). Approve 135 / manual
+// 38 unchanged -- gate sacred proof.
+// NEXT117 (28 Dec): sigsubs f2 -sE exact passive shape
+// + subjs f1 bounded-stdin extraction variant cover
+// (lab/help proof core/tool_budget_next117.go), lease
+// 47->45 all-approve, auto 29->27; massdns + subjs f2
+// honest named. Approve 136/manual 37 unchanged.
+// NEXT37 (27 Dec): subjs f1/f2 + paramspider f1/f2
+// offline-jhooth fix -- live fetch/archive query ab
+// offline:false, lease-uncovered named (41->45 sach,
+// fake se ghata nahi). Linux/wsl built -4, lease +4;
+// auto built 238->234 lease 24->28. Approve 135 /
+// manual 38 unchanged -- gate sacred proof.
+// NEXT147 (30 Dec): lease AK4 chaaron proof-band
+// (dnsrecon f1/f2 counting, jwt_tool f2 -rt 60, subjs f2
+// bounded-stdin builder sach) -- all-approve lease
+// 45->41 (= HF 41), built 347->351; auto 27->25 built
+// 234->236 (dnsrecon f2 + subjs f2 auto); windows
+// no-wsl lease 25->23 (dnsrecon WSL-side platform).
+// Approve 136/manual 37 unchanged -- gate sacred proof.
 func TestFlowExecClassifyCounts(t *testing.T) {
 	scenarios := []struct {
 		name  string
@@ -188,33 +215,33 @@ func TestFlowExecClassifyCounts(t *testing.T) {
 		built int
 		gaps  map[string]int
 	}{
-		{"auto-only linux", func(r *FlowExecRequest) {}, 239, map[string]int{"approve-required": 135, "lease-uncovered": 23, "manual": 38, "missing-input": 7, "secret-input": 1}},
+		{"auto-only linux", func(r *FlowExecRequest) {}, 236, map[string]int{"approve-required": 136, "lease-uncovered": 25, "manual": 37, "missing-input": 7, "no-builder": 1, "secret-input": 1}},
 		{"all-approve confirmed linux allowUnverified", func(r *FlowExecRequest) {
 			r.Approvals = allApprovals()
 			r.ApproveConfirmed = true
 			r.AllowUnverified = true
-		}, 352, map[string]int{"lease-uncovered": 40, "manual": 38, "missing-input": 11, "platform": 1, "secret-input": 1}},
+		}, 351, map[string]int{"lease-uncovered": 41, "manual": 37, "missing-input": 11, "no-builder": 1, "platform": 1, "secret-input": 1}},
 		{"all-approve confirmed linux verified-only", func(r *FlowExecRequest) {
 			r.Approvals = allApprovals()
 			r.ApproveConfirmed = true
-		}, 348, map[string]int{"flags-unverified": 4, "lease-uncovered": 40, "manual": 38, "missing-input": 11, "platform": 1, "secret-input": 1}},
+		}, 347, map[string]int{"flags-unverified": 5, "lease-uncovered": 40, "manual": 37, "missing-input": 11, "no-builder": 1, "platform": 1, "secret-input": 1}},
 		{"all-approve NOT confirmed linux allowUnverified", func(r *FlowExecRequest) {
 			r.Approvals = allApprovals()
 			r.AllowUnverified = true
-		}, 239, map[string]int{"approve-required": 135, "lease-uncovered": 23, "manual": 38, "missing-input": 7, "secret-input": 1}},
+		}, 236, map[string]int{"approve-required": 136, "lease-uncovered": 25, "manual": 37, "missing-input": 7, "no-builder": 1, "secret-input": 1}},
 		{"all-approve confirmed windows no-wsl allowUnverified", func(r *FlowExecRequest) {
 			r.Approvals = allApprovals()
 			r.ApproveConfirmed = true
 			r.AllowUnverified = true
 			r.GOOS = "windows"
-		}, 270, map[string]int{"lease-uncovered": 22, "manual": 38, "missing-input": 4, "platform": 108, "secret-input": 1}},
+		}, 269, map[string]int{"lease-uncovered": 23, "manual": 37, "missing-input": 4, "platform": 109, "secret-input": 1}},
 		{"all-approve confirmed windows wsl allowUnverified", func(r *FlowExecRequest) {
 			r.Approvals = allApprovals()
 			r.ApproveConfirmed = true
 			r.AllowUnverified = true
 			r.GOOS = "windows"
 			r.WSLAvailable = true
-		}, 352, map[string]int{"lease-uncovered": 41, "manual": 38, "missing-input": 11, "secret-input": 1}},
+		}, 351, map[string]int{"lease-uncovered": 42, "manual": 37, "missing-input": 11, "no-builder": 1, "secret-input": 1}},
 	}
 	for _, sc := range scenarios {
 		req := fullFlowExecTemplate()
@@ -355,7 +382,7 @@ func TestFlowExecAuditDimensions(t *testing.T) {
 	// Pinned audit numbers (distinct, deduped): seed shape,
 	// executor-built collapse, builder-built collapse.
 	if len(toolsSeen) != 152 || gateCount["auto"] != 274 ||
-		gateCount[tools.FlowGateManual] != 38 || len(approveClass) != 12 ||
+		gateCount[tools.FlowGateManual] != 37 || len(approveClass) != 12 ||
 		platformFlows["wsl"] != 137 || platformFlows["either"] != 306 ||
 		len(builderFlows) != 46 {
 		t.Fatalf("seed shape drift: tools=%d gates=%v approveClasses=%d platform=%v builders=%d",
@@ -392,8 +419,31 @@ func TestFlowExecAuditDimensions(t *testing.T) {
 	// argv, lease-covered +1, lease-uncovered 41->40.
 	// NEXT21 ffuf -noninteractive: one argv split from its
 	// dup group (distinct 186->187, dup flows 246->245).
-	if cls.Built != 352 || len(argvSeen) != 187 || dupGroups != 80 || dupFlows != 245 ||
-		offlineBuilt != 72 || leaseBuilt != 281 || len(binaryMismatch) != 13 {
+	// NEXT35 cewl.f1 offline-jhooth fix: built 352->351,
+	// distinct argv 187->186, offline-built 72->71,
+	// lease-covered 281 waisa hi (cewl lease-uncovered
+	// named, cover daava nahi).
+	// NEXT37 subjs/paramspider offline-jhooth: built
+	// 351->347, distinct 186->184, dup 80/245->78/241,
+	// offline-built 71->67, lease-covered 281 waisa.
+	// NEXT39 openssl.f3 offline-jhooth: built 347->346
+	// (no-builder named gap +1, lease-uncovered 45 waisa),
+	// dup 78/241->78/240, offline-built 67->66,
+	// lease-covered 281->280 (jhootha cover hata),
+	// binaryMismatch 13->14 (testssl.sh title-sach).
+	// NEXT114 getJS complete + ferox depth/resume distinct
+	// argv: distinct 184->187, dup 78/240->76/235.
+	// NEXT117: sigsubs f2 + subjs f1 built (distinct
+	// argv +2, lease-covered +2, dup waisa hi).
+	// NEXT116 P2: assetfinder/sigsubs/subEX/urlfinder
+	// variant argv distinct +3, dup -3/-7; sigsubs f2
+	// -sE lease derivation absent named (built -1,
+	// lease-uncovered 45->47 massdns conversion ke saath,
+	// manual 38->37, approve-required 135->136).
+	// NEXT147 AK4: built 347->351, distinct argv 192->195,
+	// dup 73/228->74/230, lease-covered 281->285.
+	if cls.Built != 351 || len(argvSeen) != 195 || dupGroups != 74 || dupFlows != 230 ||
+		offlineBuilt != 66 || leaseBuilt != 285 || len(binaryMismatch) != 14 {
 		t.Fatalf("executor-built drift: built=%d distinctArgv=%d dup=%d/%d offline=%d lease=%d binaryMismatch=%d",
 			cls.Built, len(argvSeen), dupGroups, dupFlows, offlineBuilt, leaseBuilt, len(binaryMismatch))
 	}
@@ -406,7 +456,7 @@ func TestFlowExecAuditDimensions(t *testing.T) {
 	// Hunt-next7 merge: interactsh argv ab banta hi nahi
 	// (bina OAST missing-input) — builder distinct
 	// 213->212, dup 91/274->90/271.
-	if len(allArgv) != 213 || dg != 90 || df != 270 { // NEXT21 ffuf split
+	if len(allArgv) != 221 || dg != 85 || df != 257 { // NEXT147 jwt argv -rt dup merge + subjs live variant
 		t.Fatalf("builder collapse drift: distinctArgv=%d dupGroups=%d dupFlows=%d", len(allArgv), dg, df)
 	}
 	for _, e := range dupExamples {

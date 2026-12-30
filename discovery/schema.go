@@ -21,6 +21,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/url"
+	"regexp"
 	"sort"
 	"strings"
 
@@ -155,6 +156,10 @@ func RunSchemaDiscovery(c *core.Client, s *core.Scope, bus *core.Bus, inv *Inven
 	type roleOp struct {
 		op   schema.Operation
 		role string
+		// gqlPath (NEXT144): asal GraphQL path jahan schema
+		// mila (/api/graphql) -- field galat endpoint se
+		// na jude, hardcode /graphql khatm.
+		gqlPath string
 	}
 	var allOps []roleOp
 	withheld := map[string]bool{}
@@ -205,11 +210,14 @@ func RunSchemaDiscovery(c *core.Client, s *core.Scope, bus *core.Bus, inv *Inven
 			paths = graphQLCandidatePaths
 		}
 		for _, gp := range paths {
-			ops, status := fetchGraphQLSchema(c, s, base+gp, baseOpts)
+			ops, status, truncated := fetchGraphQLSchema(c, s, base+gp, baseOpts)
+			if truncated {
+				res.Notes = append(res.Notes, "graphql introspection response 4MiB cap par kata (truncation named; field gin-ti kam ho sakti hai, field 0 jhootha nahi)")
+			}
 			if status == 200 && len(ops) > 0 {
 				res.GraphQLFound++
 				for _, op := range ops {
-					allOps = append(allOps, roleOp{op: op, role: baseOpts.Role})
+					allOps = append(allOps, roleOp{op: op, role: baseOpts.Role, gqlPath: gp})
 				}
 				break // one GraphQL endpoint per base
 			}
@@ -231,11 +239,11 @@ func RunSchemaDiscovery(c *core.Client, s *core.Scope, bus *core.Bus, inv *Inven
 			seenOp[ro.op.Key()] = true
 			res.Ops = append(res.Ops, ro.op)
 		}
-		if seen[ro.op.Key()+"|"+ro.role] {
+		if seen[ro.op.Key()+"|"+ro.role+"|"+ro.gqlPath] {
 			continue
 		}
-		seen[ro.op.Key()+"|"+ro.role] = true
-		added := addSchemaOperation(inv, s, ro.op, ro.role)
+		seen[ro.op.Key()+"|"+ro.role+"|"+ro.gqlPath] = true
+		added := addSchemaOperation(inv, s, ro.op, ro.role, ro.gqlPath)
 		if added {
 			res.EndpointsAdded++
 		} else {
@@ -294,7 +302,11 @@ func fetchSchemaBody(c *core.Client, s *core.Scope, rawURL string, opts SchemaOp
 // The POST is read-only schema discovery, engine-approved only
 // when the caller passed Approved (--approve graphql); scope
 // guard + rate limiter still apply inside the client.
-func fetchGraphQLSchema(c *core.Client, s *core.Scope, rawURL string, opts SchemaOptions) ([]schema.Operation, int) {
+// fetchGraphQLSchema ka teesra return truncated hai
+// (NEXT144): body 4 MiB cap (PostJSONFullWithHeaders) ke
+// barabar/zyada ho to kata hua ho sakta hai -- caller note
+// named karta hai, "field 0" jhootha nahi banta.
+func fetchGraphQLSchema(c *core.Client, s *core.Scope, rawURL string, opts SchemaOptions) ([]schema.Operation, int, bool) {
 	payload, _ := json.Marshal(map[string]string{"query": schema.IntrospectionQuery})
 	headers := map[string]string{"Content-Type": "application/json"}
 	for k, v := range opts.Headers {
@@ -302,19 +314,24 @@ func fetchGraphQLSchema(c *core.Client, s *core.Scope, rawURL string, opts Schem
 	}
 	res, err := c.PostJSONFullWithHeaders(rawURL, payload, headers, true)
 	if err != nil || res == nil {
-		return nil, 0
+		return nil, 0, false
 	}
+	truncated := len(res.Body) >= 4*1024*1024
 	if res.Status != 200 {
-		return nil, res.Status
+		return nil, res.Status, truncated
 	}
-	return schema.ParseGraphQLIntrospection(res.Body), res.Status
+	return schema.ParseGraphQLIntrospection(res.Body), res.Status, truncated
 }
 
 // addSchemaOperation merges one operation into the inventory:
 // method-correct row, query+path params as injectable points,
 // body fields as JSONFields, security -> Auth, role tagged.
 // Returns true when a new row was added.
-func addSchemaOperation(inv *Inventory, s *core.Scope, op schema.Operation, role string) bool {
+// gqlPath asal GraphQL path hai (NEXT144); khaali ho to
+// SDL raasta hai -- maujud graphql row se jodo, na mile to
+// /graphql row source named (graphql-sdl:path-assumed) ke
+// saath, andaza sach nahi.
+func addSchemaOperation(inv *Inventory, s *core.Scope, op schema.Operation, role, gqlPath string) bool {
 	base := ""
 	if bases := s.CrawlBases(); len(bases) > 0 {
 		base = strings.TrimSuffix(bases[0], "/")
@@ -329,18 +346,52 @@ func addSchemaOperation(inv *Inventory, s *core.Scope, op schema.Operation, role
 	path := op.Path
 	method := strings.ToUpper(op.Method)
 	proto := "rest"
+	var gqlFields []GraphQLField
+	pathAssumed := false
 	if op.Protocol == "graphql" {
 		proto = "graphql"
-		path = "/graphql"
 		method = "POST"
+		// NEXT144: asal path thread; SDL bina path ke
+		// maujud graphql row dhoondho, warna /graphql
+		// assumed named.
+		path = gqlPath
+		if path == "" {
+			for _, ep := range inv.Endpoints {
+				if ep.Protocol == "graphql" && endpointHost(ep) == strings.ToLower(u.Hostname()) {
+					path = ep.Path
+					break
+				}
+			}
+		}
+		if path == "" {
+			path = "/graphql"
+			pathAssumed = true
+		}
+		field := GraphQLField{Name: op.Path, Kind: method, Deprecated: op.Deprecated, Source: op.Source}
+		// Kind QUERY|MUTATION hai; method yahan POST ban
+		// chuka hai isliye op.Method se lo.
+		field.Kind = strings.ToUpper(op.Method)
+		for _, p := range op.Params {
+			if p.In == "graphql-arg" {
+				field.Args = append(field.Args, GraphQLArg{Name: p.Name, Type: p.Type, Required: p.Required})
+			}
+		}
+		gqlFields = []GraphQLField{field}
 	}
 	var params, jsonFields []string
+	paramTypes := map[string]string{}
 	for _, p := range op.Params {
 		switch p.In {
 		case "query", "path":
 			params = append(params, p.Name)
 		case "body":
 			jsonFields = append(jsonFields, p.Name)
+		}
+		// NEXT144: graphql-arg type ParamTypes me NAHI --
+		// sirf GraphQLArg.Type me (same-naam arg takraav
+		// band). REST param ParamTypes waisa hi.
+		if p.Type != "" && p.In != "graphql-arg" {
+			paramTypes[p.Name] = p.Type // NEXT132 profile schema_type (type naam hi)
 		}
 	}
 	source := op.Source
@@ -352,7 +403,28 @@ func addSchemaOperation(inv *Inventory, s *core.Scope, op schema.Operation, role
 		if endpointHost(*ep) == strings.ToLower(u.Hostname()) && ep.Method == method && ep.Path == path {
 			ep.Params = MergeParams(ep.Params, params)
 			ep.JSONFields = MergeParams(ep.JSONFields, jsonFields)
+			for n, ty := range paramTypes {
+				if ep.ParamTypes == nil {
+					ep.ParamTypes = map[string]string{}
+				}
+				if ep.ParamTypes[n] == "" {
+					ep.ParamTypes[n] = ty
+				}
+			}
 			ep.Sources = mergeStrs(ep.Sources, source)
+			if pathAssumed {
+				ep.Sources = mergeStrs(ep.Sources, "graphql-sdl:path-assumed")
+			}
+			if len(gqlFields) > 0 {
+				var notes []string
+				ep.GraphQLFields, notes = MergeGraphQLFields(ep.GraphQLFields, gqlFields)
+				for _, n := range notes {
+					ep.Sources = mergeStrs(ep.Sources, n)
+				}
+				if ep.Protocol == "" || ep.Protocol == "rest" {
+					ep.Protocol = "graphql"
+				}
+			}
 			if len(op.Security) > 0 {
 				ep.Auth = true
 			}
@@ -371,7 +443,13 @@ func addSchemaOperation(inv *Inventory, s *core.Scope, op schema.Operation, role
 		Params: params, JSONFields: jsonFields,
 		Auth: len(op.Security) > 0, Source: source, Sources: []string{source},
 		FirstSeen: "schema", Protocol: proto, Kind: EndpointKind(path, proto),
-		Operation: op.ID,
+		Operation: op.ID, ParamTypes: paramTypes,
+	}
+	if pathAssumed {
+		ep.Sources = mergeStrs(ep.Sources, "graphql-sdl:path-assumed")
+	}
+	if len(gqlFields) > 0 {
+		ep.GraphQLFields, _ = MergeGraphQLFields(nil, gqlFields)
 	}
 	if role != "" {
 		ep.AuthRoles = []string{role}
@@ -464,4 +542,74 @@ func InventoryRoleKeys(inv Inventory, role string) []string {
 	}
 	sort.Strings(out)
 	return out
+}
+
+// SDLBodyCap is the offline SDL ingestion size cap (NEXT144):
+// bundle bada hota hai, cap named hai -- kata body par note
+// named, field 0 jhootha nahi.
+const SDLBodyCap = 4 * 1024 * 1024
+
+// Anchor line-start par nahi: bundle me SDL inline hota hai (backtick ke andar).
+var sdlAnchorRe = regexp.MustCompile(`\btype\s+(Query|Mutation)\s*\{`)
+
+// IngestGraphQLSDL offline SDL parse hai (NEXT144): jo body
+// discovery pehle se la chuka hai (JS bundle/docs/schema
+// file) usi par -- naya request 0, approve 0 (request hi
+// nahi). Sirf type Query/type Mutation anchor block parse
+// hote hain, poori body parse 0. Trap named: bundle
+// comment/example SDL asal schema nahi ho sakta -- Source
+// graphql-sdl har field par named rehta hai, rank
+// introspection se upar kabhi nahi (hypothesis wajah me
+// source named). Returns distinct field gin-ti + notes.
+func IngestGraphQLSDL(inv *Inventory, s *core.Scope, body string) (int, []string) {
+	var notes []string
+	if len(body) > SDLBodyCap {
+		notes = append(notes, fmt.Sprintf("graphql-sdl: body %d byte cap %d se bada, kata hua hissa parse nahi (truncation named)", len(body), SDLBodyCap))
+		body = body[:SDLBodyCap]
+	}
+	var blocks []string
+	for _, m := range sdlAnchorRe.FindAllStringSubmatchIndex(body, -1) {
+		kind := body[m[2]:m[3]]
+		open := m[1] - 1
+		depth := 0
+		end := -1
+		for i := open; i < len(body); i++ {
+			switch body[i] {
+			case '{':
+				depth++
+			case '}':
+				depth--
+				if depth == 0 {
+					end = i
+				}
+			}
+			if end >= 0 {
+				break
+			}
+		}
+		if end < 0 {
+			notes = append(notes, "graphql-sdl: type "+kind+" block band nahi mila (kata/nested seema named), block chhoda")
+			continue
+		}
+		blocks = append(blocks, body[m[0]:end+1])
+	}
+	if len(blocks) == 0 {
+		return 0, notes
+	}
+	ops := schema.ParseGraphQLSDL(strings.Join(blocks, "\n"))
+	seen := map[string]bool{}
+	fields := 0
+	for _, op := range ops {
+		key := op.Key()
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		addSchemaOperation(inv, s, op, "", "")
+		fields++
+	}
+	if fields > 0 {
+		notes = append(notes, fmt.Sprintf("graphql-sdl: %d distinct field offline ingest (request 0 badhi, source graphql-sdl named; bundle example SDL ho sakta hai, introspection rank se upar nahi)", fields))
+	}
+	return fields, notes
 }

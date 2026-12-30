@@ -302,16 +302,26 @@ func inventoryRoots(inv discovery.Inventory) []string {
 	// Tools-run lane D: http+https roots for one host are one
 	// target; https wins (nuclei -u picked http:// root first
 	// by sort order and minted findings on http URLs).
+	// NEXT126: the fold was hostname-only/port-blind --
+	// https://127.0.0.1:8443/ folded away the WordPress CMS
+	// root http://127.0.0.1:18081/, a different service on a
+	// different port. Fold only the default-port pair
+	// (http://host into https://host, or same explicit port);
+	// a non-default http port is its own root.
 	{
 		httpsHosts := map[string]bool{}
+		httpsHostPorts := map[string]bool{}
 		for _, r := range roots {
 			if u, err := url.Parse(r); err == nil && u.Scheme == "https" {
 				httpsHosts[strings.ToLower(u.Hostname())] = true
+				httpsHostPorts[strings.ToLower(u.Host)] = true
 			}
 		}
 		var kept []string
 		for _, r := range roots {
-			if u, err := url.Parse(r); err == nil && u.Scheme == "http" && httpsHosts[strings.ToLower(u.Hostname())] {
+			if u, err := url.Parse(r); err == nil && u.Scheme == "http" &&
+				((u.Port() == "" && httpsHosts[strings.ToLower(u.Hostname())]) ||
+					httpsHostPorts[strings.ToLower(u.Host)]) {
 				continue
 			}
 			kept = append(kept, r)

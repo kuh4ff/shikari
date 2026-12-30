@@ -34,6 +34,6 @@ class Shikari < Formula
 
   test do
     assert_match "shikari #{version}", shell_output("#{bin}/shikari version")
-    assert_match "hunters: 121", shell_output("#{bin}/shikari version")
+    assert_match "hunters: 122", shell_output("#{bin}/shikari version")
   end
 end

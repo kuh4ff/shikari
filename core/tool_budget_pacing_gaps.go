@@ -366,6 +366,391 @@ func pacingRateFromArgv(tool string, argv []string) (int, bool) {
 	if argvHasNoRateOrPacingTool(argv) {
 		return 0, false
 	}
+	if argvNext110Trap(argv) {
+		// NEXT110: expansion/host-value shape pacing
+		// bound jhootha banata hai.
+		return 0, false
+	}
+	if argvNext109Trap(argv) {
+		// NEXT109: expansion/host-value shape pacing
+		// bound jhootha banata hai.
+		return 0, false
+	}
+	if argvNext108Trap(argv) {
+		// NEXT108: expansion/host-value shape pacing
+		// bound jhootha banata hai.
+		return 0, false
+	}
+	if argvNext107Trap(argv) {
+		// NEXT107: expansion/host-value shape pacing
+		// bound jhootha banata hai.
+		return 0, false
+	}
+	if argvNext106Trap(argv) {
+		// NEXT106: expansion/host-value shape pacing
+		// bound jhootha banata hai.
+		return 0, false
+	}
+	if argvNext105Trap(argv) {
+		// NEXT105: expansion/host-value shape pacing
+		// bound jhootha banata hai.
+		return 0, false
+	}
+	if argvNext104Trap(argv) {
+		// NEXT104: expansion/host-value shape pacing
+		// bound jhootha banata hai.
+		return 0, false
+	}
+	if argvNext103Trap(argv) {
+		// NEXT103: expansion/host-value shape pacing
+		// bound jhootha banata hai.
+		return 0, false
+	}
+	if argvNext102Trap(argv) {
+		// NEXT102: expansion/host-value shape pacing
+		// bound jhootha banata hai.
+		return 0, false
+	}
+	if argvNext101Trap(argv) {
+		// NEXT101: expansion/host-value shape pacing
+		// bound jhootha banata hai.
+		return 0, false
+	}
+	if argvNext100Trap(argv) {
+		// NEXT100: expansion/host-value shape pacing
+		// bound jhootha banata hai.
+		return 0, false
+	}
+	if argvNext99Trap(argv) {
+		// NEXT99: expansion/host-value shape pacing
+		// bound jhootha banata hai.
+		return 0, false
+	}
+	if argvNext98Trap(argv) {
+		// NEXT98: expansion/host-value shape pacing
+		// bound jhootha banata hai.
+		return 0, false
+	}
+	if argvNext97Trap(argv) {
+		// NEXT97: expansion/host-value shape pacing
+		// bound jhootha banata hai.
+		return 0, false
+	}
+	if argvNext96Trap(argv) {
+		// NEXT96: expansion/host-value shape pacing
+		// bound jhootha banata hai.
+		return 0, false
+	}
+	if argvNext95Trap(argv) {
+		// NEXT95: expansion/host-value shape pacing
+		// bound jhootha banata hai.
+		return 0, false
+	}
+	if argvNext94Trap(argv) {
+		// NEXT94: expansion/host-value shape pacing
+		// bound jhootha banata hai.
+		return 0, false
+	}
+	if argvNext93Trap(argv) {
+		// NEXT93: expansion/host-value shape pacing
+		// bound jhootha banata hai.
+		return 0, false
+	}
+	if argvNext92Trap(argv) {
+		// NEXT92: expansion/host-value shape pacing
+		// bound jhootha banata hai.
+		return 0, false
+	}
+	if argvNext91Trap(argv) {
+		// NEXT91: expansion/host-value shape pacing
+		// bound jhootha banata hai.
+		return 0, false
+	}
+	if argvNext90Trap(argv) {
+		// NEXT90: expansion/host-value shape pacing
+		// bound jhootha banata hai.
+		return 0, false
+	}
+	if argvNext89Trap(argv) {
+		// NEXT89: expansion/host-value shape pacing
+		// bound jhootha banata hai.
+		return 0, false
+	}
+	if argvNext88Trap(argv) {
+		// NEXT88: expansion/host-value shape pacing
+		// bound jhootha banata hai.
+		return 0, false
+	}
+	if argvNext87Trap(argv) {
+		// NEXT87: expansion/host-value shape pacing
+		// bound jhootha banata hai.
+		return 0, false
+	}
+	if argvNext86Trap(argv) {
+		// NEXT86: expansion/host-value shape pacing
+		// bound jhootha banata hai.
+		return 0, false
+	}
+	if argvNext85Trap(argv) {
+		// NEXT85: expansion/host-value shape pacing
+		// bound jhootha banata hai.
+		return 0, false
+	}
+	if argvNext84Trap(argv) {
+		// NEXT84: expansion/host-value shape pacing
+		// bound jhootha banata hai.
+		return 0, false
+	}
+	if argvNext83Trap(argv) {
+		// NEXT83: expansion/host-value shape pacing
+		// bound jhootha banata hai.
+		return 0, false
+	}
+	if argvNext82Trap(argv) {
+		// NEXT82: expansion/host-value shape pacing
+		// bound jhootha banata hai.
+		return 0, false
+	}
+	if argvNext81Trap(argv) {
+		// NEXT81: expansion/host-value shape pacing
+		// bound jhootha banata hai.
+		return 0, false
+	}
+	if argvNext80Trap(argv) {
+		// NEXT80: expansion/host-value shape pacing
+		// bound jhootha banata hai.
+		return 0, false
+	}
+	if argvNext79Trap(argv) {
+		// NEXT79: expansion/host-value shape pacing
+		// bound jhootha banata hai.
+		return 0, false
+	}
+	if argvNext78Trap(argv) {
+		// NEXT78: expansion/host-value shape pacing
+		// bound jhootha banata hai.
+		return 0, false
+	}
+	if argvNext77Trap(argv) {
+		// NEXT77: expansion/host-value shape pacing
+		// bound jhootha banata hai.
+		return 0, false
+	}
+	if argvNext76Trap(argv) {
+		// NEXT76: expansion/host-value shape pacing
+		// bound jhootha banata hai.
+		return 0, false
+	}
+	if argvNext75Trap(argv) {
+		// NEXT75: expansion/host-value shape pacing
+		// bound jhootha banata hai.
+		return 0, false
+	}
+	if argvNext74Trap(argv) {
+		// NEXT74: expansion/host-value shape pacing
+		// bound jhootha banata hai.
+		return 0, false
+	}
+	if argvNext73Trap(argv) {
+		// NEXT73: expansion/host-value shape pacing
+		// bound jhootha banata hai.
+		return 0, false
+	}
+	if argvNext72Trap(argv) {
+		// NEXT72: expansion/host-value shape pacing
+		// bound jhootha banata hai.
+		return 0, false
+	}
+	if argvNext71Trap(argv) {
+		// NEXT71: expansion/host-value shape pacing
+		// bound jhootha banata hai.
+		return 0, false
+	}
+	if argvNext70Trap(argv) {
+		// NEXT70: expansion/host-value shape pacing
+		// bound jhootha banata hai.
+		return 0, false
+	}
+	if argvNext69Trap(argv) {
+		// NEXT69: expansion/host-value shape pacing
+		// bound jhootha banata hai.
+		return 0, false
+	}
+	if argvNext68Trap(argv) {
+		// NEXT68: expansion/host-value shape pacing
+		// bound jhootha banata hai.
+		return 0, false
+	}
+	if argvNext67Trap(argv) {
+		// NEXT67: expansion/host-value shape pacing
+		// bound jhootha banata hai.
+		return 0, false
+	}
+	if argvNext66Trap(argv) {
+		// NEXT66: expansion/host-value shape pacing
+		// bound jhootha banata hai.
+		return 0, false
+	}
+	if argvNext65Trap(argv) {
+		// NEXT65: expansion/host-value shape pacing
+		// bound jhootha banata hai.
+		return 0, false
+	}
+	if argvNext64Trap(argv) {
+		// NEXT64: expansion/host-value shape pacing
+		// bound jhootha banata hai.
+		return 0, false
+	}
+	if argvNext63Trap(argv) {
+		// NEXT63: expansion/host-value shape pacing
+		// bound jhootha banata hai.
+		return 0, false
+	}
+	if argvNext62Trap(argv) {
+		// NEXT62: expansion/host-value shape pacing
+		// bound jhootha banata hai.
+		return 0, false
+	}
+	if argvNext61Trap(argv) {
+		// NEXT61: expansion/host-value shape pacing
+		// bound jhootha banata hai.
+		return 0, false
+	}
+	if argvNext60Trap(argv) {
+		// NEXT60: expansion/host-value shape pacing
+		// bound jhootha banata hai.
+		return 0, false
+	}
+	if argvNext59Trap(argv) {
+		// NEXT59: expansion/host-value shape pacing
+		// bound jhootha banata hai.
+		return 0, false
+	}
+	if argvNext58Trap(argv) {
+		// NEXT58: expansion/host-value shape pacing
+		// bound jhootha banata hai.
+		return 0, false
+	}
+	if argvNext57Trap(argv) {
+		// NEXT57: expansion/host-value shape pacing
+		// bound jhootha banata hai.
+		return 0, false
+	}
+	if argvNext56Trap(argv) {
+		// NEXT56: expansion/host-value shape pacing
+		// bound jhootha banata hai.
+		return 0, false
+	}
+	if argvNext55Trap(argv) {
+		// NEXT55: expansion/host-value shape pacing
+		// bound jhootha banata hai.
+		return 0, false
+	}
+	if argvNext54Trap(argv) {
+		// NEXT54: expansion/host-value shape pacing
+		// bound jhootha banata hai.
+		return 0, false
+	}
+	if argvNext53Trap(argv) {
+		// NEXT53: expansion/host-value shape pacing
+		// bound jhootha banata hai.
+		return 0, false
+	}
+	if argvNext52Trap(argv) {
+		// NEXT52: expansion/host-value shape pacing
+		// bound jhootha banata hai.
+		return 0, false
+	}
+	if argvNext51Trap(argv) {
+		// NEXT51: expansion/host-value shape pacing
+		// bound jhootha banata hai.
+		return 0, false
+	}
+	if argvNext50Trap(argv) {
+		// NEXT50: expansion/host-value shape pacing
+		// bound jhootha banata hai.
+		return 0, false
+	}
+	if argvNext49Trap(argv) {
+		// NEXT49: expansion/host-value shape pacing
+		// bound jhootha banata hai.
+		return 0, false
+	}
+	if argvNext48Trap(argv) {
+		// NEXT48: expansion/host-value shape pacing
+		// bound jhootha banata hai.
+		return 0, false
+	}
+	if argvNext47Trap(argv) {
+		// NEXT47: expansion/host-value shape pacing
+		// bound jhootha banata hai.
+		return 0, false
+	}
+	if argvNext46Trap(argv) {
+		// NEXT46: expansion/host-value shape pacing
+		// bound jhootha banata hai.
+		return 0, false
+	}
+	if argvNext45Trap(argv) {
+		// NEXT45: expansion/host-value shape pacing
+		// bound jhootha banata hai.
+		return 0, false
+	}
+	if argvNext44Trap(argv) {
+		// NEXT44: expansion/host-value shape pacing
+		// bound jhootha banata hai.
+		return 0, false
+	}
+	if argvNext43Trap(argv) {
+		// NEXT43: expansion/host-value shape pacing
+		// bound jhootha banata hai.
+		return 0, false
+	}
+	if argvNext42Trap(argv) {
+		// NEXT42: expansion/host-value shape pacing
+		// bound jhootha banata hai.
+		return 0, false
+	}
+	if argvNext41Trap(argv) {
+		// NEXT41: expansion/host-value shape pacing
+		// bound jhootha banata hai.
+		return 0, false
+	}
+	if argvNext40Trap(argv) {
+		// NEXT40: expansion/host-value shape pacing
+		// bound jhootha banata hai.
+		return 0, false
+	}
+	if argvNext39Trap(argv) {
+		// NEXT39: expansion/host-value shape pacing
+		// bound jhootha banata hai.
+		return 0, false
+	}
+	if argvNext38Trap(argv) {
+		// NEXT38: expansion/host-value shape pacing
+		// bound jhootha banata hai.
+		return 0, false
+	}
+	if argvNext37Trap(argv) {
+		// NEXT37: expansion/multiplier/host-value shape
+		// pacing bound jhootha banata hai.
+		return 0, false
+	}
+	if argvNext36Trap(argv) {
+		// NEXT36: request-def/daemon/host-value shape
+		// pacing bound jhootha banata hai.
+		return 0, false
+	}
+	if argvNext35Trap(argv) {
+		// NEXT35: workflow/redirect/daemon/abbrev shape
+		// pacing bound jhootha banata hai.
+		return 0, false
+	}
+	if argvNext34Trap(argv) {
+		// NEXT34: synonym/pacing-par/abbrev shape pacing
+		// bound jhootha banata hai.
+		return 0, false
+	}
 	if argvNext33Trap(argv) {
 		// NEXT33: suffix/pacing-par/abbrev shape pacing
 		// bound jhootha banata hai.

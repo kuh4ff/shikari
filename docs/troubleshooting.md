@@ -48,7 +48,7 @@ verify checksums, is the fallback.
 Each line carries its fix. Common ones: no scope file yet
 (`shikari init --target <your authorised target>`), tools not installed
 ([tools.md](tools.md)), no API keys (optional — hunts run without them),
-AI off (optional, off by default), update check stale/offline (a WARN,
+AI off (optional, currently off), update check stale/offline (a WARN,
 never a FAIL; `shikari update --check` when back online).
 
 **Bare `shikari` does not open the TUI**

@@ -89,6 +89,7 @@ import (
 	"fmt"
 	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"sort"
@@ -427,6 +428,16 @@ func buildGowitnessSummary(targets []string, files []string, shotDir string, via
 // install locations (gowitness then resolves its own).
 func systemChromePath() string {
 	if runtime.GOOS != "windows" {
+		// NEXT138 Linux: PATH par asal Chrome/Chromium ho
+		// to pin karo (gorod self-download har machine par
+		// nahi chalta). Snap stub bhi LookPath me aata hai;
+		// uska launch failure chromeLaunchFailure named
+		// skip banata hai, fake screenshot nahi.
+		for _, name := range []string{"google-chrome-stable", "google-chrome", "chromium", "chromium-browser", "chrome"} {
+			if p, err := exec.LookPath(name); err == nil {
+				return p
+			}
+		}
 		return ""
 	}
 	candidates := []string{
@@ -503,7 +514,10 @@ func RunGowitness(s *core.Scope, inv discovery.Inventory, outDir string, strat *
 	// screenshot deadline at 60s, isolated capture ~36-47s).
 	// 10 hosts / 6 threads x 120s worst case stays inside
 	// the 300s runner bound.
-	argv := []string{"scan", "file", "-f", lt.path(inputFile), "--screenshot-path", lt.path(shotDir), "--driver", "gorod", "-T", "120"}
+	// NEXT138: scan-level flags subcommand se PEHLE -- 3.2.2
+	// live proof: `scan file -f x --screenshot-path y` usage
+	// error exit 1 deta hai, screenshot kabhi banta hi nahi.
+	argv := []string{"scan", "--screenshot-path", lt.path(shotDir), "--driver", "gorod", "-T", "120", "file", "-f", lt.path(inputFile)}
 	// Lane K2 (20 Dec 2026): gorod's self-downloaded Chromium
 	// stopped capturing on this machine (status 200, title
 	// read, have-screenshot=false after the full 60s, both
@@ -513,7 +527,13 @@ func RunGowitness(s *core.Scope, inv discovery.Inventory, outDir string, strat *
 	// gowitness's own resolution.
 	if !lt.viaWSL {
 		if chrome := systemChromePath(); chrome != "" {
-			argv = append(argv, "--chrome-path", chrome)
+			// Scan-level flag: "file" subcommand se pehle.
+			for i, a := range argv {
+				if a == "file" {
+					argv = append(argv[:i], append([]string{"--chrome-path", chrome}, argv[i:]...)...)
+					break
+				}
+			}
 		}
 	}
 	out, _, timedOut, runErr := runResolvedToolStrat(lt, gowitnessTimeout, -1, strat, argv...)

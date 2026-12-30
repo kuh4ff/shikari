@@ -1,6 +1,6 @@
 {
     "version": "0.117.0",
-    "description": "OWASP testing for websites you own or are authorised to test. 121 hunters, scope-first, approval-gated, no telemetry.",
+    "description": "OWASP testing for websites you own or are authorised to test. 122 hunters, scope-first, approval-gated, no telemetry.",
     "homepage": "https://github.com/OWNER/shikari",
     "license": "LICENSE-PLACEHOLDER",
     "architecture": {

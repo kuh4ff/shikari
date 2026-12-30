@@ -211,7 +211,12 @@ func enumerateNucleiTemplates(dir string) ([]string, error) {
 type nucleiTemplateFilter struct {
 	Severity string
 	Tag      string
-	DAST     bool
+	// Tags (NEXT115 multiflow tech-shard): csv tag set from
+	// the tech fingerprint; nuclei -tags a,b matches ANY, so
+	// the prefilter keeps a template carrying any one of
+	// them. Empty = Tag alone decides (legacy shape).
+	Tags []string
+	DAST bool
 }
 
 // nucleiTemplateFilterFor mirrors nucleiArgvEx's filter choices
@@ -228,6 +233,9 @@ func nucleiTemplateFilterFor(strat *strategy.Strategy, opts core.RunOptions) nuc
 
 func (f nucleiTemplateFilter) describe() string {
 	sev, tag := f.Severity, f.Tag
+	if len(f.Tags) > 0 {
+		tag = strings.Join(f.Tags, ",")
+	}
 	if sev == "" {
 		sev = "any"
 	}

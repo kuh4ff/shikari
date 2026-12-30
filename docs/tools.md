@@ -1,6 +1,6 @@
 # The 152-tool catalog: installing external tools
 
-SHIKARI's 121 built-in hunters live inside the binary and need no
+SHIKARI's 122 built-in hunters live inside the binary and need no
 downloads. Separately, SHIKARI catalogues **152 external tools** hunters
 already trust — subdomain enumeration, crawling, fuzzing, template
 scanners and more — as *recipes*, not bundles:
@@ -40,6 +40,11 @@ common recon chain; install the full catalog when you know you want it —
 it is a large download and some tools are big.
 
 ## Honest install counts (Linux amd64, no Go toolchain)
+
+One naming note: `binaryMismatch 14` in census output means 14 flows
+whose catalog tool name differs from the actual binary they invoke
+(for example `exploitdb` -> `searchsploit`, `httpie` -> `http`) — a
+naming difference, not 14 broken tools.
 
 These numbers are measured, not aspirational. On a fresh Linux
 amd64 machine **without Go installed**:
@@ -105,7 +110,7 @@ gate/scope issues, GitHub issues for the rest).
 - **Go fallback:** if you have Go installed, Go tools without a usable
   prebuilt can build via `go install`. Without Go, they are named
   blocked with that exact reason — installing Go is optional, never
-  required for the 120 above.
+  required for the prebuilt/pip/apt/git routes above.
 
 ## Platform notes
 

@@ -233,7 +233,7 @@ func runBudgetTailDeferred(runDir string, s *core.Scope, inv *discovery.Inventor
 			}, true
 		case "testssl":
 			return func(strat *strategy.Strategy) discovery.ToolStatus {
-				return external.RunTestSSL(s, bases, disco, strat)
+				return external.RunTestSSL(*inv, s, bases, disco, strat)
 			}, true
 		case "sslyze":
 			return func(strat *strategy.Strategy) discovery.ToolStatus {
@@ -265,7 +265,7 @@ func runBudgetTailDeferred(runDir string, s *core.Scope, inv *discovery.Inventor
 			}, true
 		case "whatweb":
 			return func(strat *strategy.Strategy) discovery.ToolStatus {
-				return external.RunWhatWeb(s, bases, disco, strat)
+				return external.RunWhatWeb(s, external.WhatWebBases(*inv, s, bases), disco, strat)
 			}, true
 		case "tlsx":
 			return func(strat *strategy.Strategy) discovery.ToolStatus {

@@ -472,7 +472,7 @@ func MergeURLs(inv *Inventory, s *core.Scope, method string, urls []string, sour
 			f.Orphaned++
 			continue
 		}
-		key := strings.ToLower(u.Hostname()) + " " + method + " " + u.Path
+		key := endpointOrigin(raw) + " " + method + " " + u.Path // NEXT125 origin-aware
 		// param-name set is part of template identity for counting
 		// deduped, but inventory merge still folds params.
 		if seen[key] {

@@ -65,6 +65,108 @@ type Endpoint struct {
 	// names only — never cookie/header values. The A/B diff of
 	// these sets is the IDOR surface seed.
 	AuthRoles []string `json:"auth_roles,omitempty"`
+	// ParamTypes is the schema type per param name when schema
+	// discovery (OpenAPI/GraphQL) knew it: string|integer|
+	// number|boolean|file|ID (NEXT132 profile schema_type).
+	// Type naam hi, observed value kabhi nahi.
+	ParamTypes map[string]string `json:"param_types,omitempty"`
+	// GraphQLFields (NEXT144): schema discovery se mile
+	// query/mutation field + arg, isi endpoint row par.
+	// Field pehchan hai, naya endpoint nahi -- endpoint
+	// denominator field gin-ti se nahi badhta, URL jhootha
+	// (/graphql#user) kabhi nahi banta. Arg type sirf
+	// GraphQLArg.Type me rehta hai, ParamTypes me nahi
+	// (same-naam arg takraav wahi se band hota hai).
+	GraphQLFields []GraphQLField `json:"graphql_fields,omitempty"`
+}
+
+// GraphQLField is one root query/mutation field preserved
+// from introspection/SDL (NEXT144). Input-object andar ke
+// field isme nahi hain (named baki, chup nahi).
+type GraphQLField struct {
+	Name       string       `json:"name"`
+	Kind       string       `json:"kind"` // QUERY|MUTATION
+	Args       []GraphQLArg `json:"args,omitempty"`
+	Deprecated bool         `json:"deprecated,omitempty"`
+	Source     string       `json:"source"` // graphql-introspection|graphql-sdl
+}
+
+// GraphQLArg is one field argument with its schema type.
+type GraphQLArg struct {
+	Name     string `json:"name"`
+	Type     string `json:"type,omitempty"` // ID! / [String!]! jaisa schema type
+	Required bool   `json:"required,omitempty"`
+}
+
+// MergeGraphQLFields unions src fields into dst by Kind+Name
+// (NEXT144): args union by name, type takraav par pehla
+// jeeta AUR wajah note me (chup overwrite 0), Deprecated
+// OR-merge, deterministic sort (fields Kind phir Name,
+// args Name). Notes caller Sources me jodta hai.
+func MergeGraphQLFields(dst, src []GraphQLField) ([]GraphQLField, []string) {
+	var notes []string
+	idx := map[string]int{}
+	for i, f := range dst {
+		idx[f.Kind+"\x00"+f.Name] = i
+	}
+	for _, f := range src {
+		key := f.Kind + "\x00" + f.Name
+		if i, ok := idx[key]; ok {
+			if f.Deprecated {
+				dst[i].Deprecated = true
+			}
+			argIdx := map[string]int{}
+			for j, a := range dst[i].Args {
+				argIdx[a.Name] = j
+			}
+			for _, a := range f.Args {
+				if j, ok := argIdx[a.Name]; ok {
+					if a.Type != "" && dst[i].Args[j].Type != "" && a.Type != dst[i].Args[j].Type {
+						notes = append(notes, "graphql-arg-type-conflict:"+f.Name+"."+a.Name+" pehla="+dst[i].Args[j].Type+" dusra="+a.Type+" (pehla jeeta)")
+					}
+					if dst[i].Args[j].Type == "" {
+						dst[i].Args[j].Type = a.Type
+					}
+					if a.Required {
+						dst[i].Args[j].Required = true
+					}
+					continue
+				}
+				argIdx[a.Name] = len(dst[i].Args)
+				dst[i].Args = append(dst[i].Args, a)
+			}
+			continue
+		}
+		cp := f
+		cp.Args = append([]GraphQLArg{}, f.Args...)
+		idx[key] = len(dst)
+		dst = append(dst, cp)
+	}
+	SortGraphQLFields(dst)
+	return dst, notes
+}
+
+// SortGraphQLFields orders fields Kind phir Name, args Name
+// se -- inventory diff stable rahe (NEXT144).
+func SortGraphQLFields(fields []GraphQLField) {
+	for i := range fields {
+		args := fields[i].Args
+		for a := 1; a < len(args); a++ {
+			for b := a; b > 0 && args[b].Name < args[b-1].Name; b-- {
+				args[b], args[b-1] = args[b-1], args[b]
+			}
+		}
+	}
+	for a := 1; a < len(fields); a++ {
+		for b := a; b > 0; b-- {
+			x, y := fields[b], fields[b-1]
+			if x.Kind < y.Kind || (x.Kind == y.Kind && x.Name < y.Name) {
+				fields[b], fields[b-1] = y, x
+				continue
+			}
+			break
+		}
+	}
 }
 
 // assetExts are file extensions that mark a path as a static asset,
